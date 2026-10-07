@@ -1,0 +1,273 @@
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../core/sorting.dart';
+
+/// 全屏歌词布局（对齐原项目 LyricMode）
+enum LyricsLayout {
+  lyrics('纯歌词', Icons.subject_rounded),
+  cover('纯封面', Icons.image_outlined),
+  mixHorizontal('混合横屏', Icons.view_sidebar_outlined),
+  mixVertical('混合竖屏', Icons.view_agenda_outlined);
+
+  const LyricsLayout(this.label, this.icon);
+  final String label;
+  final IconData icon;
+
+  bool get isMix => this == mixHorizontal || this == mixVertical;
+
+  /// 该模式下封面是否"占用"底栏槽位（底栏封面留空、信息左移）
+  bool get takesFooterCoverSlot => this == cover || isMix;
+}
+
+enum LyricPosition { left('左对齐'), center('居中'), right('右对齐');
+
+  const LyricPosition(this.label);
+  final String label;
+}
+
+enum LyricWordAnimation { off('关闭'), auto('自动（有逐字数据时启用）');
+
+  const LyricWordAnimation(this.label);
+  final String label;
+}
+
+enum AccentMode { manual('手动强调色'), cover('跟随封面取色');
+
+  const AccentMode(this.label);
+  final String label;
+}
+
+enum AudioBackend {
+  mediaKit('media_kit (libmpv)', '格式覆盖最广，EQ 走 mpv 滤镜链'),
+  soloud('SoLoud', '支持实时 FFT 频谱与 8 段 EQ');
+
+  const AudioBackend(this.label, this.desc);
+  final String label;
+  final String desc;
+}
+
+class SettingsService extends ChangeNotifier {
+  SettingsService._(this._prefs);
+  final SharedPreferences _prefs;
+
+  static Future<SettingsService> create() async =>
+      SettingsService._(await SharedPreferences.getInstance());
+
+  void _set(String key, Object? value) {
+    if (value is bool) {
+      _prefs.setBool(key, value);
+    } else if (value is int) {
+      _prefs.setInt(key, value);
+    } else if (value is double) {
+      _prefs.setDouble(key, value);
+    } else if (value is String) {
+      _prefs.setString(key, value);
+    } else if (value is List<String>) {
+      _prefs.setStringList(key, value);
+    }
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------ 主题
+  ThemeMode get themeMode =>
+      ThemeMode.values[_prefs.getInt('themeMode') ?? ThemeMode.system.index];
+  set themeMode(ThemeMode v) => _set('themeMode', v.index);
+
+  AccentMode get accentMode =>
+      AccentMode.values[_prefs.getInt('accentMode') ?? AccentMode.cover.index];
+  set accentMode(AccentMode v) => _set('accentMode', v.index);
+
+  Color get seedColor => Color(_prefs.getInt('seedColor') ?? 0xFF00897B);
+  set seedColor(Color v) => _set('seedColor', v.value);
+
+  /// 由当前封面提取的强调色（accentMode = cover 时生效）
+  Color? get coverAccent {
+    final v = _prefs.getInt('coverAccent');
+    return v == null ? null : Color(v);
+  }
+
+  set coverAccent(Color? v) {
+    if (v == null) {
+      _prefs.remove('coverAccent');
+      notifyListeners();
+    } else {
+      _set('coverAccent', v.value);
+    }
+  }
+
+  Color get effectiveSeed =>
+      accentMode == AccentMode.cover ? (coverAccent ?? seedColor) : seedColor;
+
+  bool get amoledDark => _prefs.getBool('amoledDark') ?? false;
+  set amoledDark(bool v) => _set('amoledDark', v);
+
+  // ------------------------------------------------------- 全屏歌词
+  LyricsLayout get lyricsLayout => LyricsLayout
+      .values[_prefs.getInt('lyricsLayout') ?? LyricsLayout.mixHorizontal.index];
+  set lyricsLayout(LyricsLayout v) => _set('lyricsLayout', v.index);
+
+  /// 用户偏好（有翻译时才真正生效）
+  bool get translationPreference => _prefs.getBool('translationPreference') ?? true;
+  set translationPreference(bool v) => _set('translationPreference', v);
+
+  LyricPosition get lyricPosition =>
+      LyricPosition.values[_prefs.getInt('lyricPosition') ?? 0];
+  set lyricPosition(LyricPosition v) => _set('lyricPosition', v.index);
+
+  /// 左/右对齐时的边距百分比
+  double get lyricSideOffset => _prefs.getDouble('lyricSideOffset') ?? 6;
+  set lyricSideOffset(double v) => _set('lyricSideOffset', v);
+
+  /// 当前行在视口中的垂直位置 0..1
+  double get lyricScrollPosition => _prefs.getDouble('lyricScrollPosition') ?? 0.42;
+  set lyricScrollPosition(double v) => _set('lyricScrollPosition', v);
+
+  double get lyricFontSize => _prefs.getDouble('lyricFontSize') ?? 34;
+  set lyricFontSize(double v) => _set('lyricFontSize', v);
+
+  double get lyricTranslationFontSize =>
+      _prefs.getDouble('lyricTranslationFontSize') ?? 20;
+  set lyricTranslationFontSize(double v) => _set('lyricTranslationFontSize', v);
+
+  int get lyricFontWeight => _prefs.getInt('lyricFontWeight') ?? 800;
+  set lyricFontWeight(int v) => _set('lyricFontWeight', v);
+
+  bool get lyricAutoScale => _prefs.getBool('lyricAutoScale') ?? true;
+  set lyricAutoScale(bool v) => _set('lyricAutoScale', v);
+
+  /// 非当前行轻微模糊
+  bool get lyricAutoBlur => _prefs.getBool('lyricAutoBlur') ?? true;
+  set lyricAutoBlur(bool v) => _set('lyricAutoBlur', v);
+
+  /// 远近淡出
+  bool get lyricFadeEffect => _prefs.getBool('lyricFadeEffect') ?? true;
+  set lyricFadeEffect(bool v) => _set('lyricFadeEffect', v);
+
+  /// 远景（非当前行轻微缩小后移）
+  bool get lyricDistantView => _prefs.getBool('lyricDistantView') ?? true;
+  set lyricDistantView(bool v) => _set('lyricDistantView', v);
+
+  LyricWordAnimation get lyricWordAnimation => LyricWordAnimation
+      .values[_prefs.getInt('lyricWordAnimation') ?? LyricWordAnimation.auto.index];
+  set lyricWordAnimation(LyricWordAnimation v) => _set('lyricWordAnimation', v.index);
+
+  bool get lyricBackgroundBlur => _prefs.getBool('lyricBackgroundBlur') ?? true;
+  set lyricBackgroundBlur(bool v) => _set('lyricBackgroundBlur', v);
+
+  /// 歌词时间偏移（毫秒，正数 = 歌词提前）
+  int get lyricOffsetMs => _prefs.getInt('lyricOffsetMs') ?? 0;
+  set lyricOffsetMs(int v) => _set('lyricOffsetMs', v);
+
+  // ------------------------------------------------------- 桌面歌词
+  bool get desktopLyricOpen => _prefs.getBool('desktopLyricOpen') ?? false;
+  set desktopLyricOpen(bool v) => _set('desktopLyricOpen', v);
+
+  bool get desktopLyricLocked => _prefs.getBool('desktopLyricLocked') ?? false;
+  set desktopLyricLocked(bool v) => _set('desktopLyricLocked', v);
+
+  bool get desktopLyricDoubleLine => _prefs.getBool('desktopLyricDoubleLine') ?? true;
+  set desktopLyricDoubleLine(bool v) => _set('desktopLyricDoubleLine', v);
+
+  bool get desktopLyricShowTranslation =>
+      _prefs.getBool('desktopLyricShowTranslation') ?? true;
+  set desktopLyricShowTranslation(bool v) => _set('desktopLyricShowTranslation', v);
+
+  bool get desktopLyricWordByWord => _prefs.getBool('desktopLyricWordByWord') ?? true;
+  set desktopLyricWordByWord(bool v) => _set('desktopLyricWordByWord', v);
+
+  bool get desktopLyricSwitchAnimation =>
+      _prefs.getBool('desktopLyricSwitchAnimation') ?? true;
+  set desktopLyricSwitchAnimation(bool v) => _set('desktopLyricSwitchAnimation', v);
+
+  double get desktopLyricFontSize => _prefs.getDouble('desktopLyricFontSize') ?? 28;
+  set desktopLyricFontSize(double v) => _set('desktopLyricFontSize', v);
+
+  double get desktopLyricSecondLineScale =>
+      _prefs.getDouble('desktopLyricSecondLineScale') ?? 0.68;
+  set desktopLyricSecondLineScale(double v) => _set('desktopLyricSecondLineScale', v);
+
+  /// 桌面歌词窗口几何记忆（上次的位置 / 尺寸）
+  double get desktopLyricX => _prefs.getDouble('desktopLyricX') ?? 240;
+  set desktopLyricX(double v) => _set('desktopLyricX', v);
+  double get desktopLyricY => _prefs.getDouble('desktopLyricY') ?? 80;
+  set desktopLyricY(double v) => _set('desktopLyricY', v);
+  double get desktopLyricW => _prefs.getDouble('desktopLyricW') ?? 1100;
+  set desktopLyricW(double v) => _set('desktopLyricW', v);
+  double get desktopLyricH => _prefs.getDouble('desktopLyricH') ?? 150;
+  set desktopLyricH(double v) => _set('desktopLyricH', v);
+
+  int get desktopLyricFontWeight => _prefs.getInt('desktopLyricFontWeight') ?? 900;
+  set desktopLyricFontWeight(int v) => _set('desktopLyricFontWeight', v);
+
+  int get desktopLyricPlayedColor =>
+      _prefs.getInt('desktopLyricPlayedColor') ?? 0xFF22FF66;
+  set desktopLyricPlayedColor(int v) => _set('desktopLyricPlayedColor', v);
+
+  int get desktopLyricPendingColor =>
+      _prefs.getInt('desktopLyricPendingColor') ?? 0xFFFFFFFF;
+  set desktopLyricPendingColor(int v) => _set('desktopLyricPendingColor', v);
+
+  int get desktopLyricStrokeColor =>
+      _prefs.getInt('desktopLyricStrokeColor') ?? 0xCC000000;
+  set desktopLyricStrokeColor(int v) => _set('desktopLyricStrokeColor', v);
+
+  // ------------------------------------------------------------ 排序
+  SortSpec get songSort => SortSpec.decode(_prefs.getString('sort.songs'));
+  set songSort(SortSpec v) => _set('sort.songs', v.encode());
+
+  SortSpec get albumSort => SortSpec.decode(
+      _prefs.getString('sort.albums'), const SortSpec(SortField.title));
+  set albumSort(SortSpec v) => _set('sort.albums', v.encode());
+
+  SortSpec get artistSort => SortSpec.decode(
+      _prefs.getString('sort.artists'), const SortSpec(SortField.title));
+  set artistSort(SortSpec v) => _set('sort.artists', v.encode());
+
+  // ------------------------------------------------------------ 播放
+  double get volume => _prefs.getDouble('volume') ?? 100;
+  set volume(double v) => _set('volume', v);
+
+  bool get muted => _prefs.getBool('muted') ?? false;
+  set muted(bool v) => _set('muted', v);
+
+  double get playbackRate => _prefs.getDouble('playbackRate') ?? 1.0;
+  set playbackRate(double v) => _set('playbackRate', v);
+
+  int get playMode => _prefs.getInt('playMode') ?? 1; // 默认列表循环
+  set playMode(int v) => _set('playMode', v);
+
+  AudioBackend get backend => AudioBackend.values[_prefs.getInt('backend') ?? 0];
+  set backend(AudioBackend v) => _set('backend', v.index);
+
+  bool get eqEnabled => _prefs.getBool('eqEnabled') ?? false;
+  set eqEnabled(bool v) => _set('eqEnabled', v);
+
+  List<double> get eqGains {
+    final raw = _prefs.getStringList('eqGains');
+    if (raw == null || raw.length != 10) return List.filled(10, 0.0);
+    return raw.map((e) => double.tryParse(e) ?? 0).toList();
+  }
+
+  set eqGains(List<double> v) =>
+      _set('eqGains', v.map((e) => e.toStringAsFixed(2)).toList());
+
+  String get eqPreset => _prefs.getString('eqPreset') ?? '关闭';
+  set eqPreset(String v) => _set('eqPreset', v);
+
+  double get preamp => _prefs.getDouble('preamp') ?? 0;
+  set preamp(double v) => _set('preamp', v);
+
+  bool get showSpectrum => _prefs.getBool('showSpectrum') ?? true;
+  set showSpectrum(bool v) => _set('showSpectrum', v);
+
+  // ------------------------------------------------------------ 其它
+  bool get warnOnMetaMissing => _prefs.getBool('warnOnMetaMissing') ?? true;
+  set warnOnMetaMissing(bool v) => _set('warnOnMetaMissing', v);
+
+  /// 每首歌选用的歌词源：path -> sourceId
+  String? lyricSourceOf(String songPath) =>
+      _prefs.getString('lyricSource:$songPath');
+  void setLyricSourceOf(String songPath, String sourceId) =>
+      _set('lyricSource:$songPath', sourceId);
+}

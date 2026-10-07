@@ -1,0 +1,317 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../audio/player_service.dart';
+import '../../models/models.dart';
+import '../../services/library_service.dart';
+import '../../services/playlist_service.dart';
+import '../nav.dart';
+import 'cover_art.dart';
+
+String formatDuration(Duration d) {
+  final h = d.inHours;
+  final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+  final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+  return h > 0 ? '$h:$m:$s' : '$m:$s';
+}
+
+/// 可点击的次级文本（艺术家 / 专辑），点击跳转对应页面
+class LinkText extends StatefulWidget {
+  const LinkText({
+    super.key,
+    required this.text,
+    required this.onTap,
+    this.style,
+    this.maxLines = 1,
+  });
+
+  final String text;
+  final VoidCallback onTap;
+  final TextStyle? style;
+  final int maxLines;
+
+  @override
+  State<LinkText> createState() => _LinkTextState();
+}
+
+class _LinkTextState extends State<LinkText> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = widget.style ?? Theme.of(context).textTheme.bodyMedium;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: Text(
+          widget.text,
+          maxLines: widget.maxLines,
+          overflow: TextOverflow.ellipsis,
+          style: style?.copyWith(
+            decoration: _hover ? TextDecoration.underline : null,
+            decorationColor: style.color,
+            color: _hover ? Theme.of(context).colorScheme.primary : style.color,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 歌曲行：封面 + 标题 + 艺术家(可跳转) + 专辑(可跳转) + 时长
+class SongTile extends StatefulWidget {
+  const SongTile({
+    super.key,
+    required this.song,
+    required this.context_,
+    this.showCover = true,
+    this.showAlbum = true,
+    this.trackNumber,
+    this.dense = false,
+    this.onTap,
+    this.selectable = false,
+    this.selected = false,
+    this.onSelectToggle,
+  });
+
+  final Song song;
+
+  /// 点击播放时作为播放队列的上下文列表
+  final List<Song> context_;
+  final bool showCover;
+  final bool showAlbum;
+  final int? trackNumber;
+  final bool dense;
+  final VoidCallback? onTap;
+
+  // ---- 多选模式 ----
+  final bool selectable;
+  final bool selected;
+  final VoidCallback? onSelectToggle;
+
+  @override
+  State<SongTile> createState() => _SongTileState();
+}
+
+class _SongTileState extends State<SongTile> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final player = context.watch<PlayerService>();
+    final library = context.read<LibraryService>();
+    final playlists = context.watch<PlaylistService>();
+    final song = widget.song;
+    final isCurrent = player.current?.path == song.path;
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        onSecondaryTapDown: (d) => _showMenu(context, d.globalPosition),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onLongPress: widget.onSelectToggle,
+          onTap: widget.selectable
+              ? widget.onSelectToggle
+              : (widget.onTap ??
+                  () => player.playSong(song, context: widget.context_)),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            height: widget.dense ? 54 : 64,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              color: widget.selected
+                  ? scheme.primaryContainer.withOpacity(0.7)
+                  : isCurrent
+                  ? scheme.secondaryContainer.withOpacity(0.55)
+                  : _hover
+                      ? scheme.onSurface.withOpacity(0.05)
+                      : Colors.transparent,
+            ),
+            child: Row(
+              children: [
+                if (widget.selectable)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: Checkbox(
+                      value: widget.selected,
+                      onChanged: (_) => widget.onSelectToggle?.call(),
+                    ),
+                  ),
+                if (widget.trackNumber != null)
+                  SizedBox(
+                    width: 36,
+                    child: isCurrent
+                        ? Icon(Icons.graphic_eq_rounded, size: 18, color: scheme.primary)
+                        : Text(
+                            '${widget.trackNumber}',
+                            style: theme.textTheme.bodyMedium
+                                ?.copyWith(color: scheme.onSurfaceVariant),
+                          ),
+                  ),
+                if (widget.showCover) ...[
+                  CoverArt(path: song.coverPath, size: widget.dense ? 40 : 46, radius: 6),
+                  const SizedBox(width: 14),
+                ],
+                Expanded(
+                  flex: 5,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        song.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: isCurrent ? scheme.primary : null,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: LinkText(
+                              text: song.artist,
+                              style: theme.textTheme.bodySmall
+                                  ?.copyWith(color: scheme.onSurfaceVariant),
+                              onTap: () => AppNav.openArtist(song.primaryArtist),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                if (widget.showAlbum)
+                  Expanded(
+                    flex: 4,
+                    child: LinkText(
+                      text: song.album,
+                      style: theme.textTheme.bodyMedium
+                          ?.copyWith(color: scheme.onSurfaceVariant),
+                      onTap: () {
+                        if (library.albumByKey(song.albumKey) != null) {
+                          AppNav.openAlbum(song.albumKey);
+                        }
+                      },
+                    ),
+                  ),
+                AnimatedOpacity(
+                  duration: const Duration(milliseconds: 150),
+                  opacity: _hover ? 1 : 0,
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: '喜欢',
+                        iconSize: 18,
+                        icon: Icon(
+                          playlists.isFavorite(song)
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
+                          color: playlists.isFavorite(song) ? scheme.primary : null,
+                        ),
+                        onPressed: () => playlists.toggleFavorite(song),
+                      ),
+                      IconButton(
+                        tooltip: '更多',
+                        iconSize: 18,
+                        icon: const Icon(Icons.more_horiz_rounded),
+                        onPressed: () {
+                          final box = context.findRenderObject() as RenderBox;
+                          _showMenu(context,
+                              box.localToGlobal(box.size.centerRight(Offset.zero)));
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  formatDuration(song.duration),
+                  style: theme.textTheme.bodyMedium
+                      ?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showMenu(BuildContext context, Offset position) async {
+    final player = context.read<PlayerService>();
+    final playlists = context.read<PlaylistService>();
+    final library = context.read<LibraryService>();
+    final song = widget.song;
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+
+    final value = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(
+        position.dx, position.dy, overlay.size.width - position.dx, 0),
+      items: [
+        const PopupMenuItem(value: 'play', child: ListTile(leading: Icon(Icons.play_arrow_rounded), title: Text('播放'))),
+        const PopupMenuItem(value: 'next', child: ListTile(leading: Icon(Icons.playlist_play_rounded), title: Text('下一首播放'))),
+        const PopupMenuDivider(),
+        const PopupMenuItem(value: 'artist', child: ListTile(leading: Icon(Icons.person_outline), title: Text('转到艺术家'))),
+        const PopupMenuItem(value: 'album', child: ListTile(leading: Icon(Icons.album_outlined), title: Text('转到专辑'))),
+        const PopupMenuDivider(),
+        const PopupMenuItem(value: 'addto', child: ListTile(leading: Icon(Icons.playlist_add_rounded), title: Text('添加到歌单'))),
+        const PopupMenuDivider(),
+        const PopupMenuItem(value: 'info', child: ListTile(leading: Icon(Icons.info_outline_rounded), title: Text('歌曲信息'))),
+      ],
+    );
+    if (!mounted || value == null) return;
+    switch (value) {
+      case 'play':
+        player.playSong(song, context: widget.context_);
+      case 'next':
+        player.addToQueueNext(song);
+      case 'artist':
+        AppNav.openArtist(song.primaryArtist);
+      case 'album':
+        if (library.albumByKey(song.albumKey) != null) AppNav.openAlbum(song.albumKey);
+      case 'addto':
+        _pickPlaylist(context, playlists, song);
+      case 'info':
+        AppNav.openTrackInfo(song);
+    }
+  }
+
+  void _pickPlaylist(BuildContext context, PlaylistService service, Song song) {
+    showDialog(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('添加到歌单'),
+        children: [
+          for (final pl in service.playlists)
+            SimpleDialogOption(
+              onPressed: () {
+                service.addSongs(pl, [song]);
+                Navigator.pop(ctx);
+              },
+              child: Text(pl.name),
+            ),
+          SimpleDialogOption(
+            onPressed: () {
+              final pl = service.create('新建歌单 ${service.playlists.length + 1}');
+              service.addSongs(pl, [song]);
+              Navigator.pop(ctx);
+            },
+            child: const Text('＋ 新建歌单'),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,0 +1,1500 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Still 1.0.2 — 交互预览</title>
+<style>
+/* ======================= Material Design 3 Tokens =======================
+   由种子色 #4A5C92 生成的 M3 色彩角色 + M3 形状 / 字体刻度
+   ======================================================================= */
+:root{
+  --seed:#4a5c92;
+  /* M3 shape scale */
+  --r-xs:4px; --r-s:8px; --r-m:12px; --r-l:16px; --r-xl:28px; --r-full:999px;
+  --radius:var(--r-l);
+  --t:360ms cubic-bezier(.2,.8,.2,1);
+  /* M3 elevation */
+  --el1:0 1px 2px rgba(0,0,0,.3),0 1px 3px 1px rgba(0,0,0,.15);
+  --el2:0 1px 2px rgba(0,0,0,.3),0 2px 6px 2px rgba(0,0,0,.15);
+  --el3:0 4px 8px 3px rgba(0,0,0,.15),0 1px 3px rgba(0,0,0,.3);
+}
+html[data-theme="light"]{
+  --primary:#4a5c92; --on-primary:#ffffff; --primary-container:#dbe1ff; --on-primary-container:#01174a;
+  --secondary:#585e71; --secondary-container:#dde1f9; --on-secondary-container:#151b2c;
+  --tertiary:#745470; --tertiary-container:#ffd7f6;
+  --error:#ba1a1a; --error-container:#ffdad6;
+  --surface:#faf8ff; --on-surface:#1a1b21;
+  --surface-dim:#dad9e0; --surface-bright:#faf8ff;
+  --s-lowest:#ffffff; --s-low:#f4f3fa; --s-cont:#eeedf4; --s-high:#e8e7ef; --s-highest:#e2e2e9;
+  --on-surface-var:#45464f; --outline:#767680; --outline-variant:#c6c6d0;
+  --inverse-surface:#2f3038; --inverse-on-surface:#f1f0f7; --inverse-primary:#b3c5ff;
+  --scrim:rgba(0,0,0,.32);
+  --shadow:var(--el2);
+}
+html[data-theme="dark"]{
+  --primary:#b3c5ff; --on-primary:#1a2d61; --primary-container:#324479; --on-primary-container:#dbe1ff;
+  --secondary:#c1c5dd; --secondary-container:#404659; --on-secondary-container:#dde1f9;
+  --tertiary:#e2bbda; --tertiary-container:#5b3c58;
+  --error:#ffb4ab; --error-container:#93000a;
+  --surface:#121318; --on-surface:#e3e1e9;
+  --surface-dim:#121318; --surface-bright:#38393f;
+  --s-lowest:#0d0e13; --s-low:#1a1b21; --s-cont:#1e1f25; --s-high:#292a2f; --s-highest:#34343a;
+  --on-surface-var:#c6c6d0; --outline:#90909a; --outline-variant:#45464f;
+  --inverse-surface:#e3e1e9; --inverse-on-surface:#2f3038; --inverse-primary:#4a5c92;
+  --scrim:rgba(0,0,0,.6);
+  --shadow:var(--el2);
+}
+/* 兼容旧变量名 → 映射到 M3 角色 */
+html[data-theme]{
+  --bg:var(--surface); --surface2:var(--s-cont); --surface3:var(--s-high);
+  --on:var(--on-surface); --on-var:var(--on-surface-var);
+  --prim:var(--primary); --prim-c:var(--on-primary);
+  --sec-c:var(--secondary-container); --on-sec:var(--on-secondary-container);
+}
+/* M3 state layer */
+.state::after{content:"";position:absolute;inset:0;background:currentColor;opacity:0;transition:opacity 120ms}
+.state:hover::after{opacity:.08}
+.state:active::after{opacity:.12}
+
+*{box-sizing:border-box}
+body{
+  margin:0; height:100vh; overflow:hidden; background:var(--bg); color:var(--on);
+  font-family:"PingFang SC","Microsoft YaHei","Segoe UI",system-ui,-apple-system,sans-serif;
+  font-size:14px; line-height:1.43; letter-spacing:.25px; -webkit-font-smoothing:antialiased;
+}
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:var(--outline-variant);border-radius:var(--r-full)}
+::-webkit-scrollbar-track{background:transparent}
+
+/* ============================ 布局 ============================ */
+.app{display:flex;flex-direction:column;height:100vh}
+.titlebar{height:48px;display:flex;align-items:center;gap:10px;padding:0 8px 0 16px;flex:0 0 auto;background:var(--surface)}
+.logo{width:28px;height:28px;border-radius:var(--r-s);background:var(--prim);color:var(--prim-c);
+  display:grid;place-items:center;font-weight:900;font-size:14px}
+.title{font-weight:500;font-size:15px;letter-spacing:0}
+.tag{font-size:11px;color:var(--on-surface-var);border:1px solid var(--outline-variant);border-radius:var(--r-s);padding:2px 8px}
+.spacer{flex:1}
+.winbtn{width:40px;height:40px;border-radius:var(--r-full);color:var(--on-surface-var)}
+.winbtn:hover{background:color-mix(in srgb,var(--on-surface) 8%,transparent)}
+.body{flex:1;display:flex;min-height:0}
+
+/* 侧栏 */
+.sidebar{width:260px;flex:0 0 auto;padding:4px 12px 10px;display:flex;flex-direction:column;min-height:0}
+.nav{overflow:auto;flex:1}
+/* M3 navigation drawer item：高 56 / 全圆角 / 左右 24 */
+.nav-item{display:flex;align-items:center;gap:12px;height:56px;padding:0 20px;border-radius:var(--r-full);
+  color:var(--on-surface-var);font-size:14px;font-weight:500;letter-spacing:.1px;width:100%;text-align:left;transition:background 160ms}
+.nav-item:hover{background:color-mix(in srgb,var(--on-surface) 8%,transparent)}
+.nav-item.active{background:var(--secondary-container);color:var(--on-secondary-container);font-weight:700}
+.nav-item .ic{width:24px;text-align:center;font-size:18px}
+.nav-sep{height:1px;background:var(--outline-variant);margin:12px 16px}
+.pl-item{display:flex;align-items:center;gap:12px;height:48px;padding:0 20px;border-radius:var(--r-full);width:100%;text-align:left;font-size:14px}
+.pl-item:hover{background:color-mix(in srgb,var(--on-surface) 8%,transparent)}
+.pl-cover{width:28px;height:28px;border-radius:var(--r-xs);flex:0 0 auto}
+.lib-count{color:var(--on-var);font-size:11.5px;text-align:center;padding:8px 0}
+
+/* 内容区 */
+.content{flex:1;min-width:0;background:var(--s-low);border-top-left-radius:var(--r-l);overflow:hidden;position:relative}
+.page{position:absolute;inset:0;display:flex;flex-direction:column;opacity:0;pointer-events:none;
+  transform:translateX(8px);transition:opacity 240ms,transform 240ms}
+.page.show{opacity:1;pointer-events:auto;transform:none}
+.header{padding:18px 24px 8px 32px}
+.h-row{display:flex;align-items:flex-end;gap:14px}
+.h1{font-size:32px;font-weight:500;letter-spacing:0;line-height:1.25}
+.h-count{font-size:16px;color:var(--on-surface-var);padding-bottom:6px;letter-spacing:.15px}
+.h-actions{margin-left:auto;display:flex;gap:2px;align-items:center}
+.iconbtn{width:40px;height:40px;border-radius:var(--r-full);color:var(--on-surface-var);display:grid;place-items:center;font-size:17px;
+  transition:background 120ms,color 120ms}
+.iconbtn:hover{background:color-mix(in srgb,var(--on-surface) 8%,transparent);color:var(--on-surface)}
+.iconbtn:active{background:color-mix(in srgb,var(--on-surface) 12%,transparent)}
+.iconbtn.on{color:var(--primary);background:var(--secondary-container)}
+.chips{display:flex;gap:12px;padding:12px 32px 10px}
+/* M3 filled tonal button：高 40 / 全圆角 / 24 内边距 / label-large */
+.chip{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 24px;border-radius:var(--r-full);
+  background:var(--secondary-container);color:var(--on-secondary-container);font-size:14px;font-weight:500;letter-spacing:.1px;
+  transition:box-shadow 140ms,filter 140ms}
+.chip:hover{box-shadow:var(--el1);filter:brightness(1.03)}
+.list{flex:1;overflow:auto;padding:0 20px 24px}
+
+/* 歌曲行 */
+.group{padding:18px 16px 6px;font-weight:600;color:var(--primary);font-size:14px;letter-spacing:.1px}
+.song{display:flex;align-items:center;gap:16px;height:72px;padding:0 16px;border-radius:var(--r-m);cursor:pointer;
+  transition:background 150ms}
+.song:hover{background:color-mix(in srgb,var(--on-surface) 8%,transparent)}
+.song.playing{background:var(--secondary-container)}
+.song.playing .t{color:var(--on-secondary-container)}
+.song .tnum{width:34px;color:var(--on-var);font-size:13px;flex:0 0 auto}
+.cover{border-radius:var(--r-xs);flex:0 0 auto;background-size:cover;position:relative;overflow:hidden}
+.cover .gl,#liveCover .gl{position:absolute;inset:0;background:linear-gradient(145deg,rgba(255,255,255,.22),transparent 55%)}
+.song .meta{flex:1 1 44%;min-width:0}
+.song .t{font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.song.playing .t{color:var(--prim)}
+.song .a{font-size:12px;color:var(--on-var);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.song .al{flex:1 1 32%;min-width:0;color:var(--on-var);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.song .d{color:var(--on-var);font-variant-numeric:tabular-nums;font-size:13px}
+.link{cursor:pointer}
+.link:hover{text-decoration:underline;color:var(--prim)}
+
+/* 网格 */
+.grid{display:grid;gap:20px 18px;padding:8px 28px 28px;overflow:auto;
+  grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
+.card{cursor:pointer}
+.card .cv{width:100%;aspect-ratio:1;border-radius:var(--r-m);transition:transform 180ms,box-shadow 180ms;position:relative;overflow:hidden}
+.card:hover .cv{transform:scale(1.03);box-shadow:var(--shadow)}
+.card .nm{margin-top:10px;font-weight:700;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .sb{font-size:12px;color:var(--on-var)}
+.card.round .cv{border-radius:999px}
+.card.round{text-align:center}
+
+/* 详情页 */
+.detail-head{display:flex;gap:34px;padding:6px 42px 18px}
+.dh-cover{width:220px;height:220px;border-radius:var(--r-l);flex:0 0 auto;box-shadow:var(--shadow);position:relative;overflow:hidden}
+.dh-cover.round{border-radius:999px;width:150px;height:150px}
+.dh-title{font-size:32px;font-weight:500;letter-spacing:0;margin-top:10px}
+.stats{display:flex;gap:28px;margin-top:18px}
+.stat b{display:block;font-size:20px;font-weight:700}
+.stat span{font-size:11px;color:var(--on-var)}
+.tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+/* M3 assist chip：高 32 / 圆角 8 / 描边 */
+.tagchip{display:inline-flex;align-items:center;height:32px;border:1px solid var(--outline-variant);border-radius:var(--r-s);
+  padding:0 16px;font-size:14px;font-weight:500;color:var(--on-surface-var)}
+.tagchip:hover{background:color-mix(in srgb,var(--on-surface) 8%,transparent);color:var(--on-surface)}
+/* M3 primary tabs：高 48 / 3dp 指示条 / 全圆角指示 */
+.tabs{display:flex;gap:4px;padding:0 24px;border-bottom:1px solid var(--outline-variant)}
+.tab{height:48px;padding:0 16px;font-size:14px;font-weight:500;letter-spacing:.1px;color:var(--on-surface-var);
+  border-bottom:3px solid transparent;border-radius:var(--r-s) var(--r-s) 0 0}
+.tab:hover{background:color-mix(in srgb,var(--on-surface) 8%,transparent)}
+.tab.active{color:var(--primary);border-color:var(--primary);font-weight:600}
+.backrow{padding:14px 24px 0;display:flex;align-items:center}
+
+/* 文件夹 */
+.folder{display:flex;align-items:center;gap:16px;padding:16px 20px;border-radius:var(--r-m);background:var(--s-cont);
+  margin-bottom:8px;cursor:pointer;transition:background 140ms}
+.folder:hover{background:var(--s-high)}
+
+/* 设置 */
+.sec{font-weight:600;color:var(--primary);padding:22px 0 10px;font-size:14px;letter-spacing:.1px}
+.cardbox{background:var(--s-cont);border-radius:var(--r-m);overflow:hidden}
+.row{display:flex;align-items:center;gap:16px;min-height:56px;padding:12px 20px;border-bottom:1px solid var(--outline-variant)}
+.row:last-child{border-bottom:none}
+.row .lbl{flex:1}
+.row .sub{font-size:12px;color:var(--on-var)}
+/* M3 segmented button：高 40 / 全圆角 / 1dp outline */
+.seg{display:inline-flex;border:1px solid var(--outline);border-radius:var(--r-full);overflow:hidden;height:40px}
+.seg button{padding:0 16px;font-size:14px;font-weight:500;color:var(--on-surface)}
+.seg button:hover{background:color-mix(in srgb,var(--on-surface) 8%,transparent)}
+.seg button.active{background:var(--secondary-container);color:var(--on-secondary-container);font-weight:600}
+.swatches{display:flex;gap:8px}
+.sw{width:24px;height:24px;border-radius:999px;border:2px solid transparent}
+.sw.active{border-color:var(--on)}
+
+/* EQ */
+.eqwrap{padding:0 32px 28px;overflow:auto}
+.panel{background:var(--s-cont);border-radius:var(--r-m);padding:18px}
+.spec{display:flex;align-items:flex-end;gap:3px;height:90px;margin-top:14px}
+.spec i{flex:1;background:linear-gradient(to top,var(--prim),color-mix(in srgb,var(--prim) 30%,transparent));
+  border-radius:3px;height:3%;transition:height 90ms linear}
+.bands{display:flex;gap:4px;height:300px;padding:18px 10px;background:var(--s-cont);border-radius:var(--r-m);margin-top:22px}
+.band{flex:1;display:flex;flex-direction:column;align-items:center;gap:8px}
+.band input[type=range]{writing-mode:vertical-lr;direction:rtl;width:26px;flex:1;accent-color:var(--prim)}
+.band .hz{font-size:11px;color:var(--on-var)}
+.band .gv{font-size:11px;font-variant-numeric:tabular-nums}
+.presets{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+/* M3 filter chip */
+.preset{height:32px;display:inline-flex;align-items:center;border:1px solid var(--outline-variant);border-radius:var(--r-s);
+  padding:0 16px;font-size:14px;font-weight:500;color:var(--on-surface-var)}
+.preset.active{background:var(--secondary-container);color:var(--on-secondary-container);border-color:transparent;font-weight:600}
+
+/* ---------- M3 搜索框 / A–Z 索引 / 拖拽导入 ---------- */
+.searchbox{display:flex;align-items:center;gap:6px;height:40px;padding:0 8px 0 14px;border-radius:var(--r-full);
+  background:var(--s-highest);color:var(--on-surface-var);min-width:300px}
+.searchbox input{flex:1;min-width:0;background:none;border:none;outline:none;color:var(--on-surface);font:inherit;font-size:14px}
+.listwrap{flex:1;display:flex;min-height:0}
+.listwrap .list{flex:1}
+.alpha{width:28px;padding:10px 0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  position:relative;user-select:none;touch-action:none;cursor:pointer}
+.alpha i{font-style:normal;font-size:10.5px;font-weight:600;line-height:1.55;color:var(--on-surface-var)}
+.alpha i.on{color:var(--primary);font-weight:900}
+.alpha-bubble{position:absolute;right:34px;width:64px;height:64px;border-radius:var(--r-full);display:grid;place-items:center;
+  background:var(--primary);color:var(--on-primary);font-size:26px;font-weight:900;box-shadow:var(--el3);
+  opacity:0;transform:scale(.8);transition:opacity 140ms,transform 140ms;pointer-events:none}
+.alpha-bubble.show{opacity:1;transform:scale(1)}
+#alphaPicker{position:fixed;inset:0;z-index:120;display:none;place-items:center;background:var(--scrim);backdrop-filter:blur(3px)}
+#alphaPicker.show{display:grid}
+.ap-card{width:min(720px,92vw);background:var(--s-high);border-radius:var(--r-xl);padding:28px;box-shadow:var(--el3);
+  display:grid;grid-template-columns:repeat(7,1fr);gap:10px}
+.ap-card button{height:56px;border-radius:var(--r-l);font-size:20px;font-weight:900;background:var(--s-highest)}
+.ap-card button:hover{background:var(--secondary-container);color:var(--on-secondary-container)}
+/* 多选批量操作条 */
+.selbar{display:flex;align-items:center;gap:2px;margin:0 20px 12px;padding:8px 10px;border-radius:var(--r-xl);
+  background:var(--secondary-container);color:var(--on-secondary-container)}
+.selbar .cnt{font-weight:700;font-size:14px;margin:0 8px}
+.song .ck{width:20px;height:20px;border-radius:var(--r-xs);border:2px solid var(--outline);flex:0 0 auto;display:grid;place-items:center;font-size:13px}
+.song .ck.on{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.song.sel{background:color-mix(in srgb,var(--primary-container) 80%,transparent)}
+/* 自定义可拖动滚动条 */
+.vsb{width:14px;position:relative;cursor:pointer;flex:0 0 auto}
+.vsb .thumb{position:absolute;right:2px;width:6px;border-radius:var(--r-full);background:var(--outline-variant);
+  transition:width 120ms,background 120ms}
+.vsb:hover .thumb{width:10px;background:color-mix(in srgb,var(--primary) 70%,transparent)}
+.vsb.drag .thumb{width:10px;background:var(--primary)}
+/* 队列面板 */
+#queueSheet{position:fixed;right:18px;bottom:104px;width:420px;max-height:60vh;z-index:80;display:none;
+  flex-direction:column;background:var(--s-high);border-radius:var(--r-xl);box-shadow:var(--el3);overflow:hidden}
+#queueSheet.show{display:flex}
+.q-head{display:flex;align-items:center;gap:8px;padding:14px 18px;font-weight:600}
+.q-list{overflow:auto;padding:0 8px 10px}
+.q-item{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:var(--r-m);cursor:grab}
+.q-item:hover{background:color-mix(in srgb,var(--on-surface) 8%,transparent)}
+.q-item.cur{color:var(--primary);font-weight:700}
+.q-item.dragging{opacity:.4}
+.q-item .h{color:var(--on-surface-var);cursor:grab}
+#dropmask{position:fixed;inset:0;z-index:110;display:none;place-items:center;background:var(--scrim)}
+#dropmask.show{display:grid}
+.dropcard{background:var(--s-high);border:2px solid var(--primary);border-radius:var(--r-xl);padding:28px 36px;text-align:center;box-shadow:var(--el3)}
+
+/* ============================ 底栏 ============================ */
+.bottom{height:94px;flex:0 0 auto;background:var(--s-cont);border-top:1px solid var(--outline-variant);display:flex;flex-direction:column;
+  position:relative;z-index:50;transition:opacity 240ms ease}
+.bottom.hud-hidden{opacity:0;pointer-events:none}
+.prog{height:6px;position:relative;cursor:pointer}
+.prog .bar{position:absolute;left:16px;right:16px;top:2.5px;height:4px;border-radius:var(--r-full);background:var(--s-highest)}
+.prog .fill{position:absolute;left:0;top:0;bottom:0;background:var(--primary);border-radius:var(--r-full);width:0%}
+.bb{flex:1;display:flex;align-items:center;padding:0 12px 4px;gap:12px}
+.bb-left{width:310px;display:flex;align-items:center;gap:12px;min-width:0}
+/* 标题 / 艺术家整块也是「开关全屏歌词」的按钮（封面飞走时仍可点） */
+#bbInfoBtn{min-width:0;flex:1;text-align:left;border-radius:var(--r-m);padding:6px 8px;transition:background 140ms}
+#bbInfoBtn:hover{background:color-mix(in srgb,var(--on-surface) 8%,transparent)}
+/* 底栏封面「槽位」：只占位，真正的封面是全局唯一的 #liveCover */
+#bbCover{width:56px;height:56px;flex:0 0 auto;position:relative}
+.bb-left .bb-info,.bb-left #favBtn{transition:transform 420ms cubic-bezier(.2,.8,.2,1)}
+.bb-left.shift .bb-info,.bb-left.shift #favBtn{transform:translateX(-68px)}
+.bb-info{min-width:0;flex:1}
+
+/* 全局唯一封面：在「底栏槽位 / 纯封面 / 混合横屏 / 混合竖屏」之间直接位移 */
+#liveCover{position:fixed;left:0;top:0;width:56px;height:56px;border-radius:var(--r-m);overflow:hidden;cursor:pointer;
+  box-shadow:var(--shadow);z-index:60;
+  transition:left 420ms cubic-bezier(.2,.8,.2,1),top 420ms cubic-bezier(.2,.8,.2,1),
+             width 420ms cubic-bezier(.2,.8,.2,1),height 420ms cubic-bezier(.2,.8,.2,1),
+             border-radius 420ms ease,opacity 240ms ease}
+#liveCover.hud-hidden{opacity:0;pointer-events:none}
+.bb-info .t{font-weight:500;font-size:15px;letter-spacing:.15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bb-info .a{font-size:13px;color:var(--on-surface-var);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bb-mid{flex:1;display:flex;align-items:center;justify-content:center;gap:6px}
+.time{font-size:12px;color:var(--on-surface-var);font-variant-numeric:tabular-nums;min-width:40px;text-align:center}
+/* M3 FAB-ish 播放键：primary-container + 圆角 16 */
+.playbtn{width:52px;height:52px;border-radius:var(--r-l);background:var(--primary-container);color:var(--on-primary-container);
+  display:grid;place-items:center;font-size:22px;box-shadow:var(--el1);transition:box-shadow 160ms,filter 160ms}
+.playbtn:hover{box-shadow:var(--el2);filter:brightness(1.04)}
+.bb-right{width:340px;display:flex;align-items:center;justify-content:flex-end;gap:2px}
+.iconbtn.dim{opacity:.38;cursor:not-allowed}
+.khz{font-size:10.5px;color:var(--on-var);text-align:center;line-height:1.1;padding:0 6px}
+input[type=range]{accent-color:var(--primary)}
+input[type=range].vol{width:86px}
+
+/* ============================ 歌词全屏 ============================ */
+.np{position:fixed;inset:0;z-index:40;background:var(--bg);opacity:0;pointer-events:none;
+  transition:opacity 320ms ease,transform 320ms cubic-bezier(.2,.8,.2,1);transform:translateY(26px)}
+.np.open{opacity:1;pointer-events:auto;transform:none}
+.np-bg{position:absolute;inset:-80px;filter:blur(70px) saturate(140%);opacity:.5;transition:background 600ms}
+.np-scrim{position:absolute;inset:0;background:linear-gradient(to bottom,color-mix(in srgb,var(--surface) 30%,transparent),color-mix(in srgb,var(--surface) 72%,transparent))}
+.np-inner{position:absolute;inset:0 0 94px 0;display:flex;flex-direction:column}
+.np-top{height:56px;display:flex;align-items:center;padding:0 16px;gap:8px;z-index:3;transition:opacity 220ms ease}
+.np.hud-hidden .np-top,.np.hud-hidden .np-rail{opacity:0;pointer-events:none}
+.np-rail{position:absolute;right:16px;background:color-mix(in srgb,var(--s-cont) 72%,transparent);backdrop-filter:blur(10px);
+  border-radius:var(--r-full);padding:8px 4px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:10px;z-index:3;transition:opacity 220ms ease}
+/* M3 segmented button */
+.modeseg{margin:0 auto;display:inline-flex;height:40px;border:1px solid var(--outline);border-radius:var(--r-full);overflow:hidden;backdrop-filter:blur(8px)}
+.modeseg button{padding:0 16px;font-size:14px;font-weight:500;color:var(--on-surface)}
+.modeseg button:hover{background:color-mix(in srgb,var(--on-surface) 8%,transparent)}
+.modeseg button.active{background:var(--secondary-container);color:var(--on-secondary-container);font-weight:600}
+.stage{position:relative;flex:1;overflow:hidden}
+
+#stageTitle{position:absolute;z-index:2;transition:left var(--t),top var(--t),width var(--t),opacity 260ms}
+#stageTitle .st{font-size:24px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#stageTitle .sa{color:var(--on-var);font-weight:600;margin-top:2px}
+#lyricBox{position:absolute;transition:left var(--t),top var(--t),width var(--t),height var(--t),opacity 260ms;
+  overflow:auto;scrollbar-width:none;mask-image:linear-gradient(to bottom,transparent,#000 12%,#000 86%,transparent)}
+#lyricBox::-webkit-scrollbar{display:none}
+.lyr{max-width:680px;margin:0 auto;padding:40% 10px}
+.lyr.left{margin:0;padding-left:8px}
+.line{padding:10px 16px;border-radius:var(--r-l);cursor:pointer;transition:background 160ms}
+.line:hover{background:color-mix(in srgb,var(--on-surface) 8%,transparent)}
+.line .main{font-weight:700;line-height:1.3;color:color-mix(in srgb,var(--on) 42%,transparent);
+  transition:color 260ms,font-size 260ms,transform 260ms;transform-origin:left center}
+.lyr.center .line{text-align:center}
+.lyr.center .line .main{transform-origin:center}
+.line.past .main{color:color-mix(in srgb,var(--on) 30%,transparent)}
+.line.active .main{color:var(--on);font-weight:800}
+/* 翻译：收缩回主歌词 */
+.line .tr{overflow:hidden;height:auto;font-weight:600;color:color-mix(in srgb,var(--on) 40%,transparent);
+  transition:max-height 320ms cubic-bezier(.2,.8,.2,1),opacity 240ms,transform 320ms cubic-bezier(.2,.8,.2,1),margin 320ms;
+  max-height:60px;opacity:1;transform:translateY(0);margin-top:4px}
+.line.active .tr{color:color-mix(in srgb,var(--on) 75%,transparent)}
+body.no-trans .line .tr{max-height:0;opacity:0;transform:translateY(-10px);margin-top:0}
+
+/* ============================ 桌面歌词 ============================ */
+/* 对齐原项目 public/desktop_lyrics.html：双行 / 逐字渐变 / 描边 / 切换动画 / 锁定穿透 */
+.deslyr{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);z-index:70;width:min(1040px,86vw);
+  border-radius:var(--r-xl);background:rgba(10,12,16,.45);backdrop-filter:blur(14px);padding:8px 14px 14px;
+  display:none;color:#fff;box-shadow:0 20px 50px rgba(0,0,0,.45);transition:background 220ms,box-shadow 220ms;
+  --played:#22ff66; --pending:#ffffff; --stroke:rgba(0,0,0,.69)}
+.deslyr.show{display:block;animation:pop 260ms cubic-bezier(.2,.8,.2,1)}
+@keyframes pop{from{opacity:0;transform:translate(-50%,14px)}to{opacity:1;transform:translate(-50%,0)}}
+/* 锁定：面板全透明、工具条隐藏、鼠标穿透 */
+.deslyr.locked{background:transparent;backdrop-filter:none;box-shadow:none;pointer-events:none}
+.deslyr.locked .dl-top{opacity:0;pointer-events:none}
+.dl-top{display:flex;align-items:center;gap:10px;opacity:.55;transition:opacity 180ms}
+.deslyr:hover .dl-top{opacity:1}
+.dl-cover{width:36px;height:36px;border-radius:var(--r-s);position:relative;overflow:hidden}
+.dl-title{font-size:13px;font-weight:700}
+.dl-artist{font-size:11px;opacity:.75}
+.dl-tools{margin-left:auto;display:flex;gap:2px}
+.dl-tools button{width:30px;height:30px;border-radius:8px;color:#fff;opacity:.85}
+.dl-tools button:hover{background:rgba(255,255,255,.14)}
+.dl-tools button.on{color:#7fd8ff}
+.dl-viewport{margin-top:8px;text-align:center;overflow:hidden}
+/* 主行：逐字渐变染色 */
+.dl-line{position:relative;display:inline-block;max-width:100%;font-weight:900;font-size:26px;line-height:1.25;
+  white-space:nowrap;-webkit-text-stroke:1px var(--stroke);paint-order:stroke fill;
+  transition:transform 380ms cubic-bezier(.2,.8,.2,1)}
+.dl-word{display:inline-block;background-image:linear-gradient(90deg,var(--played) 0%,var(--played) 50%,
+    var(--pending) 50%,var(--pending) 100%);background-size:200% 100%;background-position-x:var(--wp,100%);
+  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent;
+  transition:background-position-x 70ms linear,transform 120ms ease}
+.dl-word.singing{transform:translateY(-2px) scale(1.03);transform-origin:center bottom}
+/* 第二行：翻译（有翻译且开启）否则下一句 */
+.dl-tr{margin-top:4px;font-weight:800;font-size:17px;color:var(--played);opacity:.92;
+  -webkit-text-stroke:.6px var(--stroke);paint-order:stroke fill}
+.dl-tr.next{color:var(--pending);opacity:.62}
+/* 行切换动画：旧行上移淡出、新行下移淡入（原项目 520ms） */
+.dl-enter{animation:dlIn 520ms cubic-bezier(.2,.8,.2,1)}
+@keyframes dlIn{from{opacity:0;transform:translate3d(0,24px,0)}to{opacity:1;transform:none}}
+.deslyr.noanim .dl-enter{animation:none}
+
+.gsearch{position:fixed;inset:0;z-index:95;background:rgba(0,0,0,.35);display:none;
+  align-items:flex-start;justify-content:center;padding-top:90px}
+.gsearch.show{display:flex;animation:fade 160ms ease}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.gs-panel{width:min(680px,92vw);max-height:62vh;display:flex;flex-direction:column;overflow:hidden;
+  background:var(--s-high);border:1px solid var(--outline);border-radius:22px;box-shadow:var(--el3)}
+.gs-top{display:flex;align-items:center;gap:12px;padding:14px 14px 12px 20px;border-bottom:1px solid var(--outline)}
+.gs-top input{flex:1;background:none;border:none;outline:none;color:var(--on);font-size:15px}
+.gs-body{overflow:auto;padding:8px 0}
+.gs-sec{padding:12px 24px 4px;font-size:12px;font-weight:800;color:var(--prim)}
+.gs-item{display:flex;align-items:center;gap:14px;padding:10px 24px;cursor:pointer}
+.gs-item:hover{background:var(--s-cont)}
+.gs-item .sb{font-size:12px;color:var(--on-var)}
+.toast{position:fixed;left:50%;bottom:118px;transform:translate(-50%,16px);z-index:90;
+  background:var(--inverse-surface);color:var(--inverse-on-surface);padding:14px 16px;border-radius:var(--r-xs);
+  font-size:14px;box-shadow:var(--el3);opacity:0;pointer-events:none;transition:opacity 200ms,transform 200ms}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.hint{position:fixed;right:16px;top:52px;z-index:70;max-width:260px;background:var(--surface2);
+  border:1px solid var(--outline);border-radius:12px;padding:12px 14px;font-size:12px;color:var(--on-var);
+  box-shadow:var(--shadow)}
+.hint b{color:var(--on)}
+.hint button{float:right;color:var(--on-var)}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- 标题栏 -->
+  <div class="titlebar">
+    <div class="logo">S</div>
+    <div class="title">Still 1.0.2</div><div class="tag">preview</div>
+    <div class="spacer"></div>
+    <button class="winbtn" title="全局搜索 (Ctrl / ⌘ + F)" onclick="openGlobalSearch()">🔍</button>
+    <button class="winbtn" id="themeBtn" title="深浅色模式">◐</button>
+    <button class="winbtn">—</button><button class="winbtn">▢</button><button class="winbtn">✕</button>
+  </div>
+
+  <div class="body">
+    <!-- 侧栏 -->
+    <div class="sidebar">
+      <div class="nav" id="nav"></div>
+      <div class="lib-count" id="libCount"></div>
+    </div>
+
+    <!-- 内容 -->
+    <div class="content" id="content"></div>
+  </div>
+
+  <!-- 底栏 -->
+  <div class="bottom">
+    <div class="prog" id="prog"><div class="bar"><div class="fill" id="progFill"></div></div></div>
+    <div class="bb">
+      <div class="bb-left">
+        <div id="bbCover"></div>
+        <button id="bbInfoBtn" title="打开 / 收起全屏歌词（右键跳转艺术家）">
+          <div class="bb-info">
+            <div class="t" id="bbTitle">未在播放</div>
+            <div class="a" id="bbArtist"></div>
+          </div>
+        </button>
+        <button class="iconbtn" id="favBtn" title="喜欢">♡</button>
+      </div>
+      <div class="bb-mid">
+        <span class="time" id="tCur">00:00</span>
+        <button class="iconbtn" id="repeatBtn" title="列表循环">🔁</button>
+        <button class="iconbtn" onclick="prevSong()">⏮</button>
+        <button class="playbtn" id="playBtn" onclick="togglePlay()">▶</button>
+        <button class="iconbtn" onclick="nextSong()">⏭</button>
+        <button class="iconbtn" id="stopBtn" title="停止">⏹</button>
+        <span class="time" id="tTot">00:00</span>
+      </div>
+      <div class="bb-right">
+        <button class="iconbtn" id="transBtn" title="歌词翻译">🈯</button>
+        <button class="iconbtn" id="dlBtn" title="桌面歌词">💬</button>
+        <button class="iconbtn" id="eqBtn" title="均衡器 / 频谱">🎚</button>
+        <button class="iconbtn" id="rateBtn" title="播放速度">1.0×</button>
+        <div class="khz">〜<br><span id="khz">48.0 kHz</span></div>
+        <span>🔊</span><input class="vol" type="range" min="0" max="100" value="100">
+        <button class="iconbtn" id="queueBtn" title="播放队列">☰</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 全屏歌词 -->
+<div class="np" id="np">
+  <div class="np-bg" id="npBg"></div>
+  <div class="np-scrim"></div>
+  <div class="np-inner">
+    <div class="np-top">
+      <button class="iconbtn" onclick="closeNP()" title="收起">⌄</button>
+      <div class="modeseg" id="modeSeg"></div>
+      <button class="iconbtn" id="dlBtn2" title="桌面歌词">💬</button>
+    </div>
+    <div class="stage" id="stage">
+      <div id="stageTitle"><div class="st"></div><div class="sa"></div></div>
+      <div id="lyricBox"><div class="lyr" id="lyr"></div></div>
+    </div>
+    <div class="np-rail">
+      <button class="iconbtn" id="srcBtn" title="歌词源">🗂</button>
+      <button class="iconbtn" id="transBtn2" title="歌词翻译">🈯</button>
+      <button class="iconbtn" id="copyBtn" title="复制歌词">⧉</button>
+      <button class="iconbtn" id="offsetBtn" title="歌词偏移">⏱</button>
+      <button class="iconbtn" id="lyrSetBtn" title="歌词设置">⚙</button>
+    </div>
+  </div>
+</div>
+
+<!-- 桌面歌词 -->
+<div class="deslyr" id="deslyr">
+  <div class="dl-top">
+    <div class="dl-cover" id="dlCover"></div>
+    <div><div class="dl-title" id="dlTitle"></div><div class="dl-artist" id="dlArtist"></div></div>
+    <div class="dl-tools">
+      <button id="dlFont" title="字号（18 / 24 / 28 / 34 / 42）">A</button>
+      <button id="dlWord" class="on" title="逐字高亮">字</button>
+      <button id="dlAnim" class="on" title="切换动画">✦</button>
+      <button id="dlTrans" class="on" title="第二行优先显示翻译">🈯</button>
+      <button onclick="prevSong()">⏮</button>
+      <button id="dlPlay" onclick="togglePlay()">▶</button>
+      <button onclick="nextSong()">⏭</button>
+      <button id="dlLock" title="锁定（鼠标穿透）">🔓</button>
+      <button onclick="toggleDesktopLyrics()">✕</button>
+    </div>
+  </div>
+  <div class="dl-viewport">
+    <div class="dl-line" id="dlLine">Still</div>
+    <div class="dl-tr" id="dlTr"></div>
+  </div>
+</div>
+
+<div id="queueSheet">
+  <div class="q-head">播放队列 <span id="qCount" style="color:var(--on-surface-var);font-weight:400"></span>
+    <div style="flex:1"></div>
+    <button class="iconbtn" title="清空" onclick="QUEUE=cur?[cur.id]:[];renderQueue();toast('队列已清空')">🧹</button>
+    <button class="iconbtn" onclick="toggleQueue()">✕</button></div>
+  <div class="q-list" id="qList"></div>
+</div>
+<div id="alphaPicker" onclick="this.classList.remove('show')"></div>
+<div id="dropmask"><div class="dropcard">
+  <div style="font-size:40px">📥</div>
+  <div style="font-weight:600;margin-top:8px">松开以导入到音乐库</div>
+  <div style="font-size:12px;color:var(--on-surface-var);margin-top:4px">支持文件夹与音频文件（递归扫描）</div>
+</div></div>
+<div id="liveCover" title="展开 / 收起全屏歌词"><div class="gl"></div></div>
+<div class="toast" id="toast"></div>
+<div class="gsearch" id="gsearch">
+  <div class="gs-panel" onclick="event.stopPropagation()">
+    <div class="gs-top"><span>🔍</span>
+      <input id="gsInput" placeholder="搜索歌曲 / 专辑 / 艺术家（支持拼音、首字母，如 xlaq）" oninput="renderGlobalSearch()">
+      <button class="iconbtn" onclick="closeGlobalSearch()">✕</button></div>
+    <div class="gs-body" id="gsBody"></div>
+  </div>
+</div>
+
+<div class="hint" id="hint">
+  <button onclick="document.getElementById('hint').remove()">✕</button>
+  <b>交互预览</b><br>
+  封面 / 标题都能开关全屏歌词 → 切四种模式看封面位移；点击歌词跳转进度；
+  🔍 支持拼音与首字母（试试 <b>xlaq</b>）；右侧 A–Z 索引条与细滚动条都能拖动；
+  ☑ 多选批量操作；☰ 队列可拖拽；🈯 翻译；🎚 EQ 与频谱。<br>新增：<b>全局搜索</b>（Ctrl/⌘+F，歌曲·专辑·艺术家一起搜）、<b>曲风维度</b>、<b>封面自动取色</b>（换歌即换主题色，设置里可切回手动）、<b>歌单 / 文件夹页复用同一套列表组件</b>、<b>桌面歌词</b>（💬 开启后可试逐字高亮 字 / 切换动画 ✦ / 翻译 🈯 / 锁定 🔓）。
+  <br><span style="color:var(--on-surface-var)">桌面版另有：系统托盘、Windows 任务栏缩略图按钮与进度、SMTC 媒体键。</span>
+</div>
+
+<script>
+/* ===================== 模拟数据 ===================== */
+const G = [
+  ['#2b5876','#4e4376'],['#42275a','#734b6d'],['#0f2027','#2c5364'],['#1f4037','#99f2c8'],
+  ['#41295a','#2f0743'],['#232526','#414345'],['#4b6cb7','#182848'],['#5f2c82','#49a09d'],
+  ['#636363','#a2ab58'],['#16222a','#3a6073'],['#355c7d','#c06c84'],['#8e2de2','#4a00e0']
+];
+const grad = i => `linear-gradient(145deg,${G[i%G.length][0]},${G[i%G.length][1]})`;
+
+const ALBUMS = [
+  {id:'a1', name:'她说 概念自选辑', artist:'林俊杰', year:2010, g:0},
+  {id:'a2', name:'因你而在', artist:'林俊杰', year:2013, g:1},
+  {id:'a3', name:'裹着心的光 Light of Sanctuary', artist:'林俊杰', year:2021, g:2},
+  {id:'a4', name:'JJ的咖啡调调, Vol. 2', artist:'林俊杰', year:2023, g:3},
+  {id:'a5', name:'Faded', artist:'Alan Walker', year:2015, g:4},
+  {id:'a6', name:'Origins', artist:'Alan Walker', year:2018, g:5},
+  {id:'a7', name:'30', artist:'Adele', year:2021, g:6},
+  {id:'a8', name:'Ladies Night', artist:'Suki刘舒妤', year:2019, g:7},
+  {id:'a9', name:'Visions', artist:'Acreix', year:2020, g:8},
+];
+const A = id => ALBUMS.find(x=>x.id===id);
+
+let SONGS = [
+  {t:'Visions', ar:'Acreix', al:'a9', n:1, d:198},
+  {t:'Easy On Me', ar:'Adele', al:'a7', n:1, d:224},
+  {t:'Fade', ar:'Alan Walker', al:'a6', n:1, d:264},
+  {t:'Faded', ar:'Alan Walker', al:'a5', n:1, d:212},
+  {t:'The Spectre', ar:'Alan Walker', al:'a6', n:2, d:193},
+  {t:'她说', ar:'林俊杰', al:'a1', n:1, d:320},
+  {t:'爱笑的眼睛', ar:'林俊杰', al:'a1', n:2, d:253},
+  {t:'只对你有感觉', ar:'林俊杰', al:'a1', n:3, d:266},
+  {t:'当你', ar:'林俊杰', al:'a1', n:4, d:251},
+  {t:'心墙', ar:'林俊杰', al:'a1', n:5, d:272},
+  {t:'修炼爱情', ar:'林俊杰', al:'a2', n:1, d:276, lyr:true},
+  {t:'可惜没如果', ar:'林俊杰', al:'a2', n:2, d:285},
+  {t:'裹着心的光', ar:'林俊杰', al:'a3', n:1, d:260},
+  {t:'咖啡', ar:'林俊杰', al:'a4', n:1, d:243},
+  {t:'失眠', ar:'Suki刘舒妤', al:'a8', n:3, d:241, lyr:true},
+];
+SONGS = SONGS.map((s,i)=>({...s, id:'s'+i, album:A(s.al).name, year:A(s.al).year, g:A(s.al).g}));
+
+/* 歌词：带时间戳 + 翻译（部分歌曲无翻译 → 翻译按钮变灰） */
+const LYRICS = {
+  s10:[ // 修炼爱情
+    [0,'修炼爱情 - 林俊杰',''],[6,'凭什么我的心会',''],
+    [12,'感到后悔','Why does my heart still feel regret'],
+    [18,'像想念太阳会找到月亮','Like missing the sun, you find the moon'],
+    [24,'别人有的爱','The love that others have'],
+    [29,'我们不可能模仿','We can never imitate'],
+    [34,'修炼爱情的悲欢','Practising the joys and sorrows of love'],
+    [40,'我们这些努力不简单','None of our efforts came easy'],
+    [46,'快乐炼成泪水','Happiness refined into tears'],
+    [51,'是一种勇敢','Is a kind of courage'],
+    [57,'几年前的幻想','The fantasies of years ago'],
+    [63,'几年后的原谅','The forgiveness years later'],
+    [69,'为一张脸去养一身伤','Nursing a body of wounds for one face'],
+    [76,'别讲想念我','Don\'t say you miss me'],
+    [81,'我会受不了这样','I could not bear it'],
+  ],
+  s14:[ // 失眠（无翻译）
+    [0,'失眠 - Suki刘舒妤',''],[7,'你说爱我太过浪费',''],[13,'太过狼狈 太过愚昧',''],
+    [19,'都是我一厢情愿',''],[25,'尝试过爱恋 尝试过缠绵',''],[31,'最后还是失眠',''],
+    [37,'脆弱无助的黑夜 都是你抽的烟',''],[44,'你说爱我太过浪费',''],[50,'我却还在原地打转',''],
+  ],
+};
+const hasTrans = s => (LYRICS[s.id]||[]).some(l=>l[2]);
+
+/* ===================== 状态 ===================== */
+let cur = null, playing=false, pos=0, mode='mixH', showTrans=true, desktopLyrics=false, page='songs';
+let sortField='title', sortOrder='asc', favs=new Set(), timer=null;
+/* 强调色来源：'cover' = 封面自动取色（默认，对齐原项目）/ 'manual' = 手动种子色 */
+let accentMode='cover', manualSeed='#4a6ff0';
+const fmt = s => `${String(Math.floor(s/60)).padStart(2,'0')}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+const $ = id => document.getElementById(id);
+
+/* ===================== 侧栏 ===================== */
+const NAV = [
+  ['songs','🎹','歌曲'],['albums','💿','专辑'],['artists','🎤','艺术家'],
+  ['folders','📁','文件夹'],['genres','🎸','曲风'],['playlists','📜','歌单'],['library','🎞','音乐库'],['settings','⚙️','设置'],
+];
+function renderNav(){
+  $('nav').innerHTML = NAV.map(([k,i,l])=>
+    `<button class="nav-item ${page===k?'active':''}" onclick="go('${k}')"><span class="ic">${i}</span>${l}</button>`).join('')
+    + `<div class="nav-sep"></div>`
+    + `<button class="nav-item"><span class="ic">⭐</span>新建歌单</button>`
+    + `<button class="pl-item"><span class="pl-cover" style="background:${grad(2)}"></span>略略略</button>`
+    + `<button class="pl-item"><span class="pl-cover" style="background:${grad(5)}"></span>广州地铁御用BGM</button>`
+    + `<button class="pl-item"><span class="pl-cover" style="background:${grad(8)}"></span>⚡春节专用BGM⚡</button>`;
+  $('libCount').textContent = `${SONGS.length} 首歌曲`;
+}
+
+/* ===================== 排序（艺术家 → 专辑年份旧→新 → 音轨） ===================== */
+function sortedSongs(){
+  const cmp=(a,b)=>{
+    let r=0;
+    if(sortField==='title') r=a.t.localeCompare(b.t,'zh');
+    else if(sortField==='album') r=a.album.localeCompare(b.album,'zh')||a.n-b.n;
+    else if(sortField==='year') r=(a.year||0)-(b.year||0);
+    else if(sortField==='duration') r=a.d-b.d;
+    else if(sortField==='artist'){
+      r = a.ar.localeCompare(b.ar,'zh');
+      if(r===0) r = (a.year||9999)-(b.year||9999);   // ← 二级：专辑年份 旧→新
+      if(r===0) r = a.album.localeCompare(b.album,'zh');
+      if(r===0) r = a.n-b.n;
+    }
+    return r || a.t.localeCompare(b.t,'zh');
+  };
+  const arr=[...SONGS].sort(cmp);
+  return sortOrder==='asc'?arr:arr.reverse();
+}
+let query='';
+/* ---------- 多选 ---------- */
+let selMode=false; const selected=new Set();
+function enterSel(id){ selMode=true; selected.add(id); render(); }
+function toggleSel(id){ selected.has(id)?selected.delete(id):selected.add(id); render(); }
+function exitSel(){ selMode=false; selected.clear(); render(); }
+function selAll(list){ if(selected.size===list.length) selected.clear(); else list.forEach(s=>selected.add(s.id)); render(); }
+function selBar(list){
+  if(!selMode) return '';
+  return `<div class="selbar">
+    <button class="iconbtn" title="退出多选" onclick="exitSel()">✕</button>
+    <span class="cnt">已选 ${selected.size} / ${list.length}</span>
+    <div style="flex:1"></div>
+    <button class="chip" style="height:32px;padding:0 14px" onclick="selAll(sortedSongs())">${selected.size===list.length?'取消全选':'全选'}</button>
+    <button class="iconbtn" title="播放所选" onclick="batch('play')">▶</button>
+    <button class="iconbtn" title="下一首播放" onclick="batch('next')">⏭</button>
+    <button class="iconbtn" title="加入歌单" onclick="batch('playlist')">➕</button>
+    <button class="iconbtn" title="加入我喜欢的" onclick="batch('fav')">♡</button>
+    <button class="iconbtn" title="歌曲信息（仅单选）" onclick="batch('info')">ℹ</button>
+    <button class="iconbtn" title="从音乐库移除" onclick="batch('remove')">🗑</button>
+  </div>`;
+}
+function batch(action){
+  const ids=[...selected]; if(!ids.length) return toast('还没有选中歌曲');
+  const names=ids.map(id=>SONGS.find(s=>s.id===id).t);
+  if(action==='play'){ playSong(ids[0]); toast(`播放所选 ${ids.length} 首`); }
+  else if(action==='next') toast(`已加入「下一首播放」：${ids.length} 首`);
+  else if(action==='playlist') toast(`已加入歌单：${ids.length} 首`);
+  else if(action==='fav') toast(`已加入我喜欢的：${ids.length} 首`);
+  else if(action==='info') toast(ids.length===1?`歌曲信息：${names[0]}`:'歌曲信息仅支持单选');
+  else if(action==='remove') toast(`已从音乐库移除 ${ids.length} 首（不删除磁盘文件）`);
+}
+/* ---------- 拼音搜索（移植自原项目 getPinyinSearchVariants / matchesPinyinSearch）---------- */
+const PY_BOUNDS=[['a','阿'],['b','芭'],['c','擦'],['d','搭'],['e','蛾'],['f','发'],['g','噶'],['h','哈'],
+  ['j','击'],['k','喀'],['l','拉'],['m','妈'],['n','拿'],['o','哦'],['p','啪'],['q','期'],
+  ['r','然'],['s','撒'],['t','塌'],['w','挖'],['x','昔'],['y','压'],['z','匝']];
+const PY_MAP={她:'ta',说:'shuo',爱:'ai',笑:'xiao',的:'de',眼:'yan',睛:'jing',只:'zhi',对:'dui',你:'ni',
+  有:'you',感:'gan',觉:'jue',当:'dang',心:'xin',墙:'qiang',修:'xiu',炼:'lian',情:'qing',可:'ke',惜:'xi',
+  没:'mei',如:'ru',果:'guo',裹:'guo',着:'zhe',光:'guang',咖:'ka',啡:'fei',失:'shi',眠:'mian',
+  林:'lin',俊:'jun',杰:'jie',刘:'liu',舒:'shu',妤:'yu',新:'xin',地:'di',球:'qiu',和:'he',自:'zi',己:'ji',
+  第:'di',二:'er',天:'tian',堂:'tang',因:'yin',你:'ni',而:'er',在:'zai'};
+const isCjk=c=>/[\u3400-\u9fff]/.test(c);
+function initialOf(ch){ let r=''; for(const [l,b] of PY_BOUNDS){ if(ch.localeCompare(b,'zh')>=0) r=l; } return r||'#'; }
+function pyVariants(text){
+  const raw=String(text??'').trim().toLowerCase();
+  let full='',ini='';
+  for(const ch of String(text??'')){
+    const m=PY_MAP[ch];
+    if(m){ full+=m; ini+=m[0]; }
+    else if(isCjk(ch)){ const i=initialOf(ch); full+=i; ini+=i; }
+    else { const n=ch.toLowerCase(); full+=n; if(/[a-z0-9]/.test(n)) ini+=n; }
+  }
+  return [raw,full,ini].filter(Boolean);
+}
+function matchSearch(fields,kw){
+  const k=(kw||'').trim().toLowerCase(); if(!k) return true;
+  const ck=k.replace(/\s+/g,'');
+  const hay=fields.flatMap(f=>pyVariants(f)).join(' ');
+  return hay.includes(k) || (ck && hay.replace(/\s+/g,'').includes(ck));
+}
+/* 分组标签：字母（原项目 getTrackSectionLabel） */
+function alphaOf(text){
+  const t=String(text||'').trim(); if(!t) return '#';
+  const c=t[0], u=c.toUpperCase();
+  if(/[A-Z]/.test(u)) return u;
+  if(!isCjk(c)) return '#';
+  return initialOf(c).toUpperCase();
+}
+function groupKey(s){
+  if(sortField==='title') return alphaOf(s.t);
+  if(sortField==='artist') return alphaOf(s.ar);
+  if(sortField==='album') return alphaOf(s.album);
+  if(sortField==='year') return String(s.year||'-');
+  return null;
+}
+
+/* ===================== 页面渲染 ===================== */
+function songRow(s, list, opts={}){
+  const playingCls = cur&&cur.id===s.id?'playing':'';
+  const selCls = selected.has(s.id)?'sel':'';
+  const click = selMode? `toggleSel('${s.id}')` : `playSong('${s.id}')`;
+  return `<div class="song ${playingCls} ${selCls}" onclick="${click}" oncontextmenu="event.preventDefault();enterSel('${s.id}')">
+    ${selMode?`<div class="ck ${selected.has(s.id)?'on':''}">${selected.has(s.id)?'✓':''}</div>`:''}
+    ${opts.track?`<div class="tnum">${cur&&cur.id===s.id?'▶':s.n}</div>`:''}
+    ${opts.cover===false?'':`<div class="cover" style="width:46px;height:46px;background:${grad(s.g)}"><div class="gl"></div></div>`}
+    <div class="meta"><div class="t">${s.t}</div>
+      <div class="a"><span class="link" onclick="event.stopPropagation();openArtist('${s.ar}')">${s.ar}</span></div></div>
+    ${opts.album===false?'':`<div class="al"><span class="link" onclick="event.stopPropagation();openAlbum('${s.al}')">${s.album}</span></div>`}
+    <div class="d">${fmt(s.d)}</div></div>`;
+}
+
+const PAGES = {};
+
+/* ============================================================
+   共享「歌曲列表页」组件 —— 歌曲 / 歌单 / 文件夹 / 艺术家 都调用它。
+   对应 Flutter 工程里的 lib/ui/widgets/track_list_page.dart：
+   以后列表行为（搜索、多选、索引条、滚动条）只需要改这一处。
+   ============================================================ */
+function trackListPage(o){
+  const all = o.songs;
+  const list = all.filter(s=>matchSearch([s.t,s.ar,s.album],query));
+  const grouping = o.grouping !== false;
+  let last=null, html='', letters=[];
+  for(const s of list){
+    const k = grouping ? groupKey(s) : null;
+    if(k && k!==last){ html += `<div class="group" id="grp-${k}">${k}</div>`; letters.push(k); last=k; }
+    html += songRow(s, list, o.rowOpts||{});
+  }
+  if(!list.length) html = `<div style="padding:60px 0;text-align:center;color:var(--on-var)">
+      <div style="font-size:40px">${o.emptyIcon||'🎵'}</div><div style="margin-top:10px">${o.emptyText||'这里还没有歌曲'}</div></div>`;
+  return `${o.back?`<div class="backrow"><button class="iconbtn" onclick="${o.back}">←</button><div class="spacer"></div></div>`:''}
+    <div class="header"><div class="h-row">
+      <div class="h1">${o.title}</div><div class="h-count">${list.length}</div>
+      <div class="h-actions">
+        ${searchBox()}
+        ${grouping?`<button class="iconbtn" title="字母索引" onclick="openAlphaPicker()">🔤</button>`:''}
+        <button class="iconbtn ${selMode?'on':''}" title="多选" onclick="selMode?exitSel():(selMode=true,render())">☑</button>
+        ${o.actions||''}
+        <button class="iconbtn" id="sortBtn" title="排序方式" onclick="toggleSortMenu(event)">↕</button>
+      </div></div>${o.subtitle||''}</div>
+    <div class="chips">
+      <button class="chip" onclick="${list.length?`playSong('${list[0].id}')`:''}">🔁 列表循环</button>
+      <button class="chip" onclick="shufflePlay()">🔀 随机播放</button>
+      <span style="align-self:center;color:var(--on-surface-var);font-size:12px">
+        当前排序：<b>${({title:'标题',artist:'艺术家',album:'专辑',year:'年份',duration:'时长'})[sortField]}</b>
+        ${sortField==='artist'?'（二级排序：专辑年份 旧→新）':''}</span>
+    </div>
+    ${selBar(list)}
+    <div class="listwrap">
+      <div class="list" id="songList" onscroll="syncScrollbar()">${html}</div>
+      <div class="vsb" id="vsb" onpointerdown="sbDown(event)"><div class="thumb" id="vsbThumb"></div></div>
+      ${alphaRail(letters)}
+    </div>`;
+}
+
+PAGES.songs = () => trackListPage({ title:'歌曲', songs: sortedSongs(),
+  actions:`<button class="iconbtn" title="重新扫描" onclick="toast('正在重新扫描音乐库…')">↻</button>` });
+
+/* ---------- 歌单（同一套组件） ---------- */
+const PLAYLISTS = [
+  {id:'p1', name:'我喜欢', created:'2024-03-18', ids:['s10','s5','s3','s13']},
+  {id:'p2', name:'深夜循环', created:'2024-09-02', ids:['s14','s1','s11','s8','s0']},
+  {id:'p3', name:'通勤路上', created:'2025-01-07', ids:['s2','s4','s12','s6','s7','s9']},
+];
+PAGES.playlists = () => `<div class="header"><div class="h-row"><div class="h1">歌单</div>
+    <div class="h-count">${PLAYLISTS.length}</div>
+    <div class="h-actions"><button class="iconbtn" title="新建歌单" onclick="toast('新建歌单')">＋</button></div></div></div>
+  <div class="list">${PLAYLISTS.map(p=>`<div class="folder" onclick="openPlaylist('${p.id}')">
+    <div class="cover" style="width:46px;height:46px;background:${grad(SONGS.findIndex(s=>s.id===p.ids[0]))}"><div class="gl"></div></div>
+    <div style="flex:1"><div style="font-weight:600">${p.name}</div>
+      <div style="font-size:12px;color:var(--on-var)">创建于 ${p.created}</div></div>
+    <div style="color:var(--on-var)">${p.ids.length} 首</div><span>›</span></div>`).join('')}</div>`;
+
+function openPlaylist(id){
+  const p = PLAYLISTS.find(x=>x.id===id);
+  const songs = p.ids.map(i=>SONGS.find(s=>s.id===i)).filter(Boolean);
+  renderPage(trackListPage({
+    title: p.name, songs, grouping:false, back:`go('playlists')`,
+    emptyText:'歌单还是空的，去歌曲页把喜欢的加进来',
+    subtitle:`<div style="padding:4px 2px 0;color:var(--on-var);font-size:12.5px">创建于 ${p.created} · 可拖拽排序 · 支持按字段一键重排</div>`,
+    actions:`<button class="iconbtn" title="按字段重排" onclick="toast('已按当前排序字段重排歌单')">⇅</button>
+             <button class="iconbtn" title="重命名" onclick="toast('重命名歌单')">✎</button>
+             <button class="iconbtn" title="删除歌单" onclick="toast('已删除歌单')">🗑</button>`,
+  }));
+}
+
+/* ---------- 文件夹详情（同一套组件） ---------- */
+const FOLDERS = [
+  {id:'f1', name:'音乐 Music', path:'D:\\Media\\音乐 Music', subs:['林俊杰','Alan Walker','其他'], all:true},
+  {id:'f2', name:'Downloads', path:'C:\\Users\\you\\Downloads', subs:[], all:false},
+];
+function openFolder(id){
+  const f = FOLDERS.find(x=>x.id===id);
+  const songs = f.all ? sortedSongs() : [];
+  renderPage(trackListPage({
+    title: f.name, songs, back:`go('folders')`,
+    emptyIcon:'📂', emptyText:'这个目录下没有可播放的音频',
+    subtitle:`<div style="padding:6px 2px 0;color:var(--on-var);font-size:12.5px">${f.path}</div>
+      ${f.subs.length?`<div class="chips" style="padding:10px 0 0">${f.subs.map(x=>
+        `<button class="chip" onclick="toast('进入子目录：${x}')">📁 ${x}</button>`).join('')}</div>`:''}`,
+    actions:`<button class="iconbtn" title="在文件管理器中打开" onclick="toast('已在文件管理器中打开')">↗</button>`,
+  }));
+}
+
+/* M3 搜索框 */
+function searchBox(){
+  return `<div class="searchbox"><span>🔍</span>
+    <input id="searchInput" value="${query.replace(/"/g,'&quot;')}" placeholder="搜索（支持拼音 / 首字母，如 xlaq）"
+      oninput="onSearch(this.value)">
+    ${query?`<button class="iconbtn" style="width:28px;height:28px" onclick="onSearch('')">✕</button>`:''}</div>`;
+}
+function onSearch(v){
+  query=v; render();
+  requestAnimationFrame(()=>{ const el=$('searchInput'); if(el){ el.focus(); el.setSelectionRange(v.length,v.length); } });
+}
+
+/* A–Z 索引条：点击 / 拖动跳转，拖动时显示气泡 */
+function alphaRail(letters){
+  const uniq=[...new Set(letters)];
+  if(uniq.length<2) return '';
+  return `<div class="alpha" id="alphaRail"
+     onpointerdown="alphaPick(event,true)" onpointermove="alphaPick(event)"
+     onpointerup="alphaEnd()" onpointerleave="alphaEnd()">
+     ${uniq.map(l=>`<i data-l="${l}">${l}</i>`).join('')}
+     <div class="alpha-bubble" id="alphaBubble"></div></div>`;
+}
+let alphaDragging=false;
+function alphaPick(e,start){
+  if(start){ alphaDragging=true; e.target.setPointerCapture?.(e.pointerId); }
+  if(!alphaDragging) return;
+  const rail=$('alphaRail'); const items=[...rail.querySelectorAll('i')];
+  const r=rail.getBoundingClientRect();
+  const idx=Math.max(0,Math.min(items.length-1,Math.floor((e.clientY-r.top)/(r.height/items.length))));
+  const letter=items[idx].dataset.l;
+  items.forEach((it,i)=>it.classList.toggle('on',i===idx));
+  const bub=$('alphaBubble'); bub.textContent=letter; bub.classList.add('show');
+  bub.style.top=(items[idx].offsetTop-18)+'px';
+  jumpToLetter(letter);
+}
+function alphaEnd(){ alphaDragging=false; const b=$('alphaBubble'); if(b) b.classList.remove('show'); }
+function jumpToLetter(l){
+  const target=document.getElementById('grp-'+l), box=$('songList');
+  if(target&&box) box.scrollTo({top:target.offsetTop-8,behavior:'smooth'});
+}
+/* ---------- 自定义可拖动滚动条（对齐原项目右侧细滚动条） ---------- */
+function syncScrollbar(){
+  const list=$('songList'), vsb=$('vsb'), th=$('vsbThumb');
+  if(!list||!vsb||!th) return;
+  const ratio=list.clientHeight/list.scrollHeight;
+  if(ratio>=1){ th.style.display='none'; return; }
+  th.style.display='block';
+  const h=Math.max(28,vsb.clientHeight*ratio);
+  th.style.height=h+'px';
+  th.style.top=((list.scrollTop/(list.scrollHeight-list.clientHeight))*(vsb.clientHeight-h))+'px';
+}
+let sbDragging=false;
+function sbDown(e){ sbDragging=true; $('vsb').classList.add('drag'); sbMove(e);
+  window.addEventListener('pointermove',sbMove); window.addEventListener('pointerup',sbUp,{once:true}); }
+function sbMove(e){
+  if(!sbDragging) return;
+  const list=$('songList'), vsb=$('vsb'); if(!list) return;
+  const r=vsb.getBoundingClientRect();
+  const f=Math.max(0,Math.min(1,(e.clientY-r.top)/r.height));
+  list.scrollTop=f*(list.scrollHeight-list.clientHeight);
+  syncScrollbar();
+  // 拖动时显示当前分组气泡（和索引条共用）
+  const bub=$('alphaBubble');
+  if(bub){ const groups=[...list.querySelectorAll('.group')];
+    const cur=groups.filter(g=>g.offsetTop-8<=list.scrollTop).pop()||groups[0];
+    if(cur){ bub.textContent=cur.textContent; bub.classList.add('show'); bub.style.top=Math.max(0,f*(r.height-64))+'px'; } }
+}
+function sbUp(){ sbDragging=false; $('vsb')?.classList.remove('drag');
+  $('alphaBubble')?.classList.remove('show'); window.removeEventListener('pointermove',sbMove); }
+
+function openAlphaPicker(){
+  const letters=[...new Set([...document.querySelectorAll('#songList .group')].map(e=>e.textContent))];
+  if(!letters.length) return toast('当前排序不支持字母索引');
+  $('alphaPicker').innerHTML=`<div class="ap-card" onclick="event.stopPropagation()">
+    ${letters.map(l=>`<button onclick="document.getElementById('alphaPicker').classList.remove('show');jumpToLetter('${l}')">${l}</button>`).join('')}</div>`;
+  $('alphaPicker').classList.add('show');
+}
+
+PAGES.albums = () => { const L=ALBUMS.filter(a=>matchSearch([a.name,a.artist,a.year],query));
+  return `<div class="header"><div class="h-row">
+    <div class="h1">专辑</div><div class="h-count">${L.length}</div>
+    <div class="h-actions">${searchBox()}</div></div></div>
+  <div class="grid">${L.map(a=>`<div class="card" onclick="openAlbum('${a.id}')">
+    <div class="cv" style="background:${grad(a.g)}"><div class="gl"></div></div>
+    <div class="nm">${a.name}</div>
+    <div class="sb">${SONGS.filter(s=>s.al===a.id).length} 首歌曲  ${a.year}</div></div>`).join('')}</div>`; };
+
+const ARTISTS = () => [...new Set(SONGS.map(s=>s.ar))].map(n=>({
+  name:n, songs:SONGS.filter(s=>s.ar===n), albums:ALBUMS.filter(a=>a.artist===n)}));
+
+PAGES.artists = () => { const L=ARTISTS().filter(a=>matchSearch([a.name],query));
+  return `<div class="header"><div class="h-row">
+    <div class="h1">艺术家</div><div class="h-count">${L.length}</div>
+    <div class="h-actions">${searchBox()}</div></div></div>
+  <div class="grid">${L.map(a=>`<div class="card round" onclick="openArtist('${a.name}')">
+    <div class="cv" style="background:${grad(a.albums[0]?a.albums[0].g:0)}"><div class="gl"></div></div>
+    <div class="nm">${a.name}</div><div class="sb">${a.songs.length} 首 · ${a.albums.length} 张专辑</div></div>`).join('')}</div>`; };
+
+PAGES.folders = () => `<div class="header"><div class="h-row"><div class="h1">文件夹</div>
+    <div class="h-actions"><button class="iconbtn" title="添加文件夹">📂+</button>
+    <button class="iconbtn" title="重新扫描">↻</button></div></div></div>
+  <div class="list">
+    <div class="folder" onclick="openFolder('f1')">
+      <span>📁</span><div style="flex:1"><div style="font-weight:600">音乐 Music</div>
+      <div style="font-size:12px;color:var(--on-var)">D:\\Media\\音乐 Music</div></div>
+      <div style="color:var(--on-var)">${SONGS.length} 首歌曲</div><span>›</span></div>
+    <div class="folder" onclick="openFolder('f2')">
+      <span>📁</span><div style="flex:1"><div style="font-weight:600">Downloads</div>
+      <div style="font-size:12px;color:var(--on-var)">C:\\Users\\you\\Downloads</div></div>
+      <div style="color:var(--on-var)">0 首歌曲</div><span>›</span></div>
+  </div>`;
+
+/* ---------- 曲风（第五个浏览维度，详情同样复用共享列表组件） ---------- */
+const GENRES = [
+  {name:'流行 Pop',    ids:['s5','s6','s7','s8','s9','s10','s11','s12','s13']},
+  {name:'电子 EDM',    ids:['s2','s3','s4','s0']},
+  {name:'R&B / Soul',  ids:['s1','s14']},
+  {name:'原声 Acoustic',ids:['s13','s9']},
+];
+PAGES.genres = () => `<div class="header"><div class="h-row"><div class="h1">曲风</div>
+  <div class="h-count">${GENRES.length}</div></div></div>
+  <div class="list">${GENRES.map(g=>
+    `<div class="folder" onclick="openGenre('${g.name}')"><span>🎵</span>
+     <div style="flex:1;font-weight:600">${g.name}</div>
+     <div style="color:var(--on-var)">${g.ids.length} 首</div><span>›</span></div>`).join('')}</div>`;
+
+function openGenre(name){
+  const g = GENRES.find(x=>x.name===name);
+  const songs = g.ids.map(i=>SONGS.find(s=>s.id===i)).filter(Boolean);
+  renderPage(trackListPage({ title:g.name, songs, back:`go('genres')`,
+    emptyIcon:'🎵', emptyText:'这个曲风下还没有歌曲' }));
+}
+
+PAGES.library = () => `<div class="header"><div class="h-row"><div class="h1">音乐库</div></div></div>
+  <div class="list"><div style="display:flex;gap:16px;flex-wrap:wrap">
+  ${[['歌曲',SONGS.length,'🎵'],['专辑',ALBUMS.length,'💿'],['艺术家',ARTISTS().length,'🎤'],['文件夹',2,'📁'],['歌单',3,'📜']]
+    .map(([l,v,i])=>`<div class="panel" style="width:170px"><div style="color:var(--prim);font-size:20px">${i}</div>
+    <div style="font-size:26px;font-weight:800;margin-top:8px">${v}</div>
+    <div style="color:var(--on-var);font-size:12px">${l}</div></div>`).join('')}</div>
+  <div class="sec">最近添加</div>
+  <div style="display:flex;gap:16px;overflow:auto;padding-bottom:10px">${SONGS.slice(0,8).map(s=>
+    `<div style="width:140px;flex:0 0 auto;cursor:pointer" onclick="playSong('${s.id}')">
+     <div style="width:140px;height:140px;border-radius:10px;background:${grad(s.g)}"></div>
+     <div style="font-weight:600;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${s.t}</div>
+     <div style="font-size:12px;color:var(--on-var)">${s.ar}</div></div>`).join('')}</div></div>`;
+
+PAGES.settings = () => `<div class="header"><div class="h-row"><div class="h1">设置</div></div></div>
+  <div class="list"><div class="sec">外观</div><div class="cardbox">
+    <div class="row"><div class="lbl">深浅色模式</div>
+      <div class="seg">${['跟随系统','浅色','深色'].map((l,i)=>
+        `<button class="${i===(document.documentElement.dataset.theme==='dark'?2:1)?'active':''}"
+          onclick="setTheme(${i})">${l}</button>`).join('')}</div></div>
+    <div class="row"><div class="lbl">强调色来源<div class="sub">封面自动取色：每次换歌按封面主色重算主题（对齐原项目）</div></div>
+      <div class="seg">
+        <button class="${accentMode==='cover'?'active':''}" onclick="setAccentMode('cover')">封面取色</button>
+        <button class="${accentMode==='manual'?'active':''}" onclick="setAccentMode('manual')">手动</button>
+      </div></div>
+    <div class="row"><div class="lbl">主题色<div class="sub">手动强调色（选择后自动切到「手动」）</div></div>
+      <div class="swatches">${['#4a6ff0','#3dbe7a','#e2574c','#9b59b6','#f2994a','#00a6a6'].map(c=>
+        `<button class="sw" style="background:${c}" onclick="setSeed('${c}')"></button>`).join('')}</div></div>
+  </div>
+  <div class="sec">歌词</div><div class="cardbox">
+    <div class="row"><div class="lbl">默认歌词界面</div><div class="seg">${
+      [['lyr','纯歌词'],['cover','纯封面'],['mixH','横向混合'],['mixV','纵向混合']].map(([k,l])=>
+      `<button class="${mode===k?'active':''}" onclick="setMode('${k}')">${l}</button>`).join('')}</div></div>
+    <div class="row"><div class="lbl">显示歌词翻译<div class="sub">没有翻译的歌曲，底栏按钮变灰不可点</div></div>
+      <button class="chip" onclick="toggleTrans()">${showTrans?'已开启':'已关闭'}</button></div>
+    <div class="row"><div class="lbl">桌面歌词</div>
+      <button class="chip" onclick="toggleDesktopLyrics()">${desktopLyrics?'关闭':'开启'}</button></div>
+  </div>
+  <div class="sec">音频</div><div class="cardbox">
+    <div class="row"><div class="lbl">音频引擎<div class="sub">media_kit (libmpv) — 格式最全，EQ 走 mpv 滤镜链</div></div>
+      <div class="seg"><button class="active">media_kit</button><button>SoLoud</button></div></div>
+    <div class="row"><div class="lbl">均衡器 / 频谱</div><button class="chip" onclick="go('eq')">打开</button></div>
+  </div>
+  <div class="sec">关于</div><div class="cardbox"><div class="row">
+    <div class="lbl">Still<div class="sub">版本 1.0.2 · Flutter · Material Design 3 · Windows / Linux / macOS</div></div>
+  </div></div></div>`;
+
+/* 详情页 */
+function openAlbum(id){
+  const a=A(id), list=SONGS.filter(s=>s.al===id).sort((x,y)=>x.n-y.n);
+  const artists=[...new Set(list.map(s=>s.ar))];
+  const total=list.reduce((n,s)=>n+s.d,0);
+  renderPage(`<div class="backrow"><button class="iconbtn" onclick="go('${page}')">←</button>
+    <div class="spacer"></div><button class="iconbtn">☑</button><button class="iconbtn">🔍</button></div>
+    <div class="detail-head"><div class="dh-cover" style="background:${grad(a.g)}"><div class="gl"></div></div>
+    <div style="min-width:0"><div class="dh-title">${a.name}</div>
+      <div class="stats"><div class="stat"><b>${list.length}</b><span>歌曲</span></div>
+        <div class="stat"><b>${fmt(total)}</b><span>时长</span></div>
+        <div class="stat"><b>${a.year}</b><span>年份</span></div></div>
+      <div class="tags">${artists.map(n=>`<button class="tagchip" onclick="openArtist('${n}')">👤 ${n}</button>`).join('')}</div>
+      <div class="chips" style="padding:18px 0 0">
+        <button class="chip" onclick="playSong('${list[0].id}')">🔁 列表循环</button>
+        <button class="chip" onclick="shufflePlay()">🔀 随机播放</button></div>
+    </div></div>
+    <div class="list" style="padding-top:8px">
+      <div style="padding:0 14px 6px;color:var(--on-var);font-size:12.5px">光盘 1 &nbsp; ${list.length} / ${fmt(total)}</div>
+      ${list.map(s=>songRow(s,list,{track:true,cover:false,album:false})).join('')}</div>`);
+}
+
+function openArtist(name, tab='songs'){
+  const a=ARTISTS().find(x=>x.name===name); if(!a) return;
+  // 歌曲按 专辑年份旧→新 → 音轨 排序，并按专辑分组
+  const songs=[...a.songs].sort((x,y)=>(x.year-y.year)||x.album.localeCompare(y.album,'zh')||x.n-y.n);
+  const groups={}; songs.forEach(s=>{(groups[s.album]=groups[s.album]||[]).push(s)});
+  const body = tab==='albums'
+    ? `<div class="grid">${a.albums.map(al=>`<div class="card" onclick="openAlbum('${al.id}')">
+        <div class="cv" style="background:${grad(al.g)}"><div class="gl"></div></div>
+        <div class="nm">${al.name}</div><div class="sb">${SONGS.filter(s=>s.al===al.id).length} 首歌曲  ${al.year}</div></div>`).join('')}</div>`
+    : tab==='home'
+    ? `<div class="list"><div class="group">热门歌曲</div>${songs.slice(0,4).map(s=>songRow(s,songs)).join('')}
+       <div class="group">专辑</div><div style="display:flex;gap:18px;overflow:auto;padding:4px 10px 10px">
+       ${a.albums.map(al=>`<div style="width:160px;flex:0 0 auto;cursor:pointer" onclick="openAlbum('${al.id}')">
+         <div style="width:160px;height:160px;border-radius:12px;background:${grad(al.g)}"></div>
+         <div style="font-weight:700;margin-top:8px">${al.name}</div>
+         <div style="font-size:12px;color:var(--on-var)">${al.year}</div></div>`).join('')}</div></div>`
+    : `<div class="list">${Object.entries(groups).map(([al,ss])=>
+        `<div class="group">${al}  ·  ${ss[0].year}</div>${ss.map(s=>songRow(s,songs,{track:true,cover:false,album:false})).join('')}`).join('')}</div>`;
+
+  renderPage(`<div class="backrow"><button class="iconbtn" onclick="go('${page}')">←</button>
+    <div class="spacer"></div><button class="iconbtn" onclick="playSong('${songs[0].id}')">▶</button>
+    <button class="iconbtn" onclick="shufflePlay()">🔀</button></div>
+    <div class="detail-head"><div class="dh-cover round" style="background:${grad(a.albums[0]?a.albums[0].g:0)}"><div class="gl"></div></div>
+      <div style="align-self:center"><div class="dh-title">${a.name}</div></div></div>
+    <div class="tabs">
+      <button class="tab ${tab==='home'?'active':''}" onclick="openArtist('${name}','home')">主页</button>
+      <button class="tab ${tab==='songs'?'active':''}" onclick="openArtist('${name}','songs')">歌曲 ${a.songs.length}</button>
+      <button class="tab ${tab==='albums'?'active':''}" onclick="openArtist('${name}','albums')">专辑 ${a.albums.length}</button>
+    </div>${body}`);
+}
+
+/* EQ */
+const BANDS=[31,62,125,250,500,1000,2000,4000,8000,16000];
+let gains=Array(10).fill(0), eqPreset='关闭', eqOn=false;
+const PRESETS={'关闭':[0,0,0,0,0,0,0,0,0,0],'流行':[-1,0,2,4,3,1,-1,-1,0,1],'摇滚':[4,3,1,-1,-2,0,2,3,4,4],
+  '爵士':[3,2,1,2,-1,-1,0,1,2,3],'古典':[4,3,2,0,-1,-1,0,2,3,4],'人声':[-2,-1,0,2,4,4,3,1,0,-1],
+  '低音增强':[6,5,4,2,0,0,0,0,0,0],'高音增强':[0,0,0,0,0,1,3,4,5,6],'电子':[4,3,0,-2,-2,0,1,2,4,5]};
+PAGES.eq = () => `<div class="header"><div class="h-row">
+    <button class="iconbtn" onclick="go('settings')">←</button>
+    <div class="h1">均衡器</div>
+    <div class="h-actions"><button class="chip" onclick="eqOn=!eqOn;render();toast(eqOn?'EQ 已开启':'EQ 已关闭')">${eqOn?'已开启':'已关闭'}</button></div>
+  </div></div>
+  <div class="eqwrap">
+    <div class="panel"><div style="font-weight:700">实时频谱
+      <span style="font-size:11px;color:var(--on-var);font-weight:400;margin-left:8px">
+      media_kit 无 FFT 输出 → 包络动画；切 SoLoud 引擎为真实 FFT</span></div>
+      <div class="spec" id="spec">${'<i></i>'.repeat(56)}</div></div>
+    <div class="presets">${Object.keys(PRESETS).map(p=>
+      `<button class="preset ${eqPreset===p?'active':''}" onclick="setPreset('${p}')">${p}</button>`).join('')}</div>
+    <div class="bands">${BANDS.map((b,i)=>`<div class="band">
+      <div class="gv" id="gv${i}">${gains[i]>=0?'+':''}${gains[i].toFixed(1)}</div>
+      <input type="range" min="-12" max="12" step="0.5" value="${gains[i]}" oninput="setGain(${i},this.value)">
+      <div class="hz">${b>=1000?(b/1000)+'k':b}</div></div>`).join('')}</div>
+    <div style="display:flex;align-items:center;gap:16px;margin-top:20px">
+      <span>前置增益</span><input type="range" min="-12" max="12" step="0.5" value="0" style="flex:1;accent-color:var(--prim)">
+      <span style="color:var(--on-var)">0.0 dB</span></div>
+  </div>`;
+function setGain(i,v){ gains[i]=parseFloat(v); eqPreset='自定义'; $('gv'+i).textContent=(gains[i]>=0?'+':'')+gains[i].toFixed(1); }
+function setPreset(p){ eqPreset=p; gains=[...PRESETS[p]]; render(); }
+
+/* ===================== 页面切换 ===================== */
+function go(p){ page=p; render(); }
+function render(){
+  renderNav();
+  renderPage((PAGES[page]||PAGES.songs)());
+}
+function renderPage(html){
+  requestAnimationFrame(()=>{ try{ syncScrollbar(); }catch(_){} });
+  const c=$('content');
+  c.innerHTML = `<div class="page" id="pg">${html}</div>`;
+  requestAnimationFrame(()=>$('pg').classList.add('show'));
+}
+function toggleSortMenu(e){
+  const fields=[['title','标题'],['artist','艺术家（二级：专辑年份 旧→新）'],['album','专辑'],['year','年份'],['duration','时长']];
+  const i=fields.findIndex(f=>f[0]===sortField);
+  sortField = fields[(i+1)%fields.length][0];
+  render(); toast('排序：'+fields[(i+1)%fields.length][1]);
+}
+
+/* ===================== 播放 ===================== */
+function playSong(id){
+  cur = SONGS.find(s=>s.id===id);
+  pos=0; playing=true; applyAccent(); syncNow(); render(); startTimer();
+}
+function shufflePlay(){ playSong(SONGS[Math.floor(Math.random()*SONGS.length)].id); }
+function nextSong(){ if(!cur) return playSong(SONGS[0].id);
+  playSong(SONGS[(SONGS.findIndex(s=>s.id===cur.id)+1)%SONGS.length].id); }
+function prevSong(){ if(!cur) return playSong(SONGS[0].id);
+  if(pos>3){pos=0;return;} playSong(SONGS[(SONGS.findIndex(s=>s.id===cur.id)-1+SONGS.length)%SONGS.length].id); }
+function togglePlay(){ if(!cur) return playSong(SONGS[10].id); playing=!playing; syncNow(); }
+function startTimer(){ clearInterval(timer); timer=setInterval(()=>{
+  if(playing&&cur){ pos+=0.1; if(pos>=cur.d){ nextSong(); return; } tick(); } }, 100); }
+
+function syncNow(){
+  const has = cur && hasTrans(cur);
+  $('playBtn').textContent = playing?'⏸':'▶';
+  $('dlPlay').textContent = playing?'⏸':'▶';
+  if(cur){
+    $('bbCover').style.background = grad(cur.g);
+    $('bbTitle').textContent = cur.t;
+    $('bbArtist').textContent = cur.ar;
+
+    $('tTot').textContent = fmt(cur.d);
+    $('liveCover').style.background = grad(cur.g);
+    $('npBg').style.background = grad(cur.g);
+    $('stageTitle').querySelector('.st').textContent = cur.t;
+    $('stageTitle').querySelector('.sa').innerHTML =
+      `<span class="link" onclick="closeNP();openArtist('${cur.ar}')">${cur.ar}</span> · <span class="link" onclick="closeNP();openAlbum('${cur.al}')">${cur.album}</span>`;
+    $('dlCover').style.background = grad(cur.g);
+    $('dlTitle').textContent=cur.t; $('dlArtist').textContent=cur.ar;
+  }
+  // 翻译按钮：无翻译变灰
+  for(const b of [$('transBtn'),$('transBtn2')]){
+    b.classList.toggle('dim', !has);
+    b.classList.toggle('on', has && showTrans);
+    b.title = has ? (showTrans?'关闭歌词翻译':'显示歌词翻译') : '该歌曲没有翻译';
+  }
+  buildLyrics(); tick();
+}
+
+function tick(){
+  if(!cur) return;
+  const p = Math.min(pos/cur.d,1);
+  $('progFill').style.width = (p*100)+'%';
+  $('tCur').textContent = fmt(pos);
+  // 歌词推进
+  const L = LYRICS[cur.id]||[];
+  let idx=-1; for(let i=0;i<L.length;i++) if(L[i][0]<=pos) idx=i;
+  document.querySelectorAll('#lyr .line').forEach((el,i)=>{
+    el.classList.toggle('active', i===idx);
+    el.classList.toggle('past', i<idx);
+    el.querySelector('.main').style.fontSize = (i===idx?'30px':'26px');
+  });
+  if(idx>=0 && idx!==tick._last){
+    tick._last=idx;
+    const el = document.querySelectorAll('#lyr .line')[idx];
+    if(el && $('np').classList.contains('open'))
+      $('lyricBox').scrollTo({top: el.offsetTop - $('lyricBox').clientHeight*0.42, behavior:'smooth'});
+    renderDesktopLine(L, idx);
+  }
+  if(idx>=0) paintDesktopLine(L, idx);
+  // 频谱
+  const spec=$('spec');
+  if(spec){ [...spec.children].forEach((b,i)=>{
+    const base=Math.pow(1-i/56,1.6);
+    const v = playing? (base*(.45+.55*(0.5+0.5*Math.sin(Date.now()/320+i*0.35)))+Math.random()*0.12) : 0.03;
+    b.style.height = Math.max(3, v*100)+'%'; }); }
+}
+
+function buildLyrics(){
+  const L = cur ? (LYRICS[cur.id]||[]) : [];
+  const box=$('lyr');
+  box.className = 'lyr' + (mode==='mixV'?' center':'') + (mode==='mixH'?' left':'');
+  if(!L.length){ box.innerHTML = `<div style="text-align:center;color:var(--on-var);padding:40% 0">暂无歌词<br>
+    <span style="font-size:12px">把同名 .lrc 放在歌曲旁边，或使用内嵌歌词</span></div>`; return; }
+  box.innerHTML = L.map((l,i)=>`<div class="line" onclick="seekTo(${l[0]})">
+      <div class="main">${l[1]||'♪'}</div>
+      ${l[2]?`<div class="tr">${l[2]}</div>`:''}</div>`).join('');
+  tick._last=-1;
+}
+function seekTo(t){ pos=t; playing=true; syncNow(); toast('已跳转到 '+fmt(t)); }
+
+/* ===================== 歌词页：封面位移动画 ===================== */
+const MODES=[['cover','纯封面','💿'],['mixH','封面歌词·横向','▣'],['mixV','封面歌词·纵向','▤'],['lyr','纯歌词','♪']];
+function renderModeSeg(){
+  $('modeSeg').innerHTML = MODES.map(([k,l,i])=>
+    `<button class="${mode===k?'active':''}" title="${l}" onclick="setMode('${k}')">${i} ${l}</button>`).join('');
+}
+function layout(){
+  const C=$('liveCover'), T=$('stageTitle'), B=$('lyricBox');
+  const slot=$('bbCover').getBoundingClientRect();
+  const st=$('stage'); const sr=st?st.getBoundingClientRect():{left:0,top:0,width:0,height:0};
+  const W=sr.width, H=sr.height;
+
+  // --- 封面：全屏未打开 或 纯歌词模式 → 回到底栏槽位（与底栏联动） ---
+  let c,r;
+  if(!npOpen || mode==='lyr'){
+    c=[slot.left,slot.top,slot.width,slot.height]; r=10;
+  } else if(mode==='cover'){
+    const sz=Math.min(W*.46,H*.74);
+    c=[sr.left+(W-sz)/2, sr.top+(H-sz)/2-24, sz, sz]; r=24;
+  } else if(mode==='mixH'){
+    const g=mixH(sr); c=[g.cover[0],g.cover[1],g.cover[2],g.cover[2]]; r=18;
+  } else {
+    const sz=Math.min(W*.26,H*.34);
+    c=[sr.left+(W-sz)/2, sr.top+H*.06, sz, sz]; r=16;
+  }
+  C.style.left=c[0]+'px'; C.style.top=c[1]+'px';
+  C.style.width=c[2]+'px'; C.style.height=c[3]+'px'; C.style.borderRadius=r+'px';
+
+  // 底栏封面槽位被全屏封面占用时，文字整体左移 68px（对齐原项目）
+  document.querySelector('.bb-left').classList.toggle('shift', npOpen && mode!=='lyr');
+
+  if(!st) return;
+  // --- 歌名 / 歌词区（坐标相对 .stage） ---
+  let t,b,lyrVisible=1;
+  if(mode==='cover'){
+    const sz=Math.min(W*.46,H*.74);
+    t=[(W-sz)/2,(H-sz)/2-24+sz+22,sz]; b=[0,H,W,0]; lyrVisible=0;
+  } else if(mode==='mixH'){
+    const g=mixH(sr);
+    t=[g.cover[0]-sr.left, g.cover[1]-sr.top+g.cover[2]+20, g.cover[2]];
+    b=[g.lyric[0]-sr.left, 0, g.lyric[1], H];
+  } else if(mode==='mixV'){
+    const sz=Math.min(W*.26,H*.34);
+    t=[(W-360)/2, H*.06+sz+18, 360]; b=[0, H*.06+sz+86, W, H-(H*.06+sz+86)];
+  } else {
+    t=[40,10,Math.min(560,W-320)]; b=[0,0,W,H];
+  }
+  T.style.left=t[0]+'px'; T.style.top=t[1]+'px'; T.style.width=t[2]+'px';
+  T.style.opacity=1;
+  T.querySelector('.st').style.fontSize = (mode==='lyr'?'18px':mode==='mixV'?'22px':'28px');
+  T.style.textAlign = (mode==='cover'||mode==='mixV')?'center':'left';
+  B.style.left=b[0]+'px'; B.style.top=b[1]+'px'; B.style.width=b[2]+'px'; B.style.height=b[3]+'px';
+  B.style.opacity=lyrVisible; B.style.pointerEvents=lyrVisible?'auto':'none';
+  $('lyr').style.fontSize = (mode==='mixV'?'0.84em':'1em');
+}
+/* 混合横屏的列宽比例移植自原项目（660 / 128 / 1040，基准高 720） */
+function mixH(sr){
+  const bw=660+128+1040, scale=Math.min(1,(sr.width-80)/bw,(sr.height-120)/720);
+  const cc=660*scale, lc=1040*scale, gap=128*scale, total=cc+lc+gap;
+  const left=sr.left+(sr.width-total)/2;
+  const sz=Math.min(cc, sr.height*.62);
+  return { cover:[left+(cc-sz)/2, sr.top+(sr.height-sz)/2-26, sz], lyric:[left+cc+gap, lc] };
+}
+function setMode(m){ mode=m; renderModeSeg(); buildLyrics(); layout(); revealHud();
+  if(page==='settings') render(); toast('歌词模式：'+MODES.find(x=>x[0]===m)[1]); }
+
+/* ---------- 全屏开合（底栏始终是同一套，不重建） ---------- */
+let npOpen=false, hudTimer=null, hudHover=false;
+function openNP(){
+  if(!cur) playSong(SONGS[10].id);
+  npOpen=true; $('np').classList.add('open'); revealHud(); layout();
+}
+function closeNP(){
+  npOpen=false; $('np').classList.remove('open');
+  clearTimeout(hudTimer); setHud(true); layout();
+}
+function toggleNP(){ npOpen?closeNP():openNP(); }
+function setHud(v){
+  $('np').classList.toggle('hud-hidden',!v);
+  document.querySelector('.bottom').classList.toggle('hud-hidden',!v);
+  $('liveCover').classList.toggle('hud-hidden', !v && mode==='lyr');
+}
+function revealHud(){
+  clearTimeout(hudTimer); setHud(true);
+  if(!npOpen) return;
+  hudTimer=setTimeout(()=>{ if(!hudHover) setHud(false); },1600);  // 与原项目一致：1600ms
+}
+window.addEventListener('mousemove',e=>{
+  hudHover = !!(e.target.closest && e.target.closest('button,[role=button],input'));
+  if(npOpen) revealHud();
+});
+
+/* ===================== 其他交互 ===================== */
+function toggleTrans(){
+  if(cur && !hasTrans(cur)) return toast('该歌曲没有翻译');
+  showTrans=!showTrans;
+  document.body.classList.toggle('no-trans', !showTrans);
+  syncNow(); if(page==='settings') render();
+  toast(showTrans?'已显示歌词翻译':'已收起歌词翻译');
+}
+/* ---------- 桌面歌词渲染（对齐原项目）---------- */
+let dlWordByWord=true, dlAnim=true, dlTransPref=true, dlLocked=false, dlFontSize=26;
+function renderDesktopLine(L, idx){
+  const line = L[idx][1] || '…';
+  const el = $('dlLine');
+  // 逐字：把一行切成字，每个字一个时间片（真实实现读增强 LRC 的 <mm:ss.xx>）
+  el.innerHTML = dlWordByWord
+    ? [...line].map((ch,i)=>`<span class="dl-word" data-i="${i}">${ch===' '?'&nbsp;':ch}</span>`).join('')
+    : `<span class="dl-word" data-i="0">${line}</span>`;
+  el.style.fontSize = dlFontSize+'px';
+  el.classList.remove('dl-enter'); void el.offsetWidth; el.classList.add('dl-enter');
+  // 第二行：开启翻译且本行有翻译 → 翻译；否则 → 下一句歌词
+  const tr = $('dlTr'), hasTr = dlTransPref && showTrans && !!L[idx][2];
+  const nextLine = idx+1<L.length ? L[idx+1][1] : '';
+  tr.textContent = hasTr ? L[idx][2] : nextLine;
+  tr.classList.toggle('next', !hasTr);
+  tr.style.fontSize = (dlFontSize*0.68)+'px';
+  tr.classList.remove('dl-enter'); void tr.offsetWidth; tr.classList.add('dl-enter');
+}
+function paintDesktopLine(L, idx){
+  const st=L[idx][0], en = idx+1<L.length? L[idx+1][0] : cur.d;
+  const p = Math.max(0,Math.min(1,(pos-st)/(en-st)));
+  const words = $('dlLine').querySelectorAll('.dl-word');
+  const n = words.length || 1;
+  words.forEach((w,i)=>{
+    // 每个字分到 [i/n,(i+1)/n) 的时间片，片内 0→1 平滑填充
+    const t = Math.max(0, Math.min(1, p*n - i));
+    w.style.setProperty('--wp', (100 - t*100)+'%');
+    w.classList.toggle('singing', dlWordByWord && t>0 && t<1);
+  });
+  // 长行横向滚动（原项目：progress>0.3 后按比例平移）
+  const el=$('dlLine'), vp=el.parentElement;
+  const overflow = Math.max(0, el.scrollWidth - vp.clientWidth + 16);
+  el.style.transform = overflow>8 && p>0.3
+    ? `translate3d(${-(overflow*((p-0.3)/0.7)).toFixed(1)}px,0,0)` : 'none';
+}
+function syncDesktopStyle(){
+  const d=$('deslyr');
+  d.classList.toggle('locked', dlLocked);
+  d.classList.toggle('noanim', !dlAnim);
+  $('dlWord').classList.toggle('on', dlWordByWord);
+  $('dlAnim').classList.toggle('on', dlAnim);
+  $('dlTrans').classList.toggle('on', dlTransPref);
+  d.style.setProperty('--played', getComputedStyle(document.documentElement).getPropertyValue('--prim')||'#22ff66');
+}
+function toggleDesktopLyrics(){
+  desktopLyrics=!desktopLyrics;
+  $('deslyr').classList.toggle('show',desktopLyrics);
+  $('dlBtn').classList.toggle('on',desktopLyrics);
+  syncDesktopStyle(); tick._last=-9; tick();
+  if(page==='settings') render();
+}
+function setTheme(i){
+  document.documentElement.dataset.theme = i===2?'dark': i===1?'light':
+    (matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+  render();
+}
+function setSeed(c){
+  manualSeed=c; accentMode='manual'; applyAccent(); render();
+  toast('主题色已更新（手动强调色）');
+}
+function setAccentMode(m){ accentMode=m; applyAccent(); render();
+  toast(m==='cover'?'强调色：跟随封面自动取色':'强调色：使用手动色板'); }
+
+/* 封面自动取色：预览里用封面渐变的主色做「最大加权色桶」的近似，
+   Flutter 端对应 lib/core/cover_accent.dart —— 48×48 解码 + 4bit 分桶
+   + 权重 alpha*(1+saturation/96)，再把饱和度/亮度修正到可用区间 */
+function coverAccentOf(song){
+  if(!song) return manualSeed;
+  const [c1,c2] = G[song.g % G.length];
+  return mixHex(c1,c2,0.35);
+}
+function mixHex(a,b,t){
+  const p=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+  const [r1,g1,b1]=p(a),[r2,g2,b2]=p(b);
+  const m=(x,y)=>Math.round(x+(y-x)*t);
+  return '#'+[m(r1,r2),m(g1,g2),m(b1,b2)].map(v=>v.toString(16).padStart(2,'0')).join('');
+}
+function applyAccent(){
+  const c = accentMode==='cover' ? coverAccentOf(cur) : manualSeed;
+  const root=document.documentElement;
+  root.style.setProperty('--prim',c);
+  root.style.setProperty('--sec-c',c+'33');
+  root.style.setProperty('--seed',c);
+  try{ syncDesktopStyle(); }catch(_){}
+}
+/* ---------- 全局搜索（对齐原项目顶栏统一搜索） ---------- */
+function openGlobalSearch(){ $('gsearch').classList.add('show');
+  renderGlobalSearch(); setTimeout(()=>$('gsInput').focus(),30); }
+function closeGlobalSearch(){ $('gsearch').classList.remove('show'); }
+function renderGlobalSearch(){
+  const kw = ($('gsInput').value||'').trim();
+  if(!kw){ $('gsBody').innerHTML =
+    `<div style="padding:34px 24px;color:var(--on-var)">提示：Ctrl / ⌘ + F 随时呼出；回车直接播放第一条结果。</div>`; return; }
+  const songs = SONGS.filter(s=>matchSearch([s.t,s.ar,s.album],kw)).slice(0,8);
+  const albums = ALBUMS.filter(a=>matchSearch([a.name,a.artist],kw)).slice(0,4);
+  const artists = ARTISTS().filter(a=>matchSearch([a.name],kw)).slice(0,4);
+  if(!songs.length && !albums.length && !artists.length){
+    $('gsBody').innerHTML = `<div style="padding:40px;text-align:center;color:var(--on-var)">没有匹配的结果</div>`; return; }
+  $('gsBody').innerHTML =
+    (songs.length?`<div class="gs-sec">歌曲</div>`+songs.map(s=>
+      `<div class="gs-item" onclick="closeGlobalSearch();playSong('${s.id}')">
+        <div class="cover" style="width:40px;height:40px;background:${grad(s.g)}"></div>
+        <div style="flex:1;min-width:0"><div style="font-weight:600">${s.t}</div>
+        <div class="sb">${s.ar} · ${s.album}</div></div><div class="sb">${fmt(s.d)}</div></div>`).join(''):'')
+  + (albums.length?`<div class="gs-sec">专辑</div>`+albums.map(a=>
+      `<div class="gs-item" onclick="closeGlobalSearch();openAlbum('${a.id}')">
+        <div class="cover" style="width:40px;height:40px;background:${grad(a.g)}"></div>
+        <div style="flex:1"><div style="font-weight:600">${a.name}</div>
+        <div class="sb">${a.artist} · ${a.year}</div></div></div>`).join(''):'')
+  + (artists.length?`<div class="gs-sec">艺术家</div>`+artists.map(a=>
+      `<div class="gs-item" onclick="closeGlobalSearch();openArtist('${a.name}')">
+        <div class="cover" style="width:40px;height:40px;border-radius:50%;background:${grad(a.albums[0]?a.albums[0].g:0)}"></div>
+        <div style="flex:1"><div style="font-weight:600">${a.name}</div>
+        <div class="sb">${a.songs.length} 首 · ${a.albums.length} 张专辑</div></div></div>`).join(''):'');
+}
+
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show');
+  clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove('show'),1600); }
+
+/* 绑定 */
+$('themeBtn').onclick=()=>setTheme(document.documentElement.dataset.theme==='dark'?1:2);
+/* 封面、标题、艺术家 —— 三处都能开关全屏歌词（对齐原项目：两个按钮都 setLyricsOpen(!prev)） */
+$('liveCover').onclick=toggleNP;
+$('bbCover').onclick=toggleNP;
+$('bbInfoBtn').onclick=toggleNP;
+$('bbInfoBtn').oncontextmenu=e=>{ e.preventDefault(); if(!cur) return;
+  closeNP(); openArtist(cur.ar); toast('已跳转到艺术家：'+cur.ar); };
+$('stopBtn').onclick=()=>{ playing=false; pos=0; syncNow(); toast('已停止'); };
+$('queueBtn').onclick=toggleQueue;
+$('rateBtn').onclick=e=>{ const r=[1.0,1.25,1.5,2.0,0.75]; const i=r.indexOf(parseFloat(e.target.textContent));
+  const v=r[(i+1)%r.length]; e.target.textContent=v.toFixed(2).replace(/0$/,'')+'×'; toast('播放速度 '+v+'×'); };
+$('copyBtn').onclick=()=>toast('歌词已复制');
+$('srcBtn').onclick=()=>toast('歌词源：本地 LRC / 内嵌 / 翻译外挂');
+$('offsetBtn').onclick=()=>toast('歌词偏移：0 ms（±100 / ±500 可调）');
+$('lyrSetBtn').onclick=()=>{ closeNP(); go('settings'); };
+$('transBtn').onclick=toggleTrans; $('transBtn2').onclick=toggleTrans;
+$('dlBtn').onclick=toggleDesktopLyrics; $('dlBtn2').onclick=toggleDesktopLyrics;
+$('eqBtn').onclick=()=>go('eq');
+$('favBtn').onclick=e=>{ e.target.textContent = e.target.textContent==='♡'?'♥':'♡'; };
+$('repeatBtn').onclick=e=>{ const m=['🔁','🔂','🔀','➡']; const i=m.indexOf(e.target.textContent);
+  e.target.textContent=m[(i+1)%m.length]; toast(['列表循环','单曲循环','随机播放','顺序播放'][(i+1)%m.length]); };
+$('dlLock').onclick=e=>{ dlLocked=!dlLocked; e.target.textContent = dlLocked?'🔒':'🔓';
+  syncDesktopStyle(); toast(dlLocked?'桌面歌词已锁定（面板透明 + 鼠标穿透，双击主界面可解锁）':'桌面歌词已解锁');
+  if(dlLocked) setTimeout(()=>{ dlLocked=false; $('dlLock').textContent='🔓'; syncDesktopStyle();
+    toast('演示：3 秒后自动解锁'); },3000); };
+$('dlFont').onclick=()=>{ const steps=[18,24,28,34,42]; dlFontSize=steps[(steps.indexOf(dlFontSize)+1)%steps.length];
+  toast('桌面歌词字号 '+dlFontSize); tick(); };
+$('dlWord').onclick=()=>{ dlWordByWord=!dlWordByWord; syncDesktopStyle();
+  toast(dlWordByWord?'逐字高亮：开':'逐字高亮：关（整行染色）'); tick._last=-9; tick(); };
+$('dlAnim').onclick=()=>{ dlAnim=!dlAnim; syncDesktopStyle(); toast(dlAnim?'切换动画：开':'切换动画：关'); };
+$('dlTrans').onclick=()=>{ dlTransPref=!dlTransPref; syncDesktopStyle();
+  toast(dlTransPref?'第二行优先显示翻译':'第二行显示下一句歌词'); tick._last=-9; tick(); };
+$('prog').onclick = e => { if(!cur) return; const r=$('prog').getBoundingClientRect();
+  pos = Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*cur.d; tick(); };
+/* ---------- 播放队列（可拖拽排序） ---------- */
+let QUEUE = SONGS.map(s=>s.id);
+function toggleQueue(){ $('queueSheet').classList.toggle('show'); renderQueue(); }
+function renderQueue(){
+  $('qCount').textContent = `· ${QUEUE.length} 首`;
+  $('qList').innerHTML = QUEUE.map((id,i)=>{ const s=SONGS.find(x=>x.id===id); if(!s) return '';
+    return `<div class="q-item ${cur&&cur.id===id?'cur':''}" draggable="true" data-i="${i}"
+      ondragstart="qDragStart(event,${i})" ondragover="event.preventDefault()" ondrop="qDrop(event,${i})"
+      ondblclick="playSong('${id}')">
+      <div class="cover" style="width:34px;height:34px;background:${grad(s.g)}"><div class="gl"></div></div>
+      <div style="flex:1;min-width:0"><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${s.t}</div>
+        <div style="font-size:12px;color:var(--on-surface-var)">${s.ar}</div></div>
+      <span style="font-size:12px;color:var(--on-surface-var)">${fmt(s.d)}</span>
+      <button class="iconbtn" style="width:30px;height:30px" title="移除" onclick="event.stopPropagation();QUEUE.splice(${i},1);renderQueue()">✕</button>
+      <span class="h" title="拖动排序">⠿</span></div>`;}).join('');
+}
+let qFrom=-1;
+function qDragStart(e,i){ qFrom=i; e.target.classList.add('dragging'); }
+function qDrop(e,i){ e.preventDefault();
+  if(qFrom<0||qFrom===i) return;
+  const [m]=QUEUE.splice(qFrom,1); QUEUE.splice(i,0,m); qFrom=-1; renderQueue(); toast('队列顺序已更新'); }
+
+/* 拖拽导入（Flutter 端用 desktop_drop 实现同样的交互） */
+let dragDepth=0;
+window.addEventListener('dragenter',e=>{ e.preventDefault(); dragDepth++; $('dropmask').classList.add('show'); });
+window.addEventListener('dragover',e=>e.preventDefault());
+window.addEventListener('dragleave',()=>{ if(--dragDepth<=0){ dragDepth=0; $('dropmask').classList.remove('show'); } });
+window.addEventListener('drop',e=>{ e.preventDefault(); dragDepth=0; $('dropmask').classList.remove('show');
+  toast('已导入拖入的文件夹，正在扫描…'); });
+
+window.addEventListener('resize',layout);
+document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='f'){ e.preventDefault(); openGlobalSearch(); return; }
+  if(document.getElementById('gsearch').classList.contains('show')){
+    if(e.key==='Escape') closeGlobalSearch();
+    if(e.key==='Enter'){ const first=document.querySelector('#gsBody .gs-item'); if(first) first.click(); }
+    return;
+  }
+  if(e.code==='Space'){e.preventDefault();togglePlay();}
+  if(e.key==='Escape') closeNP();
+});
+document.getElementById('gsearch').onclick=closeGlobalSearch;
+
+/* 启动 */
+document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+renderModeSeg(); applyAccent(); render(); playSong('s10'); playing=false; syncNow(); startTimer(); layout();
+</script>
+</body>
+</html>
