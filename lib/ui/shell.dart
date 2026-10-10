@@ -8,7 +8,9 @@ import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../main.dart' show kAppName, kAppVersion;
+import '../models/models.dart';
 import '../services/library_service.dart';
+import '../services/settings_service.dart';
 import '../services/playlist_service.dart';
 import 'nav.dart';
 import 'pages/albums_page.dart';
@@ -260,7 +262,9 @@ class _TitleBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final library = context.watch<LibraryService>();
-    final unreadable = library.unreadableSongs.length;
+    final unreadable = context.watch<SettingsService>().warnUnreadable
+        ? library.unreadableSongs.length
+        : 0;
     return SizedBox(
       height: 44,
       child: DragToMoveArea(
@@ -522,6 +526,8 @@ class _Sidebar extends StatelessWidget {
                     name: pl.name,
                     cover: playlists.coverOf(pl),
                     onTap: () => AppNav.openPlaylist(pl),
+                    onContext: (pos) =>
+                        _showPlaylistMenu(context, pos, pl, playlists),
                   ),
               ],
             ),
@@ -642,17 +648,80 @@ class _NavItem extends StatelessWidget {
   }
 }
 
+/// 侧栏歌单右键：重命名 / 删除（对齐原项目 playlistContextMenu）
+Future<void> _showPlaylistMenu(BuildContext context, Offset pos, Playlist pl,
+    PlaylistService service) async {
+  final scheme = Theme.of(context).colorScheme;
+  final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+  final value = await showMenu<String>(
+    context: context,
+    position: RelativeRect.fromLTRB(
+        pos.dx, pos.dy, overlay.size.width - pos.dx, 0),
+    constraints: const BoxConstraints(minWidth: 200),
+    items: [
+      PopupMenuItem(
+        enabled: false,
+        height: 32,
+        child: Text(pl.name,
+            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+      ),
+      const PopupMenuDivider(),
+      const PopupMenuItem(value: 'rename', child: Text('重命名歌单')),
+      PopupMenuItem(
+        value: 'delete',
+        child: Text('删除歌单', style: TextStyle(color: scheme.error)),
+      ),
+    ],
+  );
+  if (value == 'delete') {
+    service.remove(pl);
+  } else if (value == 'rename' && context.mounted) {
+    final controller = TextEditingController(text: pl.name);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('重命名歌单'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: '歌单名称'),
+          onSubmitted: (v) => Navigator.of(ctx).pop(v),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('取消')),
+          FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(controller.text),
+              child: const Text('确定')),
+        ],
+      ),
+    );
+    if (name != null && name.trim().isNotEmpty) {
+      service.rename(pl, name.trim());
+    }
+  }
+}
+
 class _PlaylistItem extends StatelessWidget {
-  const _PlaylistItem({required this.name, required this.cover, required this.onTap});
+  const _PlaylistItem({
+    required this.name,
+    required this.cover,
+    required this.onTap,
+    this.onContext,
+  });
   final String name;
   final String? cover;
   final VoidCallback onTap;
+  final void Function(Offset position)? onContext;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
-      child: InkWell(
+      child: GestureDetector(
+        onSecondaryTapDown: (d) => onContext?.call(d.globalPosition),
+        child: InkWell(
         customBorder: const StadiumBorder(),
         onTap: onTap,
         child: Padding(
@@ -670,6 +739,7 @@ class _PlaylistItem extends StatelessWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }

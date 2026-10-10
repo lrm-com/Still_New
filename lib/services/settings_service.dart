@@ -103,6 +103,10 @@ class SettingsService extends ChangeNotifier {
   Color get effectiveSeed =>
       accentMode == AccentMode.cover ? (coverAccent ?? seedColor) : seedColor;
 
+  /// 标题栏是否提示「N 首无法读取」（音乐库页可关）
+  bool get warnUnreadable => _prefs.getBool('warnUnreadable') ?? true;
+  set warnUnreadable(bool v) => _set('warnUnreadable', v);
+
   bool get amoledDark => _prefs.getBool('amoledDark') ?? false;
   set amoledDark(bool v) => _set('amoledDark', v);
 

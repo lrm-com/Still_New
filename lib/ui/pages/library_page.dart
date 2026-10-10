@@ -5,7 +5,9 @@ import 'package:provider/provider.dart';
 import '../../services/library_service.dart';
 import '../../services/playlist_service.dart';
 import '../nav.dart';
+import '../../services/settings_service.dart';
 import '../widgets/cover_art.dart';
+import '../widgets/song_tile.dart' show formatDuration;
 import 'page_header.dart';
 
 /// 音乐库概览：统计信息 + 最近添加 + 歌单管理
@@ -44,6 +46,21 @@ class LibraryPage extends StatelessWidget {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(32, 8, 32, 28),
             children: [
+              // 拖放导入提示（原项目音乐库页同款虚线框）
+              Container(
+                margin: const EdgeInsets.only(bottom: 18),
+                padding: const EdgeInsets.symmetric(vertical: 34),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: theme.colorScheme.outlineVariant,
+                    style: BorderStyle.solid,
+                  ),
+                ),
+                child: Text('拖放文件或文件夹到此处可自动识别',
+                    style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
+              ),
               Wrap(
                 spacing: 16,
                 runSpacing: 16,
@@ -53,7 +70,39 @@ class LibraryPage extends StatelessWidget {
                   _StatCard(label: '艺术家', value: '${library.artists.length}', icon: Icons.mic_rounded),
                   _StatCard(label: '文件夹', value: '${library.folders.length}', icon: Icons.folder_rounded),
                   _StatCard(label: '歌单', value: '${playlists.playlists.length}', icon: Icons.queue_music_rounded),
+                  _StatCard(
+                    label: '总时长',
+                    value: formatDuration(library.songs.fold(
+                        Duration.zero, (acc, s) => acc + s.duration)),
+                    icon: Icons.schedule_rounded,
+                  ),
                 ],
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  TextButton.icon(
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: Text(library.scanning ? '正在刷新…' : '刷新音乐库'),
+                    onPressed: library.scanning ? null : library.rescan,
+                  ),
+                  const SizedBox(width: 8),
+                  if (library.unreadableSongs.isNotEmpty)
+                    TextButton.icon(
+                      icon: const Icon(Icons.report_gmailerrorred_rounded,
+                          size: 18),
+                      label: Text(
+                          '查看无法读取的音轨（${library.unreadableSongs.length}）'),
+                      onPressed: AppNav.openUnreadable,
+                    ),
+                ],
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('在标题栏显示无法读取音轨警告'),
+                value: context.watch<SettingsService>().warnUnreadable,
+                onChanged: (v) =>
+                    context.read<SettingsService>().warnUnreadable = v,
               ),
               const SizedBox(height: 28),
               Text('歌单管理',

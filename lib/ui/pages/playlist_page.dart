@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/models.dart';
+import '../../audio/player_service.dart';
 import '../../services/playlist_service.dart';
 import '../../core/sorting.dart';
 import '../widgets/cover_art.dart';
@@ -41,6 +42,21 @@ class PlaylistPage extends StatelessWidget {
           ],
         ),
         actions: [
+          // 原项目 playlist-detail 的 extraActions
+          Builder(builder: (ctx) {
+            final current = ctx.watch<PlayerService>().current;
+            return TextButton(
+              onPressed: current == null
+                  ? null
+                  : () {
+                      service.addSongs(playlist, [current]);
+                      ScaffoldMessenger.of(ctx).showSnackBar(
+                        SnackBar(content: Text('已添加《${current.title}》')),
+                      );
+                    },
+              child: const Text('添加当前歌曲'),
+            );
+          }),
           PopupMenuButton<SortField>(
             tooltip: '按字段重排歌单',
             icon: const Icon(Icons.sort_rounded),
