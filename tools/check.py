@@ -187,3 +187,64 @@ if problems:
         print("  ✗", p)
     sys.exit(1)
 print("✓ 未发现问题")
+
+
+# --------------------------------------------- 6. 项目内符号的 import 一致性
+# 上一轮 fullscreen_lyrics.dart 用了 showLyricCopyDialog/showPopover 却忘了 import，
+# 编译必红但老脚本看不出来 —— 这里为所有 lib/ 顶层声明建索引再反查。
+TOP_DECL_RE = re.compile(
+    r"^(?:abstract\s+|sealed\s+|final\s+|base\s+|interface\s+)*"
+    r"(?:class|mixin|enum|extension|typedef)\s+(?P<name>\w+)",
+    re.M,
+)
+# 顶层函数/常量：类型与名字必须在同一行、且行首无缩进（否则会把类成员当成顶层声明）
+TOP_FUNC_RE = re.compile(
+    r"^(?:Future|Stream|[A-Za-z_])[\w<>,\?\[\] ]*?[ ]"
+    r"(?P<name>[a-z_]\w*)[ ]*(?:<[^>\n]*>)?\(",
+    re.M,
+)
+TOP_CONST_RE = re.compile(
+    r"^(?:const|final)[ ][\w<>,\?\[\] ]*?(?P<name>k[A-Z]\w*)[ ]*=", re.M)
+
+
+def check_project_imports() -> None:
+    owner: dict[str, pathlib.Path] = {}
+    dupes: set[str] = set()
+    sources: dict[pathlib.Path, str] = {}
+    for path in DART_FILES:
+        src = strip_noise(path.read_text(encoding="utf-8"))
+        sources[path] = src
+        for rx in (TOP_DECL_RE, TOP_FUNC_RE, TOP_CONST_RE):
+            for m in rx.finditer(src):
+                name = m.group("name")
+                if name.startswith("_") or len(name) < 4:
+                    continue
+                if name in owner and owner[name] != path:
+                    dupes.add(name)
+                owner.setdefault(name, path)
+    for name in dupes:            # 同名声明出现在多个文件 → 无法判断归属，跳过
+        owner.pop(name, None)
+
+    for path, src in sources.items():
+        imported: set[pathlib.Path] = {path}
+        for m in re.finditer(r"""import\s+'([^']+)'""", path.read_text(encoding="utf-8")):
+            spec = m.group(1)
+            if spec.startswith("package:still/"):
+                imported.add((LIB / spec[len("package:still/"):]).resolve())
+            elif not spec.startswith(("dart:", "package:")):
+                imported.add((path.parent / spec).resolve())
+        used = set(re.findall(r"\b([A-Za-z_]\w*)\b", src))
+        for name in sorted(used):
+            home = owner.get(name)
+            if home is None or home in imported:
+                continue
+            report(path, f"用到 `{name}` 但没 import {home.relative_to(ROOT)}")
+
+
+check_project_imports()
+if problems:
+    print(f"\n发现 {len(problems)} 个问题：")
+    for p in problems:
+        print("  ✗", p)
+    sys.exit(1)
+print("✓ 未发现问题（含项目内符号 import 校验）")

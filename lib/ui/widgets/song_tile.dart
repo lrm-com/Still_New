@@ -75,6 +75,8 @@ class SongTile extends StatefulWidget {
     this.selectable = false,
     this.selected = false,
     this.onSelectToggle,
+    this.highlight = false,
+    this.showYear = true,
   });
 
   final Song song;
@@ -91,6 +93,12 @@ class SongTile extends StatefulWidget {
   final bool selectable;
   final bool selected;
   final VoidCallback? onSelectToggle;
+
+  /// 「定位当前歌曲」后短暂描边高亮（原项目 locatedTrackId 的 ring-2）
+  final bool highlight;
+
+  /// 年份列（与列头 封面/歌曲/专辑/年份/时长 对应）
+  final bool showYear;
 
   @override
   State<SongTile> createState() => _SongTileState();
@@ -123,10 +131,13 @@ class _SongTileState extends State<SongTile> {
                   () => player.playSong(song, context: widget.context_)),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
-            height: widget.dense ? 54 : 64,
+            height: widget.dense ? 54 : 72,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(12),
+              border: widget.highlight
+                  ? Border.all(color: scheme.primary, width: 2)
+                  : null,
               color: widget.selected
                   ? scheme.primaryContainer.withOpacity(0.7)
                   : isCurrent
@@ -157,11 +168,11 @@ class _SongTileState extends State<SongTile> {
                           ),
                   ),
                 if (widget.showCover) ...[
-                  CoverArt(path: song.coverPath, size: widget.dense ? 40 : 46, radius: 6),
+                  CoverArt(path: song.coverPath, size: widget.dense ? 40 : 56, radius: 8),
                   const SizedBox(width: 14),
                 ],
                 Expanded(
-                  flex: 5,
+                  flex: 13,
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -193,7 +204,7 @@ class _SongTileState extends State<SongTile> {
                 ),
                 if (widget.showAlbum)
                   Expanded(
-                    flex: 4,
+                    flex: 10,
                     child: LinkText(
                       text: song.album,
                       style: theme.textTheme.bodyMedium
@@ -205,10 +216,29 @@ class _SongTileState extends State<SongTile> {
                       },
                     ),
                   ),
+                if (widget.showYear)
+                  SizedBox(
+                    width: 74,
+                    child: Text(
+                      song.year == null || song.year == 0 ? '-' : '${song.year}',
+                      style: theme.textTheme.bodyMedium
+                          ?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ),
+                SizedBox(
+                  width: 68,
+                  child: Text(
+                    formatDuration(song.duration),
+                    textAlign: TextAlign.right,
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ),
                 AnimatedOpacity(
                   duration: const Duration(milliseconds: 150),
                   opacity: _hover ? 1 : 0,
                   child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       IconButton(
                         tooltip: '喜欢',
@@ -233,12 +263,6 @@ class _SongTileState extends State<SongTile> {
                       ),
                     ],
                   ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  formatDuration(song.duration),
-                  style: theme.textTheme.bodyMedium
-                      ?.copyWith(color: scheme.onSurfaceVariant),
                 ),
               ],
             ),

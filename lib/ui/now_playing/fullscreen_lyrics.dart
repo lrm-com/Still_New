@@ -9,6 +9,8 @@ import '../../audio/player_service.dart';
 import '../../models/models.dart';
 import '../../services/settings_service.dart';
 import '../nav.dart';
+import '../widgets/popover.dart';
+import 'lyric_dialogs.dart';
 import 'lyrics_view.dart';
 import 'now_playing_controller.dart';
 
@@ -141,9 +143,9 @@ class FullscreenLyrics extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         _LyricSourceButton(player: player),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
                         _HudButton(
-                          icon: Icons.translate_rounded,
+                          label: '译',
                           tooltip: player.hasTranslation
                               ? (player.translationEnabled ? '关闭翻译' : '显示翻译')
                               : '该歌曲没有翻译',
@@ -151,22 +153,24 @@ class FullscreenLyrics extends StatelessWidget {
                           disabled: !player.hasTranslation,
                           onTap: player.toggleTranslation,
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
                         _HudButton(
-                          icon: Icons.copy_all_rounded,
+                          icon: Icons.copy_rounded,
                           tooltip: '复制歌词',
                           disabled: !player.hasLyrics,
-                          onTap: () => _copyLyrics(context, player),
+                          onTap: () => showLyricCopyDialog(context),
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
                         _HudButton(
-                          icon: Icons.schedule_rounded,
-                          tooltip: '歌词偏移 (${settings.lyricOffsetMs} ms)',
-                          onTap: () => _showOffsetSheet(context),
+                          icon: Icons.history_rounded,
+                          tooltip: '歌词偏移'
+                              '（${(settings.lyricOffsetMs / 1000).toStringAsFixed(1)}s）',
+                          active: settings.lyricOffsetMs.abs() > 10,
+                          onTap: () => showLyricOffsetDialog(context),
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
                         _HudButton(
-                          icon: Icons.tune_rounded,
+                          icon: Icons.settings_rounded,
                           tooltip: '歌词设置',
                           onTap: () => _showLyricSettings(context),
                         ),
@@ -179,68 +183,6 @@ class FullscreenLyrics extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-
-  void _copyLyrics(BuildContext context, PlayerService player) {
-    final withTranslation = player.translationEnabled;
-    final text = player.lyrics.lines
-        .map((l) => withTranslation && l.hasTranslation
-            ? '${l.text}\n${l.translation}'
-            : l.text)
-        .where((e) => e.trim().isNotEmpty)
-        .join('\n');
-    Clipboard.setData(ClipboardData(text: text));
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('歌词已复制')));
-  }
-
-  void _showOffsetSheet(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        final settings = ctx.watch<SettingsService>();
-        return AlertDialog(
-          title: const Text('歌词偏移'),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('${settings.lyricOffsetMs} ms',
-                    style: Theme.of(ctx).textTheme.headlineSmall),
-                Slider(
-                  min: -5000,
-                  max: 5000,
-                  divisions: 200,
-                  value: settings.lyricOffsetMs.toDouble(),
-                  onChanged: (v) => settings.lyricOffsetMs = v.round(),
-                ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    for (final step in const [-500, -100, 0, 100, 500])
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: OutlinedButton(
-                          onPressed: () => settings.lyricOffsetMs =
-                              step == 0 ? 0 : settings.lyricOffsetMs + step,
-                          child: Text(step == 0 ? '归零' : '${step > 0 ? '+' : ''}$step'),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text('正数 = 歌词提前显示',
-                    style: Theme.of(ctx).textTheme.bodySmall),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('完成')),
-          ],
-        );
-      },
     );
   }
 
@@ -490,14 +432,18 @@ class _Link extends StatelessWidget {
 
 class _HudButton extends StatelessWidget {
   const _HudButton({
-    required this.icon,
+    this.icon,
+    this.label,
     required this.onTap,
     this.tooltip,
     this.active = false,
     this.disabled = false,
-  });
+  }) : assert(icon != null || label != null);
 
-  final IconData icon;
+  final IconData? icon;
+
+  /// 文字按钮（原项目的「源」「译」就是字，不是图标）
+  final String? label;
   final VoidCallback onTap;
   final String? tooltip;
   final bool active;
@@ -511,19 +457,33 @@ class _HudButton extends StatelessWidget {
       child: Opacity(
         opacity: disabled ? 0.35 : 1,
         child: Material(
-          color: active
-              ? scheme.secondaryContainer
-              : scheme.surface.withOpacity(0.35),
-          shape: const CircleBorder(),
+          color: scheme.surface.withOpacity(0.28),
+          shape: CircleBorder(
+            side: BorderSide(
+              color: active ? scheme.primary : scheme.onSurface.withOpacity(0.25),
+              width: active ? 2 : 1,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
           child: InkWell(
-            customBorder: const CircleBorder(),
             onTap: disabled ? null : onTap,
             child: SizedBox(
               width: 38,
               height: 38,
-              child: Icon(icon,
-                  size: 19,
-                  color: active ? scheme.onSecondaryContainer : scheme.onSurface),
+              child: icon != null
+                  ? Icon(icon,
+                      size: 19,
+                      color: active ? scheme.primary : scheme.onSurface)
+                  : Center(
+                      child: Text(
+                        label!,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: active ? scheme.primary : scheme.onSurface,
+                        ),
+                      ),
+                    ),
             ),
           ),
         ),
@@ -532,43 +492,86 @@ class _HudButton extends StatelessWidget {
   }
 }
 
-/// 歌词源切换（本地 LRC / TLRC / TXT / 内嵌）
-class _LyricSourceButton extends StatelessWidget {
+/// 歌词源切换（本地 LRC / TLRC / TXT / 内嵌）：文字「源」按钮 + 左侧弹出菜单
+class _LyricSourceButton extends StatefulWidget {
   const _LyricSourceButton({required this.player});
+  final PlayerService player;
+
+  @override
+  State<_LyricSourceButton> createState() => _LyricSourceButtonState();
+}
+
+class _LyricSourceButtonState extends State<_LyricSourceButton> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final sources = widget.player.lyricSources;
+    return Builder(builder: (btnCtx) {
+      return _HudButton(
+        label: '源',
+        tooltip: sources.isEmpty ? '没有歌词源' : '歌词源：${widget.player.lyrics.label}',
+        active: _open,
+        disabled: sources.isEmpty,
+        onTap: () async {
+          setState(() => _open = true);
+          await showPopover(
+            context: btnCtx,
+            width: 230,
+            toLeft: true,
+            builder: (ctx) => _LyricSourceMenu(player: widget.player),
+          );
+          if (mounted) setState(() => _open = false);
+        },
+      );
+    });
+  }
+}
+
+class _LyricSourceMenu extends StatelessWidget {
+  const _LyricSourceMenu({required this.player});
   final PlayerService player;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final sources = player.lyricSources;
-    return Tooltip(
-      message: sources.isEmpty ? '没有歌词源' : '歌词源：${player.lyrics.label}',
-      child: Opacity(
-        opacity: sources.isEmpty ? 0.35 : 1,
-        child: PopupMenuButton<LyricSource>(
-          enabled: sources.isNotEmpty,
-          position: PopupMenuPosition.under,
-          onSelected: player.selectLyricSource,
-          itemBuilder: (_) => [
-            for (final s in sources)
-              CheckedPopupMenuItem(
-                value: s,
-                checked: s.id == player.lyrics.id,
-                child: Text(
-                    '${s.label}   ${s.lines.length} 行${s.hasTranslation ? ' · 含翻译' : ''}${s.hasWords ? ' · 逐字' : ''}'),
+    return Padding(
+      padding: const EdgeInsets.all(6),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final s in player.lyricSources)
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () {
+                player.selectLyricSource(s);
+                Navigator.of(context).pop();
+              },
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 20,
+                      child: s.id == player.lyrics.id
+                          ? Icon(Icons.check_rounded,
+                              size: 16, color: scheme.primary)
+                          : null,
+                    ),
+                    Expanded(
+                      child: Text(s.label,
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(s.kind == 'local' ? '本地' : '内嵌',
+                        style: TextStyle(
+                            fontSize: 12, color: scheme.onSurfaceVariant)),
+                  ],
+                ),
               ),
-          ],
-          child: Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: scheme.surface.withOpacity(0.35),
-              shape: BoxShape.circle,
             ),
-            alignment: Alignment.center,
-            child: const Icon(Icons.lyrics_outlined, size: 19),
-          ),
-        ),
+        ],
       ),
     );
   }

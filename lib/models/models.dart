@@ -337,6 +337,7 @@ class LyricLine {
     required this.time,
     required this.text,
     this.translation,
+    this.romaji,
     this.endTime,
     this.words = const [],
   });
@@ -346,6 +347,9 @@ class LyricLine {
   final String text;
   final List<LyricWord> words;
   String? translation;
+
+  /// 音译（罗马音）行，日语/韩语歌的 .lrc 里偶尔会带，复制歌词时可单独勾选
+  String? romaji;
 
   bool get hasTranslation =>
       translation != null && translation!.trim().isNotEmpty;

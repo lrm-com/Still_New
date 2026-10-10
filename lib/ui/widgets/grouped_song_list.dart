@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
@@ -52,6 +54,10 @@ class GroupedSongListState extends State<GroupedSongList> {
   final ItemPositionsListener _positions = ItemPositionsListener.create();
   String? _activeLetter;
 
+  /// 「定位当前歌曲」后短暂高亮的那一行
+  String? _highlightPath;
+  Timer? _highlightTimer;
+
   // ---- 多选 ----
   bool _selectionMode = false;
   final Set<String> _selected = {};
@@ -98,6 +104,7 @@ class GroupedSongListState extends State<GroupedSongList> {
 
   @override
   void dispose() {
+    _highlightTimer?.cancel();
     _positions.itemPositions.removeListener(_onScroll);
     super.dispose();
   }
@@ -142,6 +149,23 @@ class GroupedSongListState extends State<GroupedSongList> {
 
   /// 供页头「字母索引」按钮调用
   List<String> get letters => _letters;
+
+  /// 滚动到某首歌并高亮 2 秒（页面右下角「定位当前歌曲」按钮调用）
+  void scrollToSong(String path) {
+    final index = _items.indexWhere((e) => e is Song && e.path == path);
+    if (index < 0 || !_scroll.isAttached) return;
+    _scroll.scrollTo(
+      index: index,
+      alignment: 0.35,
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeOutCubic,
+    );
+    _highlightTimer?.cancel();
+    setState(() => _highlightPath = path);
+    _highlightTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _highlightPath = null);
+    });
+  }
 
   void jumpToLetter(String letter) {
     final index = _letterIndex[letter];
@@ -254,14 +278,27 @@ class GroupedSongListState extends State<GroupedSongList> {
             padding: widget.padding,
             itemBuilder: (ctx, i) {
               final item = _items[i];
-              if (item is String) return GroupHeader(label: item);
+              if (item is String) {
+                return GroupHeader(
+                  label: item,
+                  onTap: widget.showAlphaRail
+                      ? () => showAlphaPicker(
+                            context,
+                            letters: _letters,
+                            onSelect: jumpToLetter,
+                          )
+                      : null,
+                );
+              }
               final song = item as Song;
               return SongTile(
                 song: song,
                 context_: widget.songs,
                 trackNumber: widget.showTrackNumber ? song.trackNumber : null,
+                showYear: !widget.showTrackNumber,
                 selectable: _selectionMode,
                 selected: _selected.contains(song.path),
+                highlight: _highlightPath == song.path,
                 onSelectToggle: () {
                   if (!_selectionMode) setState(() => _selectionMode = true);
                   _toggle(song);

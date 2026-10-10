@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+
+import '../../audio/player_service.dart';
 
 import '../../core/search.dart';
 import '../../core/sorting.dart';
@@ -99,12 +103,34 @@ class _TrackListPageState extends State<TrackListPage> {
     }
 
     final selecting = _listKey.currentState?.selectionMode == true;
+    final currentPath = context.watch<PlayerService>().current?.path;
     final field = widget.sortOverride ?? widget.sortSpec?.field;
 
     final grouping =
         widget.sectionLabelBuilder != null || field != null;
 
-    return Column(
+    // 键盘快捷键：Alt+1..8 切排序字段，Ctrl+↑/↓ 切升降序（对齐原项目菜单里的提示）
+    final spec = widget.sortSpec;
+    final onSort = widget.onSortChanged;
+    final bindings = <ShortcutActivator, VoidCallback>{};
+    if (spec != null && onSort != null) {
+      for (var i = 0; i < widget.sortFields.length && i < 9; i++) {
+        final key = _digitKeys[i];
+        final f = widget.sortFields[i];
+        bindings[SingleActivator(key, alt: true)] =
+            () => onSort(spec.copyWith(field: f));
+      }
+      bindings[const SingleActivator(LogicalKeyboardKey.arrowUp,
+          control: true)] = () => onSort(spec.copyWith(order: SortOrder.asc));
+      bindings[const SingleActivator(LogicalKeyboardKey.arrowDown,
+          control: true)] = () => onSort(spec.copyWith(order: SortOrder.desc));
+    }
+
+    return CallbackShortcuts(
+      bindings: bindings,
+      child: Focus(
+        autofocus: true,
+        child: Column(
       children: [
         if (widget.leadingHeader != null) widget.leadingHeader!,
         PageHeader(
@@ -149,6 +175,7 @@ class _TrackListPageState extends State<TrackListPage> {
             ...widget.actions,
           ],
         ),
+        if (songs.isNotEmpty) _ColumnHeader(showYear: !widget.showTrackNumber),
         Expanded(
           child: songs.isEmpty
               ? EmptyHint(
@@ -156,18 +183,99 @@ class _TrackListPageState extends State<TrackListPage> {
                   text: _query.isEmpty ? widget.emptyText : '没有匹配的歌曲',
                   action: _query.isEmpty ? widget.emptyAction : null,
                 )
-              : GroupedSongList(
-                  key: _listKey,
-                  songs: songs,
-                  sortField: field ?? SortField.title,
-                  enableGrouping: grouping,
-                  sectionLabelBuilder: widget.sectionLabelBuilder,
-                  showAlphaRail:
-                      widget.showAlphaRail && widget.sectionLabelBuilder == null,
-                  showTrackNumber: widget.showTrackNumber,
+              : Stack(
+                  children: [
+                    GroupedSongList(
+                      key: _listKey,
+                      songs: songs,
+                      sortField: field ?? SortField.title,
+                      enableGrouping: grouping,
+                      sectionLabelBuilder: widget.sectionLabelBuilder,
+                      showAlphaRail: widget.showAlphaRail &&
+                          widget.sectionLabelBuilder == null,
+                      showTrackNumber: widget.showTrackNumber,
+                    ),
+                    // 「定位当前歌曲」：当前播放的歌在本页列表里时才出现（原项目同款）
+                    if (currentPath != null &&
+                        songs.any((s) => s.path == currentPath))
+                      Positioned(
+                        right: 28,
+                        bottom: 20,
+                        child: Tooltip(
+                          message: '定位当前歌曲',
+                          child: Material(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .surfaceContainerHigh
+                                .withOpacity(0.95),
+                            elevation: 6,
+                            shape: CircleBorder(
+                                side: BorderSide(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .outlineVariant)),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: () =>
+                                  _listKey.currentState?.scrollToSong(currentPath),
+                              child: const SizedBox(
+                                width: 44,
+                                height: 44,
+                                child: Icon(Icons.my_location_rounded, size: 20),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
         ),
       ],
+        ),
+      ),
+    );
+  }
+}
+
+const List<LogicalKeyboardKey> _digitKeys = [
+  LogicalKeyboardKey.digit1,
+  LogicalKeyboardKey.digit2,
+  LogicalKeyboardKey.digit3,
+  LogicalKeyboardKey.digit4,
+  LogicalKeyboardKey.digit5,
+  LogicalKeyboardKey.digit6,
+  LogicalKeyboardKey.digit7,
+  LogicalKeyboardKey.digit8,
+  LogicalKeyboardKey.digit9,
+];
+
+/// 列头：封面 / 歌曲 / 专辑 / 年份 / 时长（列宽与 [SongTile] 一一对应）
+class _ColumnHeader extends StatelessWidget {
+  const _ColumnHeader({this.showYear = true});
+
+  final bool showYear;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(32, 2, 20, 4),
+      child: Row(
+        children: [
+          SizedBox(width: 70, child: Text('封面', style: style)),
+          Expanded(flex: 13, child: Text('歌曲', style: style)),
+          Expanded(flex: 10, child: Text('专辑', style: style)),
+          if (showYear) SizedBox(width: 74, child: Text('年份', style: style)),
+          SizedBox(
+            width: 68,
+            child: Text('时长', style: style, textAlign: TextAlign.right),
+          ),
+          // 与行内 hover 操作按钮等宽，保证列对齐
+          const SizedBox(width: 88),
+        ],
+      ),
     );
   }
 }

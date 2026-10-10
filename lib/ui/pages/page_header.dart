@@ -69,18 +69,23 @@ class PageHeader extends StatelessWidget {
             const SizedBox(height: 12),
             Row(
               children: [
-                FilledButton.tonalIcon(
-                  icon: const Icon(Icons.repeat_rounded, size: 18),
-                  label: const Text('列表循环'),
+                // 原项目：两个描边小按钮，当前播放模式用强调色描边
+                _ModeButton(
+                  label: '顺序播放',
+                  icon: Icons.playlist_play_rounded,
+                  active: context.watch<PlayerService>().mode ==
+                      PlayMode.sequential,
                   onPressed: () {
-                    player.setMode(PlayMode.listLoop);
+                    player.setMode(PlayMode.sequential);
                     player.playQueue(playTargets!);
                   },
                 ),
-                const SizedBox(width: 12),
-                FilledButton.tonalIcon(
-                  icon: const Icon(Icons.shuffle_rounded, size: 18),
-                  label: const Text('随机播放'),
+                const SizedBox(width: 10),
+                _ModeButton(
+                  label: '随机播放',
+                  icon: Icons.shuffle_rounded,
+                  active:
+                      context.watch<PlayerService>().mode == PlayMode.shuffle,
                   onPressed: () {
                     player.setMode(PlayMode.shuffle);
                     player.playQueue(playTargets!, shuffle: true);
@@ -95,44 +100,65 @@ class PageHeader extends StatelessWidget {
   }
 }
 
-/// 字母分组标题
+/// 字母分组标题：整条圆角背景带 + 大号黑体，点击可打开字母选择器
 class GroupHeader extends StatelessWidget {
-  const GroupHeader({super.key, required this.label});
+  const GroupHeader({super.key, required this.label, this.onTap});
+
   final String label;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 16, 0, 6),
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-              color: Theme.of(context).colorScheme.primary,
+      padding: const EdgeInsets.fromLTRB(8, 10, 8, 4),
+      child: Material(
+        color: scheme.surfaceContainerHigh.withOpacity(0.92),
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
             ),
+          ),
+        ),
       ),
     );
   }
 }
 
-class EmptyHint extends StatelessWidget {
-  const EmptyHint({super.key, required this.icon, required this.text, this.action});
+/// 页头上的「顺序播放 / 随机播放」描边按钮
+class _ModeButton extends StatelessWidget {
+  const _ModeButton({
+    required this.label,
+    required this.icon,
+    required this.active,
+    required this.onPressed,
+  });
+
+  final String label;
   final IconData icon;
-  final String text;
-  final Widget? action;
+  final bool active;
+  final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 56, color: scheme.onSurfaceVariant.withOpacity(0.6)),
-          const SizedBox(height: 14),
-          Text(text, style: TextStyle(color: scheme.onSurfaceVariant)),
-          if (action != null) ...[const SizedBox(height: 18), action!],
-        ],
+    return OutlinedButton.icon(
+      icon: Icon(icon, size: 18),
+      label: Text(label),
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: active ? scheme.primary : scheme.onSurface,
+        side: BorderSide(color: active ? scheme.primary : scheme.outlineVariant),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        shape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
     );
   }

@@ -7,6 +7,7 @@ import '../../audio/player_service.dart';
 import '../../models/models.dart';
 import '../../services/playlist_service.dart';
 import 'cover_art.dart';
+import 'popover.dart';
 import 'selection_bar.dart';
 import 'song_tile.dart' show formatDuration;
 
@@ -62,44 +63,45 @@ class _QueuePanelState extends State<_QueuePanel> {
         // 让出底栏高度，浮层贴在右下角
         padding: const EdgeInsets.only(right: 20, bottom: 104),
         child: Material(
-          color: scheme.surfaceContainerHigh,
-          elevation: 8,
-          borderRadius: BorderRadius.circular(22),
+          color: scheme.surfaceContainerHigh.withOpacity(0.97),
+          elevation: 10,
+          shadowColor: Colors.black.withOpacity(0.35),
+          borderRadius: BorderRadius.circular(20),
           clipBehavior: Clip.antiAlias,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460, maxHeight: 560),
+            // 原项目：w-[min(420px,calc(100vw-40px))]，列表区 max-h 480
+            constraints: const BoxConstraints(maxWidth: 420, maxHeight: 560),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 // ---------------- 标题行 ----------------
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 14, 10, 8),
+                  padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
                   child: Row(
                     children: [
                       Text('播放列表',
-                          style: theme.textTheme.titleMedium
+                          style: theme.textTheme.titleLarge
                               ?.copyWith(fontWeight: FontWeight.w800)),
-                      const SizedBox(width: 10),
+                      const Spacer(),
                       Text('${queue.length} 首',
                           style: theme.textTheme.labelSmall
                               ?.copyWith(color: scheme.onSurfaceVariant)),
-                      const Spacer(),
-                      IconButton(
+                      const SizedBox(width: 8),
+                      CircleIconButton(
                         tooltip: _selectionMode ? '退出多选' : '多选',
-                        iconSize: 18,
-                        isSelected: _selectionMode,
-                        icon: Icon(_selectionMode
+                        icon: _selectionMode
                             ? Icons.check_circle_rounded
-                            : Icons.check_circle_outline_rounded),
+                            : Icons.checklist_rounded,
                         onPressed: () => setState(() {
                           _selectionMode = !_selectionMode;
                           if (!_selectionMode) _selected.clear();
                         }),
                       ),
-                      IconButton(
+                      const SizedBox(width: 6),
+                      CircleIconButton(
                         tooltip: '清空播放列表',
-                        iconSize: 18,
-                        icon: const Icon(Icons.delete_outline_rounded),
+                        icon: Icons.delete_outline_rounded,
+                        danger: true,
                         onPressed: queue.isEmpty
                             ? null
                             : () {
@@ -107,16 +109,15 @@ class _QueuePanelState extends State<_QueuePanel> {
                                 setState(_selected.clear);
                               },
                       ),
-                      IconButton(
-                        tooltip: '关闭',
-                        iconSize: 18,
-                        icon: const Icon(Icons.close_rounded),
+                      const SizedBox(width: 6),
+                      CircleIconButton(
+                        tooltip: '关闭播放列表',
+                        icon: Icons.close_rounded,
                         onPressed: () => Navigator.of(context).pop(),
                       ),
                     ],
                   ),
                 ),
-                const Divider(height: 1),
 
                 // ---------------- 队列 ----------------
                 Flexible(
@@ -279,7 +280,10 @@ class _QueueRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Padding(
+    // 整行即拖拽把手（对齐原项目 draggable 行 + cursor-grab）
+    return ReorderableDragStartListener(
+      index: index,
+      child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
       child: Material(
         color: selected
@@ -347,20 +351,50 @@ class _QueueRow extends StatelessWidget {
                   Text(formatDuration(song.duration),
                       style: TextStyle(
                           fontSize: 11.5, color: scheme.onSurfaceVariant)),
-                  IconButton(
-                    tooltip: '从播放列表移除',
-                    iconSize: 16,
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: onRemove,
-                  ),
-                  ReorderableDragStartListener(
-                    index: index,
-                    child: Icon(Icons.drag_handle_rounded,
-                        size: 18, color: scheme.outline),
-                  ),
+                  _RemoveButton(onTap: onRemove),
                 ],
               ),
+            ),
+          ),
+        ),
+      ),
+      ),
+    );
+  }
+}
+
+/// 移除按钮：悬停变红（原项目 hover:bg-rose-500/15 hover:text-rose-300）
+class _RemoveButton extends StatefulWidget {
+  const _RemoveButton({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  State<_RemoveButton> createState() => _RemoveButtonState();
+}
+
+class _RemoveButtonState extends State<_RemoveButton> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: '从播放列表移除',
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: Material(
+          color: _hover ? scheme.error.withOpacity(0.15) : Colors.transparent,
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: widget.onTap,
+            child: SizedBox(
+              width: 28,
+              height: 28,
+              child: Icon(Icons.close_rounded,
+                  size: 15,
+                  color: _hover ? scheme.error : scheme.onSurfaceVariant),
             ),
           ),
         ),

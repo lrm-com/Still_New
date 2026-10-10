@@ -9,7 +9,9 @@ import '../../services/settings_service.dart';
 import '../nav.dart';
 import '../now_playing/cover_layer.dart';
 import '../now_playing/now_playing_controller.dart';
+import 'popover.dart';
 import 'queue_panel.dart';
+import 'slider_marks.dart';
 import 'song_tile.dart' show formatDuration;
 
 const double kBottomBarHeight = 94;
@@ -191,11 +193,7 @@ class BottomBar extends StatelessWidget {
                         ),
                         const _SpeedButton(),
                         const _VolumeButton(),
-                      IconButton(
-                        tooltip: '播放队列',
-                        icon: const Icon(Icons.queue_music_rounded),
-                        onPressed: () => showQueuePanel(context),
-                      ),
+                      const _QueueButton(),
                     ],
                   ),
                 ],
@@ -208,108 +206,272 @@ class BottomBar extends StatelessWidget {
   }
 }
 
-/// 倍速：文字按钮 + 弹出面板（0.1 ~ 3.0）
-class _SpeedButton extends StatelessWidget {
-  const _SpeedButton();
+/// 播放列表按钮：打开时描强调色圆环（原项目 queueOpen 的样式）
+class _QueueButton extends StatefulWidget {
+  const _QueueButton();
+
+  @override
+  State<_QueueButton> createState() => _QueueButtonState();
+}
+
+class _QueueButtonState extends State<_QueueButton> {
+  bool _open = false;
 
   @override
   Widget build(BuildContext context) {
-    final settings = context.watch<SettingsService>();
-    final rate = settings.playbackRate;
+    final scheme = Theme.of(context).colorScheme;
     return Tooltip(
-      message: '播放速度',
-      child: TextButton(
-        style: TextButton.styleFrom(
-          minimumSize: const Size(50, 36),
-          padding: const EdgeInsets.symmetric(horizontal: 6),
+      message: '播放列表',
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: () async {
+          setState(() => _open = true);
+          await showQueuePanel(context);
+          if (mounted) setState(() => _open = false);
+        },
+        child: Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border:
+                Border.all(color: _open ? scheme.primary : Colors.transparent),
+          ),
+          child: Icon(Icons.queue_music_rounded,
+              size: 20,
+              color: _open ? scheme.primary : scheme.onSurfaceVariant),
         ),
-        onPressed: () => showDialog(
-          context: context,
-          builder: (ctx) {
-            final s = ctx.watch<SettingsService>();
-            return AlertDialog(
-              title: const Text('播放速度'),
-              content: SizedBox(
-                width: 480,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('${s.playbackRate.toStringAsFixed(1)}×',
-                        style: Theme.of(ctx).textTheme.headlineSmall),
-                    Slider(
-                      min: 0.1,
-                      max: 3.0,
-                      divisions: 29,
-                      value: s.playbackRate.clamp(0.1, 3.0),
-                      onChanged: (v) =>
-                          ctx.read<PlayerService>().setRate(double.parse(v.toStringAsFixed(1))),
-                    ),
-                    Wrap(
-                      spacing: 6,
-                      children: [
-                        for (final r in const [0.5, 0.75, 1.0, 1.25, 1.5, 2.0])
-                          OutlinedButton(
-                            onPressed: () => ctx.read<PlayerService>().setRate(r),
-                            child: Text('${r}×'),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('完成')),
-              ],
-            );
-          },
-        ),
-        child: Text('${rate.toStringAsFixed(1)}×',
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              color: rate == 1.0
-                  ? Theme.of(context).colorScheme.onSurfaceVariant
-                  : Theme.of(context).colorScheme.primary,
-            )),
       ),
     );
   }
 }
 
-class _VolumeButton extends StatelessWidget {
-  const _VolumeButton();
+/// 倍速：圆角文字按钮 + 上方浮层（0.1 ~ 3.0），对齐原项目 speedPanel
+class _SpeedButton extends StatefulWidget {
+  const _SpeedButton();
+
+  @override
+  State<_SpeedButton> createState() => _SpeedButtonState();
+}
+
+class _SpeedButtonState extends State<_SpeedButton> {
+  bool _open = false;
 
   @override
   Widget build(BuildContext context) {
-    final player = context.watch<PlayerService>();
-    final settings = context.watch<SettingsService>();
-    final muted = settings.muted || settings.volume == 0;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        IconButton(
-          tooltip: muted ? '取消静音' : '静音',
-          icon: Icon(muted
-              ? Icons.volume_off_rounded
-              : settings.volume < 45
-                  ? Icons.volume_down_rounded
-                  : Icons.volume_up_rounded),
-          onPressed: player.toggleMute,
-        ),
-        SizedBox(
-          width: 86,
-          child: SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              trackHeight: 3,
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
+    final scheme = Theme.of(context).colorScheme;
+    final rate = context.watch<SettingsService>().playbackRate;
+    final accent = _open || (rate - 1).abs() > 0.001;
+    return Tooltip(
+      message: '倍速',
+      child: Builder(builder: (btnCtx) {
+        return InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: () async {
+            setState(() => _open = true);
+            await showPopover(
+              context: btnCtx,
+              width: 560,
+              builder: (ctx) => const _SpeedPanel(),
+            );
+            if (mounted) setState(() => _open = false);
+          },
+          child: Container(
+            height: 36,
+            constraints: const BoxConstraints(minWidth: 48),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: accent ? scheme.primary : Colors.transparent,
+              ),
             ),
-            child: Slider(
-              value: muted ? 0 : settings.volume.clamp(0, 100),
-              max: 100,
-              onChanged: player.setVolume,
+            child: Text(
+              formatRate(rate),
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 13,
+                color: accent ? scheme.primary : scheme.onSurfaceVariant,
+              ),
             ),
           ),
-        ),
-      ],
+        );
+      }),
+    );
+  }
+}
+
+/// `1x` / `1.25x`（原项目 toRateText：整数不带小数点）
+String formatRate(double rate) {
+  final text = rate.toStringAsFixed(2);
+  final trimmed =
+      text.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+  return '${trimmed}x';
+}
+
+class _SpeedPanel extends StatelessWidget {
+  const _SpeedPanel();
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<SettingsService>();
+    final player = context.read<PlayerService>();
+    final rate = s.playbackRate.clamp(0.1, 3.0);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('播放速度',
+              style: Theme.of(context)
+                  .textTheme
+                  .titleSmall
+                  ?.copyWith(fontWeight: FontWeight.w700)),
+          Text(formatRate(rate),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          const SizedBox(height: 10),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 4,
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+            ),
+            child: Slider(
+              min: 0.1,
+              max: 3.0,
+              divisions: 29,
+              value: rate,
+              label: formatRate(rate),
+              onChanged: (v) => player.setRate(double.parse(v.toStringAsFixed(2))),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: SliderPresetMarks(
+              min: 0.1,
+              max: 3,
+              values: const [0.1, 0.5, 1, 1.25, 1.5, 2, 3],
+              active: rate,
+              format: formatRate,
+              onSelect: player.setRate,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 音量：图标按钮 + 上方浮层（静音圆钮 + 滑杆 + 大号百分比）
+class _VolumeButton extends StatefulWidget {
+  const _VolumeButton();
+
+  @override
+  State<_VolumeButton> createState() => _VolumeButtonState();
+}
+
+class _VolumeButtonState extends State<_VolumeButton> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final settings = context.watch<SettingsService>();
+    final muted = settings.muted || settings.volume == 0;
+    return Tooltip(
+      message: '音量',
+      child: Builder(builder: (btnCtx) {
+        return InkWell(
+          customBorder: const CircleBorder(),
+          onTap: () async {
+            setState(() => _open = true);
+            await showPopover(
+              context: btnCtx,
+              width: 320,
+              builder: (ctx) => const _VolumePanel(),
+            );
+            if (mounted) setState(() => _open = false);
+          },
+          child: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                  color: _open ? scheme.primary : Colors.transparent),
+            ),
+            child: Icon(
+              muted
+                  ? Icons.volume_off_rounded
+                  : settings.volume < 45
+                      ? Icons.volume_down_rounded
+                      : Icons.volume_up_rounded,
+              size: 20,
+              color: _open ? scheme.primary : scheme.onSurfaceVariant,
+            ),
+          ),
+        );
+      }),
+    );
+  }
+}
+
+class _VolumePanel extends StatelessWidget {
+  const _VolumePanel();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final settings = context.watch<SettingsService>();
+    final player = context.read<PlayerService>();
+    final muted = settings.muted || settings.volume == 0;
+    final value = muted ? 0.0 : settings.volume.clamp(0, 100).toDouble();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 16, 12),
+      child: Row(
+        children: [
+          Material(
+            color: scheme.surfaceContainerHighest,
+            shape: CircleBorder(side: BorderSide(color: scheme.outlineVariant)),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: player.toggleMute,
+              child: SizedBox(
+                width: 40,
+                height: 40,
+                child: Icon(
+                    muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                    size: 20),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 4,
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+              ),
+              child: Slider(
+                value: value,
+                max: 100,
+                label: '${value.round()}%',
+                onChanged: player.setVolume,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          SizedBox(
+            width: 56,
+            child: Text('${value.round()}%',
+                textAlign: TextAlign.right,
+                style: const TextStyle(
+                    fontSize: 20, fontWeight: FontWeight.w900)),
+          ),
+        ],
+      ),
     );
   }
 }

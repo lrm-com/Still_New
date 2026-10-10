@@ -43,8 +43,12 @@ class SortButton extends StatelessWidget {
             child: Row(
               children: [
                 Text(f.label),
+                const Spacer(),
+                Text(sortHotkeyOf(fields, f),
+                    style: TextStyle(
+                        fontSize: 11, color: scheme.onSurfaceVariant)),
+                const SizedBox(width: 6),
                 if (f == SortField.artist) ...[
-                  const SizedBox(width: 8),
                   Tooltip(
                     message: '二级排序：专辑年份（旧 → 新）→ 专辑 → 音轨号',
                     child: Icon(Icons.info_outline,
@@ -58,14 +62,30 @@ class SortButton extends StatelessWidget {
         CheckedPopupMenuItem(
           value: SortOrder.asc,
           checked: spec.order == SortOrder.asc,
-          child: const Text('升序'),
+          child: Row(children: [
+            const Text('升序'),
+            const Spacer(),
+            Text('Ctrl+↑',
+                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+          ]),
         ),
         CheckedPopupMenuItem(
           value: SortOrder.desc,
           checked: spec.order == SortOrder.desc,
-          child: const Text('降序'),
+          child: Row(children: [
+            const Text('降序'),
+            const Spacer(),
+            Text('Ctrl+↓',
+                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+          ]),
         ),
       ],
     );
   }
+}
+
+/// 排序字段的快捷键提示（Alt+1 … Alt+8，对齐原项目）
+String sortHotkeyOf(List<SortField> fields, SortField field) {
+  final index = fields.indexOf(field);
+  return index >= 0 && index < 9 ? 'Alt+${index + 1}' : '';
 }
