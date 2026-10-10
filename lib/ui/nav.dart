@@ -6,6 +6,7 @@ import 'pages/artist_page.dart';
 import 'pages/folder_page.dart';
 import 'pages/playlist_page.dart';
 import 'pages/track_info_page.dart';
+import 'pages/unreadable_page.dart';
 
 /// 内容区导航（底栏常驻，内容区使用独立 Navigator）
 class AppNav {
@@ -38,6 +39,9 @@ class AppNav {
   static void openFolder(FolderNode node) => _push(FolderPage(node: node));
 
   static void openPlaylist(Playlist pl) => _push(PlaylistPage(playlist: pl));
+
+  /// 标题栏「N 首无法读取」跳转
+  static void openUnreadable() => _push(const UnreadablePage());
 
   /// 歌曲信息页（格式 / 编码 / 码率 / 采样率 / 位深 / 声道 / 标签 / 歌词源）
   static void openTrackInfo(Song song) => _push(TrackInfoPage(song: song));

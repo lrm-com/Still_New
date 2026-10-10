@@ -106,6 +106,13 @@ def index_classes() -> dict[str, dict[str, set[str]]]:
                     if line.lstrip().startswith(("Map<", "List<", "Set<", "String ",
                                                  "int ", "double ", "bool ")):
                         dupes[n] += 1
+            # 命名构造函数（Foo.fromJson / factory Foo.desktop / Foo._）也算成员
+            for cm in re.finditer(
+                    r"(?:factory\s+|const\s+)?" + re.escape(name) + r"\.(\w+)\s*\(",
+                    body_src):
+                members.add(cm.group(1))
+            if re.search(re.escape(name) + r"\._\s*\(", body_src):
+                members.add("_")
             for n, c in dupes.items():
                 if c > 1:
                     report(f, f"类 {name} 里重复声明了同名成员 `{n}`（{c} 次）")
@@ -248,3 +255,32 @@ if problems:
         print("  ✗", p)
     sys.exit(1)
 print("✓ 未发现问题（含项目内符号 import 校验）")
+
+
+# ------------------------------- 7. 项目类的「类名.成员」静态访问是否存在
+# AppNav.openUnreadable / DesktopLyricsController.instance 这类调用，
+# 上面的 settings./library. 映射覆盖不到，这里按类名直接查成员表。
+def check_static_members() -> None:
+    skip = {"values", "name", "index", "length", "of", "maybeOf", "fromSeed",
+            "lerp", "new", "toString", "hashCode", "runtimeType"}
+    for path in DART_FILES:
+        src = strip_noise(path.read_text(encoding="utf-8"))
+        for m in re.finditer(r"(?<![\w.])([A-Z]\w+)\.(\w+)", src):
+            cls, member = m.group(1), m.group(2)
+            info = CLASSES.get(cls)
+            if info is None or member in skip:
+                continue
+            if info.get("is_enum"):
+                continue
+            if member in info["members"]:
+                continue
+            report(path, f"`{cls}.{member}` 在 {cls} 中不存在")
+
+
+check_static_members()
+if problems:
+    print(f"\n发现 {len(problems)} 个问题：")
+    for p in problems:
+        print("  ✗", p)
+    sys.exit(1)
+print("✓ 未发现问题（含类名.成员 静态访问校验）")

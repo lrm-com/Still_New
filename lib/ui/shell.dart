@@ -259,6 +259,8 @@ class _TitleBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final library = context.watch<LibraryService>();
+    final unreadable = library.unreadableSongs.length;
     return SizedBox(
       height: 44,
       child: DragToMoveArea(
@@ -266,25 +268,80 @@ class _TitleBar extends StatelessWidget {
           children: [
             const SizedBox(width: 14),
             Container(
-              width: 24,
-              height: 24,
+              width: 26,
+              height: 26,
               decoration: BoxDecoration(
                 color: scheme.primary,
-                borderRadius: BorderRadius.circular(7),
+                borderRadius: BorderRadius.circular(8),
               ),
               alignment: Alignment.center,
               child: Text('S',
                   style: TextStyle(
                       color: scheme.onPrimary,
                       fontWeight: FontWeight.w900,
-                      fontSize: 15)),
+                      fontSize: 16)),
             ),
             const SizedBox(width: 10),
-            Text('$kAppName  $kAppVersion',
-                style: Theme.of(context)
-                    .textTheme
-                    .labelLarge
-                    ?.copyWith(fontWeight: FontWeight.w600)),
+            // 原项目标题栏：应用名大号黑体 + 紧跟的小号版本号
+            Text(kAppName,
+                style: const TextStyle(
+                    fontSize: 20, fontWeight: FontWeight.w900, height: 1)),
+            const SizedBox(width: 7),
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(kAppVersion,
+                  style: TextStyle(
+                      fontSize: 11.5, color: scheme.onSurfaceVariant)),
+            ),
+            const SizedBox(width: 16),
+
+            // 扫描进度
+            if (library.scanning)
+              _TitleChip(
+                color: scheme.primary,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: scheme.primary),
+                    ),
+                    const SizedBox(width: 8),
+                    const Text('正在扫描音乐'),
+                    const SizedBox(width: 8),
+                    Text(
+                      library.progress.total > 0
+                          ? '${((library.progress.done / library.progress.total) * 100).clamp(0, 100).round()}%'
+                          : '…',
+                      style: TextStyle(color: scheme.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+
+            // 无法读取的音轨警告
+            if (unreadable > 0)
+              Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(9),
+                  onTap: () => AppNav.openUnreadable(),
+                  child: _TitleChip(
+                    color: const Color(0xFFE0A030),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.warning_amber_rounded, size: 15),
+                        const SizedBox(width: 6),
+                        Text('$unreadable 首无法读取'),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+
             const Spacer(),
             IconButton(
               tooltip: '全局搜索 (Ctrl/⌘ + F)',
@@ -300,6 +357,32 @@ class _TitleBar extends StatelessWidget {
   }
 }
 
+/// 标题栏上的小胶囊（扫描进度 / 警告）
+class _TitleChip extends StatelessWidget {
+  const _TitleChip({required this.child, required this.color});
+
+  final Widget child;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.14),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: color.withOpacity(0.35)),
+      ),
+      child: DefaultTextStyle.merge(
+        style: TextStyle(
+            fontSize: 12, fontWeight: FontWeight.w600, color: color),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// 窗口按钮：46x40 方块、关闭键悬停变红（对齐原项目 / Windows 习惯）
 class _WindowButtons extends StatelessWidget {
   const _WindowButtons();
 
@@ -307,24 +390,83 @@ class _WindowButtons extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        IconButton(
-          iconSize: 16,
-          icon: const Icon(Icons.remove),
+        _WinButton(
+          icon: Icons.fullscreen_rounded,
+          tooltip: '全屏',
+          onPressed: () async =>
+              windowManager.setFullScreen(!await windowManager.isFullScreen()),
+        ),
+        _WinButton(
+          icon: Icons.remove,
+          tooltip: '最小化',
           onPressed: windowManager.minimize,
         ),
-        IconButton(
-          iconSize: 16,
-          icon: const Icon(Icons.crop_square),
+        _WinButton(
+          icon: Icons.crop_square,
+          tooltip: '最大化 / 还原',
           onPressed: () async => await windowManager.isMaximized()
               ? windowManager.unmaximize()
               : windowManager.maximize(),
         ),
-        IconButton(
-          iconSize: 16,
-          icon: const Icon(Icons.close),
+        _WinButton(
+          icon: Icons.close,
+          tooltip: '关闭',
+          danger: true,
           onPressed: windowManager.close,
         ),
       ],
+    );
+  }
+}
+
+class _WinButton extends StatefulWidget {
+  const _WinButton({
+    required this.icon,
+    required this.onPressed,
+    required this.tooltip,
+    this.danger = false,
+  });
+
+  final IconData icon;
+  final VoidCallback onPressed;
+  final String tooltip;
+  final bool danger;
+
+  @override
+  State<_WinButton> createState() => _WinButtonState();
+}
+
+class _WinButtonState extends State<_WinButton> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final bg = !_hover
+        ? Colors.transparent
+        : widget.danger
+            ? const Color(0xFFC42B1C)
+            : scheme.onSurface.withOpacity(0.08);
+    return Tooltip(
+      message: widget.tooltip,
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          onTap: widget.onPressed,
+          child: Container(
+            width: 46,
+            height: 40,
+            color: bg,
+            alignment: Alignment.center,
+            child: Icon(widget.icon,
+                size: 16,
+                color: _hover && widget.danger
+                    ? Colors.white
+                    : scheme.onSurfaceVariant),
+          ),
+        ),
+      ),
     );
   }
 }
