@@ -324,8 +324,33 @@ class PlayerService extends ChangeNotifier {
   }
 
   // ------------------------------------------------------------- 播放队列
+  /// 上一次「插播」插入到的位置，用于原项目的「插播（上次插播后）」
+  int _lastInsertIndex = -1;
+
   void addToQueueNext(Song song) {
-    _queue.insert((_index + 1).clamp(0, _queue.length), song);
+    final at = (_index + 1).clamp(0, _queue.length);
+    _queue.insert(at, song);
+    _lastInsertIndex = at;
+    notifyListeners();
+  }
+
+  /// 插播（当前播放之后）：多首保持原顺序
+  void insertAfterCurrent(List<Song> songs) {
+    if (songs.isEmpty) return;
+    final at = (_index + 1).clamp(0, _queue.length);
+    _queue.insertAll(at, songs);
+    _lastInsertIndex = at + songs.length - 1;
+    notifyListeners();
+  }
+
+  /// 插播（上次插播之后）：连续插播时保持点击顺序
+  void insertAfterLastInsert(List<Song> songs) {
+    if (songs.isEmpty) return;
+    final base = _lastInsertIndex >= 0 && _lastInsertIndex < _queue.length
+        ? _lastInsertIndex + 1
+        : (_index + 1).clamp(0, _queue.length);
+    _queue.insertAll(base, songs);
+    _lastInsertIndex = base + songs.length - 1;
     notifyListeners();
   }
 

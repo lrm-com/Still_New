@@ -28,6 +28,7 @@ class GroupedSongList extends StatefulWidget {
     this.sectionLabelBuilder,
     this.showAlphaRail = true,
     this.showTrackNumber = false,
+    this.onRemoveFromPlaylist,
     this.padding = const EdgeInsets.fromLTRB(20, 0, 8, 24),
   });
 
@@ -43,6 +44,9 @@ class GroupedSongList extends StatefulWidget {
   /// 分组标签不是字母时（专辑名 / 光盘）可以关掉右侧 A–Z 索引条
   final bool showAlphaRail;
   final bool showTrackNumber;
+
+  /// 歌单详情页：右键「从当前歌单移除」
+  final void Function(Song song)? onRemoveFromPlaylist;
   final EdgeInsets padding;
 
   @override
@@ -296,6 +300,9 @@ class GroupedSongListState extends State<GroupedSongList> {
                 context_: widget.songs,
                 trackNumber: widget.showTrackNumber ? song.trackNumber : null,
                 showYear: !widget.showTrackNumber,
+                onRemoveFromPlaylist: widget.onRemoveFromPlaylist == null
+                    ? null
+                    : () => widget.onRemoveFromPlaylist!(song),
                 selectable: _selectionMode,
                 selected: _selected.contains(song.path),
                 highlight: _highlightPath == song.path,

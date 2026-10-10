@@ -49,6 +49,7 @@ class TrackListPage extends StatefulWidget {
     this.showAlphaRail = true,
     this.showSortButton = true,
     this.leadingHeader,
+    this.onRemoveFromPlaylist,
   });
 
   final String title;
@@ -82,6 +83,9 @@ class TrackListPage extends StatefulWidget {
 
   /// 页头上方的自定义内容（专辑页 / 艺术家页的大头图与标签页）
   final Widget? leadingHeader;
+
+  /// 歌单详情页传入后，歌曲行右键会出现「从当前歌单移除」
+  final void Function(Song song)? onRemoveFromPlaylist;
 
   @override
   State<TrackListPage> createState() => _TrackListPageState();
@@ -194,6 +198,7 @@ class _TrackListPageState extends State<TrackListPage> {
                       showAlphaRail: widget.showAlphaRail &&
                           widget.sectionLabelBuilder == null,
                       showTrackNumber: widget.showTrackNumber,
+                      onRemoveFromPlaylist: widget.onRemoveFromPlaylist,
                     ),
                     // 「定位当前歌曲」：当前播放的歌在本页列表里时才出现（原项目同款）
                     if (currentPath != null &&

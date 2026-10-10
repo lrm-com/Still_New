@@ -79,8 +79,8 @@ class AlbumGrid extends StatelessWidget {
     return GridView.builder(
       padding: padding ?? const EdgeInsets.fromLTRB(28, 8, 28, 28),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 220,
-        childAspectRatio: 0.76,
+        maxCrossAxisExtent: 260,
+        childAspectRatio: 0.78,
         crossAxisSpacing: 18,
         mainAxisSpacing: 20,
       ),

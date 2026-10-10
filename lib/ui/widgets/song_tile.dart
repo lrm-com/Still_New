@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../audio/player_service.dart';
@@ -77,6 +78,7 @@ class SongTile extends StatefulWidget {
     this.onSelectToggle,
     this.highlight = false,
     this.showYear = true,
+    this.onRemoveFromPlaylist,
   });
 
   final Song song;
@@ -99,6 +101,9 @@ class SongTile extends StatefulWidget {
 
   /// 年份列（与列头 封面/歌曲/专辑/年份/时长 对应）
   final bool showYear;
+
+  /// 在歌单详情页里右键才会出现「从当前歌单移除」
+  final VoidCallback? onRemoveFromPlaylist;
 
   @override
   State<SongTile> createState() => _SongTileState();
@@ -277,30 +282,77 @@ class _SongTileState extends State<SongTile> {
     final playlists = context.read<PlaylistService>();
     final library = context.read<LibraryService>();
     final song = widget.song;
+    final scheme = Theme.of(context).colorScheme;
     final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+
+    // 菜单结构与原项目一致：标题 → 专辑/艺术家 → 歌单/插播 → 复制/信息 → 移除
+    Widget row(String label, [String? hotkey]) => Row(
+          children: [
+            Text(label),
+            if (hotkey != null) ...[
+              const Spacer(),
+              Text(hotkey,
+                  style: TextStyle(
+                      fontSize: 11, color: scheme.onSurfaceVariant)),
+            ],
+          ],
+        );
 
     final value = await showMenu<String>(
       context: context,
       position: RelativeRect.fromLTRB(
         position.dx, position.dy, overlay.size.width - position.dx, 0),
+      constraints: const BoxConstraints(minWidth: 300, maxWidth: 360),
       items: [
-        const PopupMenuItem(value: 'play', child: ListTile(leading: Icon(Icons.play_arrow_rounded), title: Text('播放'))),
-        const PopupMenuItem(value: 'next', child: ListTile(leading: Icon(Icons.playlist_play_rounded), title: Text('下一首播放'))),
+        PopupMenuItem(
+          enabled: false,
+          height: 32,
+          child: Text(song.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+        ),
+        PopupMenuItem(value: 'album', child: row('专辑：${song.album}')),
+        PopupMenuItem(value: 'artist', child: row('艺术家：${song.artist}')),
         const PopupMenuDivider(),
-        const PopupMenuItem(value: 'artist', child: ListTile(leading: Icon(Icons.person_outline), title: Text('转到艺术家'))),
-        const PopupMenuItem(value: 'album', child: ListTile(leading: Icon(Icons.album_outlined), title: Text('转到专辑'))),
+        PopupMenuItem(value: 'addto', child: row('添加到歌单', '›')),
+        PopupMenuItem(value: 'next', child: row('插播（当前播放后）', 'Ctrl+Enter')),
+        PopupMenuItem(value: 'afterlast', child: row('插播（上次插播后）', 'Shift+Enter')),
+        PopupMenuItem(value: 'toend', child: row('插播（队列末尾）', 'Alt+Enter')),
         const PopupMenuDivider(),
-        const PopupMenuItem(value: 'addto', child: ListTile(leading: Icon(Icons.playlist_add_rounded), title: Text('添加到歌单'))),
+        PopupMenuItem(value: 'copypath', child: row('复制文件地址', 'Ctrl+C')),
+        PopupMenuItem(value: 'info', child: row('音轨信息', 'Alt+I')),
         const PopupMenuDivider(),
-        const PopupMenuItem(value: 'info', child: ListTile(leading: Icon(Icons.info_outline_rounded), title: Text('歌曲信息'))),
+        if (widget.onRemoveFromPlaylist != null)
+          PopupMenuItem(
+            value: 'removeFromPlaylist',
+            child: Text('从当前歌单移除',
+                style: TextStyle(color: scheme.primary)),
+          ),
+        PopupMenuItem(
+          value: 'forget',
+          child: Text('从音乐库中移除', style: TextStyle(color: scheme.error)),
+        ),
       ],
     );
     if (!mounted || value == null) return;
     switch (value) {
-      case 'play':
-        player.playSong(song, context: widget.context_);
       case 'next':
-        player.addToQueueNext(song);
+        player.insertAfterCurrent([song]);
+      case 'afterlast':
+        player.insertAfterLastInsert([song]);
+      case 'toend':
+        player.appendToQueue([song]);
+      case 'copypath':
+        await Clipboard.setData(ClipboardData(text: song.path));
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('已复制文件地址')));
+        }
+      case 'removeFromPlaylist':
+        widget.onRemoveFromPlaylist?.call();
+      case 'forget':
+        await library.forget([song.path]);
       case 'artist':
         AppNav.openArtist(song.primaryArtist);
       case 'album':

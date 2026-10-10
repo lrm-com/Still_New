@@ -27,6 +27,8 @@ class PlaylistPage extends StatelessWidget {
         showTrackNumber: false,
         emptyIcon: Icons.queue_music_rounded,
         emptyText: '歌单还是空的',
+        onRemoveFromPlaylist: (song) =>
+            context.read<PlaylistService>().removeSong(playlist, song),
         subtitle: Row(
           children: [
             CoverArt(path: service.coverOf(playlist), size: 56, radius: 10),

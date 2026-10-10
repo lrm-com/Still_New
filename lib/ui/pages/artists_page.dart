@@ -56,48 +56,55 @@ class _ArtistsPageState extends State<ArtistsPage> {
               ? const EmptyHint(icon: Icons.mic_none_rounded, text: '没有艺术家')
               : GridView.builder(
                   padding: const EdgeInsets.fromLTRB(28, 8, 28, 28),
+                  // 原项目：横向卡片（左 64 方形封面 + 右名称与统计），不是圆形头像
                   gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 190,
-                    childAspectRatio: 0.82,
+                    maxCrossAxisExtent: 420,
+                    mainAxisExtent: 96,
                     crossAxisSpacing: 16,
-                    mainAxisSpacing: 18,
+                    mainAxisSpacing: 16,
                   ),
                   itemCount: artists.length,
                   itemBuilder: (ctx, i) {
                     final a = artists[i];
-                    return InkWell(
-                      borderRadius: BorderRadius.circular(100),
-                      onTap: () => AppNav.openArtist(a.name),
-                      child: Column(
-                        children: [
-                          Expanded(
-                            child: LayoutBuilder(
-                              builder: (_, c) => ClipOval(
-                                child: CoverArt(
-                                  path: a.coverPath,
-                                  size: c.maxWidth,
-                                  radius: c.maxWidth,
+                    final scheme = Theme.of(context).colorScheme;
+                    return Material(
+                      color: scheme.surfaceContainerHigh.withOpacity(0.7),
+                      borderRadius: BorderRadius.circular(14),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => AppNav.openArtist(a.name),
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Row(
+                            children: [
+                              CoverArt(path: a.coverPath, size: 64, radius: 12),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      a.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                          fontSize: 19,
+                                          fontWeight: FontWeight.w700),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      '${a.songs.length} 首歌曲 · ${a.albums.length} 张专辑',
+                                      style: TextStyle(
+                                          fontSize: 12.5,
+                                          color: scheme.onSurfaceVariant),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ),
+                            ],
                           ),
-                          const SizedBox(height: 10),
-                          Text(a.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .titleSmall
-                                  ?.copyWith(fontWeight: FontWeight.w700)),
-                          Text('${a.songs.length} 首 · ${a.albums.length} 张专辑',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.copyWith(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant)),
-                        ],
+                        ),
                       ),
                     );
                   },
