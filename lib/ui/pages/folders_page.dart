@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../models/models.dart';
 import '../../services/library_service.dart';
 import '../nav.dart';
 import 'page_header.dart';
@@ -50,13 +51,29 @@ class FoldersPage extends StatelessWidget {
                     },
                   ),
                 )
-              : ListView.separated(
+              : Builder(builder: (ctx) {
+                  // 原项目是整棵树递归展开（子目录按层级缩进），不是只列根目录
+                  final flat = <({FolderNode node, int depth})>[];
+                  void walk(FolderNode n, int depth) {
+                    flat.add((node: n, depth: depth));
+                    for (final c in n.children) {
+                      walk(c, depth + 1);
+                    }
+                  }
+
+                  for (final r in roots) {
+                    walk(r, 0);
+                  }
+                  return ListView.separated(
                   padding: const EdgeInsets.fromLTRB(32, 8, 32, 28),
-                  itemCount: roots.length,
+                  itemCount: flat.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 10),
                   itemBuilder: (ctx, i) {
-                    final node = roots[i];
-                    return Material(
+                    final node = flat[i].node;
+                    final indent = (flat[i].depth * 36).clamp(0, 180).toDouble();
+                    return Padding(
+                      padding: EdgeInsets.only(left: indent),
+                      child: Material(
                       color: scheme.surfaceContainerHigh,
                       borderRadius: BorderRadius.circular(14),
                       child: InkWell(
@@ -86,22 +103,26 @@ class FoldersPage extends StatelessWidget {
                                   ],
                                 ),
                               ),
-                              Text('${node.totalCount} 首歌曲',
+                              Text('${flat[i].depth == 0 ? node.totalCount : node.songs.length} 首歌曲',
                                   style:
                                       TextStyle(color: scheme.onSurfaceVariant)),
-                              IconButton(
-                                tooltip: '移除',
-                                icon: const Icon(Icons.close_rounded, size: 18),
-                                onPressed: () => library.removeFolder(node.path),
-                              ),
+                              if (flat[i].depth == 0)
+                                IconButton(
+                                  tooltip: '移除',
+                                  icon: const Icon(Icons.close_rounded, size: 18),
+                                  onPressed: () =>
+                                      library.removeFolder(node.path),
+                                ),
                               const Icon(Icons.chevron_right_rounded),
                             ],
                           ),
                         ),
                       ),
+                      ),
                     );
                   },
-                ),
+                );
+                }),
         ),
       ],
     );

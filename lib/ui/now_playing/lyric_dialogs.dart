@@ -240,7 +240,7 @@ class _CopyLyricsDialogState extends State<_CopyLyricsDialog> {
     final player = context.read<PlayerService>();
     final song = player.current;
     final buffer = <String>[];
-    if (_withTitle && song != null) buffer.add(song.title);
+    if (_withTitle && song != null) buffer.add('《${song.title}》');
     if (_withArtist && song != null) buffer.add(song.artist);
     if (buffer.isNotEmpty) buffer.add('');
 

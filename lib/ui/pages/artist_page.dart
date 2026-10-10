@@ -77,7 +77,8 @@ class _ArtistPageState extends State<ArtistPage>
             padding: const EdgeInsets.fromLTRB(42, 6, 42, 0),
             child: Row(
               children: [
-                ClipOval(child: CoverArt(path: artist.coverPath, size: 150, radius: 150)),
+                // 原项目用的是圆角方形大封面（最新单曲封面），不是圆形头像
+                CoverArt(path: artist.coverPath, size: 180, radius: 18),
                 const SizedBox(width: 34),
                 Expanded(
                   child: Text(artist.name,
