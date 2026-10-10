@@ -244,6 +244,11 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 #queueSheet{position:fixed;right:18px;bottom:104px;width:420px;max-height:60vh;z-index:80;display:none;
   flex-direction:column;background:var(--s-high);border-radius:var(--r-xl);box-shadow:var(--el3);overflow:hidden}
 #queueSheet.show{display:flex}
+.selbar{display:flex;align-items:center;gap:4px;margin:6px;padding:6px 8px;border-radius:22px;background:var(--secondary-container)}
+.iconbtn.active{background:var(--secondary-container);color:var(--primary)}
+/* 换歌封面取色 → 主题色补间过渡（Flutter: App.accentTransition = 520ms easeOutCubic） */
+body,.card,.sidebar,.bottombar,.np,.q-item,.chip,.iconbtn{
+  transition:background-color .52s cubic-bezier(.22,1,.36,1),color .52s cubic-bezier(.22,1,.36,1),border-color .52s cubic-bezier(.22,1,.36,1)}
 .q-head{display:flex;align-items:center;gap:8px;padding:14px 18px;font-weight:600}
 .q-list{overflow:auto;padding:0 8px 10px}
 .q-item{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:var(--r-m);cursor:grab}
@@ -505,11 +510,13 @@ body.no-trans .line .tr{max-height:0;opacity:0;transform:translateY(-10px);margi
 </div>
 
 <div id="queueSheet">
-  <div class="q-head">播放队列 <span id="qCount" style="color:var(--on-surface-var);font-weight:400"></span>
+  <div class="q-head">播放列表 <span id="qCount" style="color:var(--on-surface-var);font-weight:400"></span>
     <div style="flex:1"></div>
-    <button class="iconbtn" title="清空" onclick="QUEUE=cur?[cur.id]:[];renderQueue();toast('队列已清空')">🧹</button>
+    <button class="iconbtn" id="qSelBtn" title="多选" onclick="toggleQueueSelect()">☑</button>
+    <button class="iconbtn" title="清空" onclick="QUEUE=cur?[cur.id]:[];QSEL.clear();renderQueue();toast('播放列表已清空')">🗑</button>
     <button class="iconbtn" onclick="toggleQueue()">✕</button></div>
   <div class="q-list" id="qList"></div>
+  <div id="qSelBar" class="selbar" style="display:none"></div>
 </div>
 <div id="alphaPicker" onclick="this.classList.remove('show')"></div>
 <div id="dropmask"><div class="dropcard">
@@ -1452,12 +1459,31 @@ $('prog').onclick = e => { if(!cur) return; const r=$('prog').getBoundingClientR
 /* ---------- 播放队列（可拖拽排序） ---------- */
 let QUEUE = SONGS.map(s=>s.id);
 function toggleQueue(){ $('queueSheet').classList.toggle('show'); renderQueue(); }
+let QMULTI=false; const QSEL=new Set();
+function toggleQueueSelect(){ QMULTI=!QMULTI; if(!QMULTI) QSEL.clear(); renderQueue(); }
+function qToggle(i){ const id=QUEUE[i]; QSEL.has(id)?QSEL.delete(id):QSEL.add(id); renderQueue(); }
+function qSelAll(){ if(QSEL.size===QUEUE.length) QSEL.clear(); else QUEUE.forEach(id=>QSEL.add(id)); renderQueue(); }
+function qRemoveSel(){ QUEUE=QUEUE.filter(id=>!QSEL.has(id)); QSEL.clear(); renderQueue(); toast('已从播放列表移除'); }
 function renderQueue(){
   $('qCount').textContent = `· ${QUEUE.length} 首`;
+  $('qSelBtn').classList.toggle('active', QMULTI);
+  const bar=$('qSelBar');
+  bar.style.display = QMULTI ? 'flex' : 'none';
+  if(QMULTI) bar.innerHTML = `<button class="iconbtn" title="退出多选" onclick="toggleQueueSelect()">✕</button>
+      <b style="font-size:13px">已选 ${QSEL.size} / ${QUEUE.length}</b><div style="flex:1"></div>
+      <button class="chip" onclick="qSelAll()">${QSEL.size===QUEUE.length?'取消全选':'全选'}</button>
+      <button class="iconbtn" title="播放所选" onclick="toast('播放所选 '+QSEL.size+' 首')">▶</button>
+      <button class="iconbtn" title="下一首播放" onclick="toast('已插入下一首播放')">⏭</button>
+      <button class="iconbtn" title="加入歌单" onclick="toast('已加入歌单')">➕</button>
+      <button class="iconbtn" title="加入我喜欢的" onclick="toast('已加入我喜欢的')">♡</button>
+      <button class="iconbtn" title="从播放列表移除" onclick="qRemoveSel()">🗑</button>`;
   $('qList').innerHTML = QUEUE.map((id,i)=>{ const s=SONGS.find(x=>x.id===id); if(!s) return '';
+    const sel=QSEL.has(id);
     return `<div class="q-item ${cur&&cur.id===id?'cur':''}" draggable="true" data-i="${i}"
+      style="${sel?'background:var(--secondary-container)':''}"
       ondragstart="qDragStart(event,${i})" ondragover="event.preventDefault()" ondrop="qDrop(event,${i})"
-      ondblclick="playSong('${id}')">
+      onclick="${QMULTI?`qToggle(${i})`:''}" ondblclick="playSong('${id}')">
+      <span style="width:24px;text-align:center;font-size:12px;color:var(--on-surface-var)">${QMULTI?(sel?'●':'○'):(i+1)}</span>
       <div class="cover" style="width:34px;height:34px;background:${grad(s.g)}"><div class="gl"></div></div>
       <div style="flex:1;min-width:0"><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${s.t}</div>
         <div style="font-size:12px;color:var(--on-surface-var)">${s.ar}</div></div>

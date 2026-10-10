@@ -1,0 +1,370 @@
+import 'dart:ui' show FontFeature;
+
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../audio/player_service.dart';
+import '../../models/models.dart';
+import '../../services/playlist_service.dart';
+import 'cover_art.dart';
+import 'selection_bar.dart';
+import 'song_tile.dart' show formatDuration;
+
+/// 播放列表浮层（对齐原项目：固定在右下角、标题 + N 首 + 清空 + 关闭，
+/// 行结构为 序号 / 封面 / 标题·艺术家 / 时长 / 移除，拖拽排序带插入指示线）。
+///
+/// 相比原项目多了一项：**多选**，复用歌曲列表那条 [SelectionActionBar]。
+Future<void> showQueuePanel(BuildContext context) => showGeneralDialog(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: '播放列表',
+      barrierColor: Colors.transparent,
+      transitionDuration: const Duration(milliseconds: 200),
+      pageBuilder: (_, __, ___) => const _QueuePanel(),
+      transitionBuilder: (_, anim, __, child) {
+        final curved =
+            CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+        return FadeTransition(
+          opacity: curved,
+          child: SlideTransition(
+            position: Tween(begin: const Offset(0, 0.04), end: Offset.zero)
+                .animate(curved),
+            child: child,
+          ),
+        );
+      },
+    );
+
+class _QueuePanel extends StatefulWidget {
+  const _QueuePanel();
+
+  @override
+  State<_QueuePanel> createState() => _QueuePanelState();
+}
+
+class _QueuePanelState extends State<_QueuePanel> {
+  bool _selectionMode = false;
+  final Set<String> _selected = {};
+  int? _dropIndex;
+
+  @override
+  Widget build(BuildContext context) {
+    final player = context.watch<PlayerService>();
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final queue = player.queue;
+    final selectedSongs =
+        queue.where((s) => _selected.contains(s.path)).toList();
+
+    return Align(
+      alignment: Alignment.bottomRight,
+      child: Padding(
+        // 让出底栏高度，浮层贴在右下角
+        padding: const EdgeInsets.only(right: 20, bottom: 104),
+        child: Material(
+          color: scheme.surfaceContainerHigh,
+          elevation: 8,
+          borderRadius: BorderRadius.circular(22),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460, maxHeight: 560),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // ---------------- 标题行 ----------------
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 14, 10, 8),
+                  child: Row(
+                    children: [
+                      Text('播放列表',
+                          style: theme.textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w800)),
+                      const SizedBox(width: 10),
+                      Text('${queue.length} 首',
+                          style: theme.textTheme.labelSmall
+                              ?.copyWith(color: scheme.onSurfaceVariant)),
+                      const Spacer(),
+                      IconButton(
+                        tooltip: _selectionMode ? '退出多选' : '多选',
+                        iconSize: 18,
+                        isSelected: _selectionMode,
+                        icon: Icon(_selectionMode
+                            ? Icons.check_circle_rounded
+                            : Icons.check_circle_outline_rounded),
+                        onPressed: () => setState(() {
+                          _selectionMode = !_selectionMode;
+                          if (!_selectionMode) _selected.clear();
+                        }),
+                      ),
+                      IconButton(
+                        tooltip: '清空播放列表',
+                        iconSize: 18,
+                        icon: const Icon(Icons.delete_outline_rounded),
+                        onPressed: queue.isEmpty
+                            ? null
+                            : () {
+                                player.clearQueue();
+                                setState(_selected.clear);
+                              },
+                      ),
+                      IconButton(
+                        tooltip: '关闭',
+                        iconSize: 18,
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+
+                // ---------------- 队列 ----------------
+                Flexible(
+                  child: queue.isEmpty
+                      ? Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 56),
+                          child: Text('播放列表是空的',
+                              style:
+                                  TextStyle(color: scheme.onSurfaceVariant)),
+                        )
+                      : ReorderableListView.builder(
+                          shrinkWrap: true,
+                          buildDefaultDragHandles: false,
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          itemCount: queue.length,
+                          onReorderStart: (i) => setState(() => _dropIndex = i),
+                          onReorderEnd: (_) => setState(() => _dropIndex = null),
+                          onReorder: (from, to) {
+                            player.reorderQueue(from, to);
+                            setState(() => _dropIndex = null);
+                          },
+                          itemBuilder: (_, i) => _QueueRow(
+                            key: ValueKey('${queue[i].path}#$i'),
+                            index: i,
+                            song: queue[i],
+                            current: player.queueIndex == i,
+                            selectionMode: _selectionMode,
+                            selected: _selected.contains(queue[i].path),
+                            dragging: _dropIndex == i,
+                            onTap: () {
+                              if (_selectionMode) {
+                                setState(() {
+                                  if (!_selected.remove(queue[i].path)) {
+                                    _selected.add(queue[i].path);
+                                  }
+                                });
+                              } else {
+                                player.playQueue(queue, startIndex: i);
+                              }
+                            },
+                            onLongPress: () => setState(() {
+                              _selectionMode = true;
+                              _selected.add(queue[i].path);
+                            }),
+                            onRemove: () {
+                              _selected.remove(queue[i].path);
+                              player.removeFromQueue(i);
+                            },
+                          ),
+                        ),
+                ),
+
+                // ---------------- 多选批量条（与歌曲列表同一个组件） ----------------
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOutCubic,
+                  child: !_selectionMode
+                      ? const SizedBox(width: double.infinity)
+                      : SelectionActionBar(
+                          count: selectedSongs.length,
+                          total: queue.length,
+                          removeTooltip: '从队列移除',
+                          removeIcon: Icons.playlist_remove_rounded,
+                          onSelectAll: () => setState(() {
+                            if (_selected.length == queue.length) {
+                              _selected.clear();
+                            } else {
+                              _selected
+                                ..clear()
+                                ..addAll(queue.map((e) => e.path));
+                            }
+                          }),
+                          onPlay: () {
+                            player.playQueue(selectedSongs);
+                            Navigator.of(context).pop();
+                          },
+                          onPlayNext: () {
+                            for (final s in selectedSongs.reversed) {
+                              player.addToQueueNext(s);
+                            }
+                          },
+                          onAddToPlaylist: () =>
+                              _addToPlaylist(context, selectedSongs),
+                          onFavorite: () {
+                            final pl = context.read<PlaylistService>();
+                            for (final s in selectedSongs) {
+                              if (!pl.isFavorite(s)) pl.toggleFavorite(s);
+                            }
+                          },
+                          onForget: () {
+                            for (final s in selectedSongs) {
+                              final idx =
+                                  player.queue.indexWhere((e) => e.path == s.path);
+                              if (idx >= 0) player.removeFromQueue(idx);
+                            }
+                            setState(_selected.clear);
+                          },
+                          onClose: () => setState(() {
+                            _selectionMode = false;
+                            _selected.clear();
+                          }),
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _addToPlaylist(BuildContext context, List<Song> songs) async {
+    final service = context.read<PlaylistService>();
+    final chosen = await showDialog<Playlist>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('加入歌单'),
+        children: [
+          for (final p in service.playlists)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(ctx).pop(p),
+              child: Text('${p.name}（${p.songPaths.length}）'),
+            ),
+          if (service.playlists.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(18),
+              child: Text('还没有歌单'),
+            ),
+        ],
+      ),
+    );
+    if (chosen != null) service.addSongs(chosen, songs);
+  }
+}
+
+class _QueueRow extends StatelessWidget {
+  const _QueueRow({
+    super.key,
+    required this.index,
+    required this.song,
+    required this.current,
+    required this.selectionMode,
+    required this.selected,
+    required this.dragging,
+    required this.onTap,
+    required this.onLongPress,
+    required this.onRemove,
+  });
+
+  final int index;
+  final Song song;
+  final bool current;
+  final bool selectionMode;
+  final bool selected;
+  final bool dragging;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+      child: Material(
+        color: selected
+            ? scheme.secondaryContainer
+            : current
+                ? scheme.surfaceContainerHighest
+                : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: Opacity(
+            opacity: dragging ? 0.55 : 1,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 26,
+                    child: selectionMode
+                        ? Icon(
+                            selected
+                                ? Icons.check_circle_rounded
+                                : Icons.circle_outlined,
+                            size: 18,
+                            color: selected ? scheme.primary : scheme.outline,
+                          )
+                        : Text(
+                            '${index + 1}',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                              fontWeight: FontWeight.w600,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                  ),
+                  const SizedBox(width: 6),
+                  CoverArt(path: song.coverPath, size: 44, radius: 8),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(song.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13.5,
+                              color: current ? scheme.primary : null,
+                            )),
+                        Text(song.artist,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 11.5,
+                                color: scheme.onSurfaceVariant)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(formatDuration(song.duration),
+                      style: TextStyle(
+                          fontSize: 11.5, color: scheme.onSurfaceVariant)),
+                  IconButton(
+                    tooltip: '从播放列表移除',
+                    iconSize: 16,
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: onRemove,
+                  ),
+                  ReorderableDragStartListener(
+                    index: index,
+                    child: Icon(Icons.drag_handle_rounded,
+                        size: 18, color: scheme.outline),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -9,6 +9,7 @@ import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import '../../audio/player_service.dart';
 import '../../models/models.dart';
 import '../../services/settings_service.dart';
+import '../widgets/karaoke_text.dart';
 
 /// 歌词列表：
 /// * 自动滚动到当前行（用户手动滚动后 4 秒内不打断），当前行停在
@@ -256,13 +257,20 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
       letterSpacing: 0.2,
     );
 
+    // 与桌面歌词共用同一套逐字渲染（lib/ui/widgets/karaoke_text.dart）
     Widget main = active && widget.wordAnimation
-        ? _WordByWordText(
+        ? KaraokeText(
             line: widget.line,
             position: widget.wordPosition,
-            style: style,
-            textAlign: widget.textAlign,
-            dimColor: scheme.onSurface.withOpacity(0.38),
+            lineProgress: widget.progress,
+            spec: KaraokeSpec(
+              fontSize: style.fontSize ?? widget.fontSize,
+              weight: weight,
+              played: color,
+              pending: scheme.onSurface.withOpacity(0.38),
+              align: widget.textAlign,
+              glow: true,
+            ),
           )
         : AnimatedDefaultTextStyle(
             duration: const Duration(milliseconds: 280),
@@ -351,50 +359,6 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// 逐字高亮（增强 LRC `<mm:ss.xx>` 时间戳）
-class _WordByWordText extends StatelessWidget {
-  const _WordByWordText({
-    required this.line,
-    required this.position,
-    required this.style,
-    required this.textAlign,
-    required this.dimColor,
-  });
-
-  final LyricLine line;
-  final Duration position;
-  final TextStyle style;
-  final TextAlign textAlign;
-  final Color dimColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return RichText(
-      textAlign: textAlign,
-      text: TextSpan(
-        children: [
-          for (final w in line.words)
-            TextSpan(
-              text: w.text,
-              style: style.copyWith(
-                color: position >= w.time ? style.color : dimColor,
-                shadows: position >= w.time &&
-                        (w.endTime == null || position <= w.endTime!)
-                    ? [
-                        Shadow(
-                          color: (style.color ?? Colors.white).withOpacity(0.45),
-                          blurRadius: 14,
-                        )
-                      ]
-                    : null,
-              ),
-            ),
-        ],
       ),
     );
   }

@@ -1,4 +1,6 @@
+import 'package:characters/characters.dart';
 import '../models/models.dart';
+import 'pinyin_table.dart';
 
 /// 排序字段（与原项目 SortKey 对齐）
 enum SortField {
@@ -42,38 +44,26 @@ class SortSpec {
 }
 
 /// ---------------------------------------------------------------------------
-/// 拼音首字母（移植自原项目的 PINYIN_BOUNDARIES）
+/// 拼音首字母
+///
+/// 旧实现用「声母边界汉字 + Unicode 码位比较」近似，但 CJK 区的 Unicode 顺序
+/// 是按部首笔画排的、不是拼音序，所以几乎所有中文都会落到 `#`。
+/// 现改为查 [kPinyinInitialBlocks]（由 GB2312 一级汉字区码序生成，码序即拼音序），
+/// 并与拼音搜索共用同一张表。
 /// ---------------------------------------------------------------------------
-const _pinyinBoundaries = <List<String>>[
-  ['A', '阿'], ['B', '芭'], ['C', '嚓'], ['D', '搭'], ['E', '婀'], ['F', '发'],
-  ['G', '旮'], ['H', '哈'], ['J', '击'], ['K', '喀'], ['L', '垃'], ['M', '妈'],
-  ['N', '拿'], ['O', '噢'], ['P', '啪'], ['Q', '期'], ['R', '然'], ['S', '撒'],
-  ['T', '塌'], ['W', '挖'], ['X', '昔'], ['Y', '压'], ['Z', '匝'],
-];
-
 const alphaLetters = <String>[
   '#', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M',
   'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
 ];
 
-/// 取首字母分组（英文直接取首字母，中文按 GB 拼音边界表归类）
+/// 取首字母分组（英文直接取首字母，中文查拼音表；其余归 `#`）
 String groupKeyOf(String text) {
   final t = text.trim();
   if (t.isEmpty) return '#';
-  final c = t[0];
+  final c = t.characters.first;
   final upper = c.toUpperCase();
-  if (RegExp(r'[A-Z]').hasMatch(upper)) return upper;
-  final code = c.codeUnitAt(0);
-  if (code < 0x4E00 || code > 0x9FFF) return '#';
-  var letter = '#';
-  for (final pair in _pinyinBoundaries) {
-    if (c.compareTo(pair[1]) >= 0) {
-      letter = pair[0];
-    } else {
-      break;
-    }
-  }
-  return letter;
+  if (RegExp(r'^[A-Z]$').hasMatch(upper)) return upper;
+  return pinyinInitialOf(c) ?? '#';
 }
 
 /// 文本比较：先按分组字母（拼音近似），再按码位，保证中英混排稳定

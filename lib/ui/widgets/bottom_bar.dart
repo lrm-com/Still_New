@@ -9,7 +9,7 @@ import '../../services/settings_service.dart';
 import '../nav.dart';
 import '../now_playing/cover_layer.dart';
 import '../now_playing/now_playing_controller.dart';
-import 'cover_art.dart';
+import 'queue_panel.dart';
 import 'song_tile.dart' show formatDuration;
 
 const double kBottomBarHeight = 94;
@@ -61,6 +61,7 @@ class BottomBar extends StatelessWidget {
               child: Row(
                 children: [
                   // ============ 左：封面槽 + 歌曲信息 ============
+                  // 固定宽度：封面飞行动画的落点坐标依赖这个槽位
                   SizedBox(
                     width: 310,
                     child: Stack(
@@ -169,11 +170,11 @@ class BottomBar extends StatelessWidget {
                   ),
 
                   // ============ 右：工具 ============
-                  SizedBox(
-                    width: 310,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
+                  // 不写死宽度：按钮数量随功能增减，写死会在窄窗口下溢出
+                  // （曾因 width:310 而实际需要 336 导致 26px overflow）
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                         TranslationButton(player: player),
                         IconButton(
                           tooltip: '桌面歌词',
@@ -190,13 +191,12 @@ class BottomBar extends StatelessWidget {
                         ),
                         const _SpeedButton(),
                         const _VolumeButton(),
-                        IconButton(
-                          tooltip: '播放队列',
-                          icon: const Icon(Icons.queue_music_rounded),
-                          onPressed: () => _showQueue(context),
-                        ),
-                      ],
-                    ),
+                      IconButton(
+                        tooltip: '播放队列',
+                        icon: const Icon(Icons.queue_music_rounded),
+                        onPressed: () => showQueuePanel(context),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -204,80 +204,6 @@ class BottomBar extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-
-  void _showQueue(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      showDragHandle: true,
-      constraints: const BoxConstraints(maxHeight: 560, maxWidth: 720),
-      builder: (ctx) {
-        final player = ctx.watch<PlayerService>();
-        return Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              child: Row(
-                children: [
-                  Text('播放队列 · ${player.queue.length} 首',
-                      style: Theme.of(ctx).textTheme.titleMedium),
-                  const Spacer(),
-                  TextButton.icon(
-                    onPressed: player.clearQueue,
-                    icon: const Icon(Icons.clear_all_rounded, size: 18),
-                    label: const Text('清空'),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 12),
-            Expanded(
-              child: ReorderableListView.builder(
-                buildDefaultDragHandles: false,
-                itemCount: player.queue.length,
-                onReorder: player.reorderQueue,
-                itemBuilder: (_, i) {
-                  final s = player.queue[i];
-                  final cur = player.queueIndex == i;
-                  return ListTile(
-                    key: ValueKey('${s.path}#$i'),
-                    leading: CoverArt(path: s.coverPath, size: 40, radius: 6),
-                    title: Text(s.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            color: cur ? Theme.of(ctx).colorScheme.primary : null,
-                            fontWeight: cur ? FontWeight.w700 : null)),
-                    subtitle:
-                        Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(formatDuration(s.duration)),
-                        IconButton(
-                          iconSize: 18,
-                          tooltip: '从队列移除',
-                          icon: const Icon(Icons.close_rounded),
-                          onPressed: () => player.removeFromQueue(i),
-                        ),
-                        ReorderableDragStartListener(
-                          index: i,
-                          child: const Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 4),
-                            child: Icon(Icons.drag_handle_rounded, size: 20),
-                          ),
-                        ),
-                      ],
-                    ),
-                    onTap: () => player.playQueue(player.queue, startIndex: i),
-                  );
-                },
-              ),
-            ),
-          ],
-        );
-      },
     );
   }
 }

@@ -320,14 +320,8 @@ class LibraryService extends ChangeNotifier {
         .toList();
   }
 
-  List<String> get genres {
-    final set = <String>{};
-    for (final s in songs) {
-      if (s.genre.trim().isNotEmpty) set.add(s.genre.trim());
-    }
-    final list = set.toList()..sort();
-    return list;
-  }
+  /// 曲风名列表（按歌曲数倒序，与 [genres] 同序）
+  List<String> get genreNames => genres.keys.toList(growable: false);
 }
 
 extension<T> on Iterable<T> {

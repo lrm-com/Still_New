@@ -78,6 +78,10 @@ class SettingsService extends ChangeNotifier {
       AccentMode.values[_prefs.getInt('accentMode') ?? AccentMode.cover.index];
   set accentMode(AccentMode v) => _set('accentMode', v.index);
 
+  /// 是否使用系统动态强调色（Windows/macOS 取系统主题色；accentMode=manual 时才有意义）
+  bool get useSystemAccent => _prefs.getBool('useSystemAccent') ?? true;
+  set useSystemAccent(bool v) => _set('useSystemAccent', v);
+
   Color get seedColor => Color(_prefs.getInt('seedColor') ?? 0xFF00897B);
   set seedColor(Color v) => _set('seedColor', v.value);
 

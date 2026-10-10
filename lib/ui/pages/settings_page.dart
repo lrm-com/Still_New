@@ -159,8 +159,8 @@ class SettingsPage extends StatelessWidget {
                     SwitchListTile(
                       secondary: const Icon(Icons.blur_on_rounded),
                       title: const Text('歌词界面模糊封面背景'),
-                      value: settings.lyricsBlur,
-                      onChanged: (v) => settings.lyricsBlur = v,
+                      value: settings.lyricBackgroundBlur,
+                      onChanged: (v) => settings.lyricBackgroundBlur = v,
                     ),
                   ],
                 ),

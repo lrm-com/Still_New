@@ -30,14 +30,25 @@ class DesktopIntegration with TrayListener {
     _ready = true;
 
     trayManager.addListener(this);
+    // 三步分别 try-catch：Linux 的 tray_manager 未实现 setToolTip，
+    // 以前合并在一个 try 里，一抛异常会把后面的右键菜单初始化也带崩（托盘整个哑掉）。
     try {
       await trayManager.setIcon(
         Platform.isWindows ? 'assets/tray.ico' : 'assets/tray.png',
       );
+    } catch (e) {
+      debugPrint('[tray] 设置图标失败：$e');
+    }
+    try {
       await trayManager.setToolTip('$kAppName $kAppVersion');
+    } catch (e) {
+      // Linux: UnimplementedError —— 属预期，静默失败即可
+      debugPrint('[tray] 该平台不支持 tooltip：$e');
+    }
+    try {
       await _rebuildMenu();
     } catch (e) {
-      debugPrint('[tray] 初始化失败：$e');
+      debugPrint('[tray] 右键菜单初始化失败：$e');
     }
 
     player.addListener(_sync);

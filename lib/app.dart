@@ -9,6 +9,9 @@ import 'ui/shell.dart';
 class StillApp extends StatelessWidget {
   const StillApp({super.key});
 
+  /// 换歌后封面取色会改变种子色，主题切换时长（对齐原项目的 accent 过渡）
+  static const accentTransition = Duration(milliseconds: 520);
+
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsService>();
@@ -29,17 +32,24 @@ class StillApp extends StatelessWidget {
             ? darkDynamic.harmonized()
             : ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark);
 
+        final lightTheme = _buildTheme(light, false);
+        final darkTheme = _buildTheme(
+          settings.amoledDark
+              ? dark.copyWith(
+                  surface: Colors.black, surfaceContainerLowest: Colors.black)
+              : dark,
+          true,
+        );
+
         return MaterialApp(
           title: '$kAppName $kAppVersion',
           debugShowCheckedModeBanner: false,
           themeMode: settings.themeMode,
-          theme: _buildTheme(light, false),
-          darkTheme: _buildTheme(
-            settings.amoledDark
-                ? dark.copyWith(surface: Colors.black, surfaceContainerLowest: Colors.black)
-                : dark,
-            true,
-          ),
+          theme: lightTheme,
+          darkTheme: darkTheme,
+          // 换歌 → 封面取色 → 种子色变化时，整套配色做补间过渡而不是硬切
+          themeAnimationDuration: accentTransition,
+          themeAnimationCurve: Curves.easeOutCubic,
           home: const AppShell(),
         );
       },
@@ -79,7 +89,7 @@ class StillApp extends StatelessWidget {
         selectedTileColor: scheme.secondaryContainer,
         minVerticalPadding: 10,
       ),
-      cardTheme: CardTheme(
+      cardTheme: CardThemeData(
         elevation: 0,
         color: scheme.surfaceContainerLow,
         surfaceTintColor: Colors.transparent,
@@ -138,7 +148,7 @@ class StillApp extends StatelessWidget {
       ),
 
       // ---- M3 弹层 ----
-      dialogTheme: DialogTheme(
+      dialogTheme: DialogThemeData(
         backgroundColor: scheme.surfaceContainerHigh,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),

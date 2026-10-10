@@ -5,6 +5,9 @@ import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../models/models.dart';
+import '../ui/widgets/karaoke_text.dart';
+
 /// 桌面歌词子窗口（真·独立置顶窗口，对齐原项目 `public/desktop_lyrics.html`）：
 ///
 /// * 双行：第二行 = 翻译（开启且有翻译时）否则下一句歌词，字号按比例缩放
@@ -91,18 +94,19 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow> {
   double get _fontSize => (_state['fontSize'] as num?)?.toDouble() ?? 28;
   double get _secondScale =>
       (_state['secondLineScale'] as num?)?.toDouble() ?? 0.68;
-  FontWeight get _weight => FontWeight.values[
-      (((_state['fontWeight'] as num?)?.toInt() ?? 900) ~/ 100 - 1).clamp(0, 8)];
+  FontWeight get _weight =>
+      fontWeightOf((_state['fontWeight'] as num?)?.toInt() ?? 900);
   Color get _played => Color((_state['playedColor'] as num?)?.toInt() ?? 0xFF00B7C3);
   Color get _pending => Color((_state['pendingColor'] as num?)?.toInt() ?? 0xFFCCCCCC);
   Color get _stroke => Color((_state['strokeColor'] as num?)?.toInt() ?? 0xB0000000);
 
-  List<_Word> get _words => [
+  List<LyricWord> get _words => [
         for (final w in (_state['words'] as List? ?? const []))
-          _Word(
+          LyricWord(
             text: w['text'] as String? ?? '',
-            start: Duration(milliseconds: (w['startMs'] as num?)?.toInt() ?? 0),
-            end: Duration(milliseconds: (w['endMs'] as num?)?.toInt() ?? 0),
+            time: Duration(milliseconds: (w['startMs'] as num?)?.toInt() ?? 0),
+            endTime:
+                Duration(milliseconds: (w['endMs'] as num?)?.toInt() ?? 0),
           ),
       ];
 
@@ -241,16 +245,26 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow> {
                   _SwitchLine(
                     animated: _switchAnimation,
                     keyText: '$line@${_state['lineStartMs']}',
-                    child: _KaraokeLine(
-                      text: line,
-                      words: _wordByWord ? _words : const [],
+                    child: KaraokeText(
+                      line: LyricLine(
+                        time: Duration(
+                            milliseconds:
+                                (_state['lineStartMs'] as num?)?.toInt() ?? 0),
+                        text: line,
+                        words: _wordByWord ? _words : const [],
+                      ),
                       position: position,
-                      progress: progress,
-                      fontSize: _fontSize,
-                      weight: _weight,
-                      played: _played,
-                      pending: _pending,
-                      stroke: _stroke,
+                      lineProgress: progress,
+                      // 与全屏歌词共用的渲染参数，这里只是换了一组配色/描边
+                      spec: KaraokeSpec(
+                        fontSize: _fontSize,
+                        weight: _weight,
+                        played: _played,
+                        pending: _pending,
+                        stroke: _stroke,
+                        lift: 2,
+                        scale: 1.03,
+                      ),
                     ),
                   ),
 
@@ -290,14 +304,6 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow> {
   }
 }
 
-class _Word {
-  const _Word({required this.text, required this.start, required this.end});
-  final String text;
-  final Duration start;
-  final Duration end;
-}
-
-/// 行切换动画：旧行上移淡出、新行下移淡入
 class _SwitchLine extends StatelessWidget {
   const _SwitchLine({
     required this.child,
@@ -334,150 +340,6 @@ class _SwitchLine extends StatelessWidget {
 }
 
 /// 卡拉OK 行：有逐字数据时按字染色，否则按整行进度染色
-class _KaraokeLine extends StatelessWidget {
-  const _KaraokeLine({
-    required this.text,
-    required this.words,
-    required this.position,
-    required this.progress,
-    required this.fontSize,
-    required this.weight,
-    required this.played,
-    required this.pending,
-    required this.stroke,
-  });
-
-  final String text;
-  final List<_Word> words;
-  final Duration position;
-  final double progress;
-  final double fontSize;
-  final FontWeight weight;
-  final Color played;
-  final Color pending;
-  final Color stroke;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = TextStyle(
-      fontSize: fontSize,
-      fontWeight: weight,
-      height: 1.2,
-      letterSpacing: 0.5,
-    );
-
-    if (words.isNotEmpty) {
-      // 逐字：每个字根据自己的时间区间算 0–1 的填充比例
-      return Wrap(
-        alignment: WrapAlignment.center,
-        crossAxisAlignment: WrapCrossAlignment.end,
-        children: [
-          for (final w in words)
-            _WordFill(
-              word: w,
-              position: position,
-              style: style,
-              played: played,
-              pending: pending,
-              stroke: stroke,
-            ),
-        ],
-      );
-    }
-
-    // 整行进度染色（普通 LRC）
-    return Stack(
-      alignment: Alignment.center,
-      children: [
-        Text(
-          text,
-          textAlign: TextAlign.center,
-          style: style.copyWith(
-            foreground: Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 3
-              ..strokeJoin = StrokeJoin.round
-              ..color = stroke,
-          ),
-        ),
-        ShaderMask(
-          shaderCallback: (rect) => LinearGradient(
-            begin: Alignment.centerLeft,
-            end: Alignment.centerRight,
-            colors: [played, played, pending, pending],
-            stops: [0, progress.clamp(0.0, 1.0), progress.clamp(0.0, 1.0), 1],
-          ).createShader(rect),
-          child: Text(
-            text,
-            textAlign: TextAlign.center,
-            style: style.copyWith(color: Colors.white),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// 单个字的填充（已唱部分 played，未唱部分 pending，交界处随时间滑动）
-class _WordFill extends StatelessWidget {
-  const _WordFill({
-    required this.word,
-    required this.position,
-    required this.style,
-    required this.played,
-    required this.pending,
-    required this.stroke,
-  });
-
-  final _Word word;
-  final Duration position;
-  final TextStyle style;
-  final Color played;
-  final Color pending;
-  final Color stroke;
-
-  @override
-  Widget build(BuildContext context) {
-    final total = (word.end - word.start).inMilliseconds;
-    final elapsed = (position - word.start).inMilliseconds;
-    final t = total <= 0
-        ? (position >= word.start ? 1.0 : 0.0)
-        : (elapsed / total).clamp(0.0, 1.0);
-    // 正在唱的字轻微上抬（原项目 word lift 效果）
-    final lift = t > 0 && t < 1 ? -2.0 : 0.0;
-
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 90),
-      transform: Matrix4.translationValues(0, lift, 0),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Text(
-            word.text,
-            style: style.copyWith(
-              foreground: Paint()
-                ..style = PaintingStyle.stroke
-                ..strokeWidth = 3
-                ..strokeJoin = StrokeJoin.round
-                ..color = stroke,
-            ),
-          ),
-          ShaderMask(
-            shaderCallback: (rect) => LinearGradient(
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-              colors: [played, played, pending, pending],
-              stops: [0, t, t, 1],
-            ).createShader(rect),
-            child: Text(word.text, style: style.copyWith(color: Colors.white)),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 带描边的普通文本（第二行用）
 class _StrokeText extends StatelessWidget {
   const _StrokeText({
     required this.text,

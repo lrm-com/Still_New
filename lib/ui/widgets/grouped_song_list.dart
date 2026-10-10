@@ -10,6 +10,7 @@ import '../../services/library_service.dart';
 import '../../services/playlist_service.dart';
 import '../nav.dart';
 import 'alpha_index.dart';
+import 'selection_bar.dart';
 import '../pages/page_header.dart' show GroupHeader;
 import 'song_tile.dart';
 
@@ -164,7 +165,7 @@ class GroupedSongListState extends State<GroupedSongList> {
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
           child: _selectionMode
-              ? _SelectionBar(
+              ? SelectionActionBar(
                   count: _selected.length,
                   total: widget.songs.length,
                   onSelectAll: () => setState(() {
@@ -286,96 +287,6 @@ class GroupedSongListState extends State<GroupedSongList> {
             onSelect: jumpToLetter,
           ),
       ],
-    );
-  }
-}
-
-/// 多选批量操作条
-class _SelectionBar extends StatelessWidget {
-  const _SelectionBar({
-    required this.count,
-    required this.total,
-    required this.onSelectAll,
-    required this.onPlay,
-    required this.onPlayNext,
-    required this.onAddToPlaylist,
-    required this.onFavorite,
-    required this.onForget,
-    required this.onClose,
-    this.onInfo,
-  });
-
-  final int count;
-  final int total;
-  final VoidCallback onSelectAll;
-  final VoidCallback onPlay;
-  final VoidCallback onPlayNext;
-  final VoidCallback onAddToPlaylist;
-  final VoidCallback onFavorite;
-  final VoidCallback onForget;
-  final VoidCallback onClose;
-  final VoidCallback? onInfo;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: scheme.secondaryContainer,
-        borderRadius: BorderRadius.circular(28),
-      ),
-      child: Row(
-        children: [
-          IconButton(
-            tooltip: '退出多选',
-            icon: const Icon(Icons.close_rounded),
-            onPressed: onClose,
-          ),
-          const SizedBox(width: 4),
-          Text('已选 $count / $total',
-              style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  color: scheme.onSecondaryContainer,
-                  fontWeight: FontWeight.w700)),
-          const Spacer(),
-          TextButton.icon(
-            onPressed: onSelectAll,
-            icon: const Icon(Icons.select_all_rounded, size: 18),
-            label: Text(count == total ? '取消全选' : '全选'),
-          ),
-          IconButton(
-            tooltip: '播放所选',
-            icon: const Icon(Icons.play_arrow_rounded),
-            onPressed: count == 0 ? null : onPlay,
-          ),
-          IconButton(
-            tooltip: '下一首播放',
-            icon: const Icon(Icons.playlist_play_rounded),
-            onPressed: count == 0 ? null : onPlayNext,
-          ),
-          IconButton(
-            tooltip: '加入歌单',
-            icon: const Icon(Icons.playlist_add_rounded),
-            onPressed: count == 0 ? null : onAddToPlaylist,
-          ),
-          IconButton(
-            tooltip: '加入我喜欢的',
-            icon: const Icon(Icons.favorite_border_rounded),
-            onPressed: count == 0 ? null : onFavorite,
-          ),
-          IconButton(
-            tooltip: '歌曲信息（仅单选）',
-            icon: const Icon(Icons.info_outline_rounded),
-            onPressed: onInfo,
-          ),
-          IconButton(
-            tooltip: '从音乐库移除',
-            icon: const Icon(Icons.playlist_remove_rounded),
-            onPressed: count == 0 ? null : onForget,
-          ),
-        ],
-      ),
     );
   }
 }

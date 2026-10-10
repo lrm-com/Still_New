@@ -1,5 +1,7 @@
 import 'package:characters/characters.dart';
 
+import 'pinyin_table.dart';
+
 /// 拼音搜索：移植自原项目 `getPinyinSearchVariants` / `matchesPinyinSearch`。
 ///
 /// 支持三种命中方式（任一命中即可）：
@@ -45,14 +47,6 @@ const Map<String, String> kPinyinCharMap = {
   '紫': 'zi', '自': 'zi', '走': 'zou', '祖': 'zu', '最': 'zui',
 };
 
-/// 声母边界表（搜索用，含更细的 c/e/g/l 边界）
-const List<List<String>> kSearchPinyinBoundaries = [
-  ['a', '阿'], ['b', '芭'], ['c', '擦'], ['d', '搭'], ['e', '蛾'], ['f', '发'],
-  ['g', '噶'], ['h', '哈'], ['j', '击'], ['k', '喀'], ['l', '拉'], ['m', '妈'],
-  ['n', '拿'], ['o', '哦'], ['p', '啪'], ['q', '期'], ['r', '然'], ['s', '撒'],
-  ['t', '塌'], ['w', '挖'], ['x', '昔'], ['y', '压'], ['z', '匝'],
-];
-
 final RegExp _cjk = RegExp(r'[\u3400-\u9fff\uf900-\ufaff]');
 final RegExp _diacritics = RegExp(r'[\u0300-\u036f]');
 final RegExp _alnum = RegExp(r'[a-z0-9]');
@@ -63,14 +57,9 @@ bool containsCjk(String s) => _cjk.hasMatch(s);
 String normalizeSearchText(String text) =>
     text.trim().replaceAll(_diacritics, '').toLowerCase();
 
-/// 单个汉字的声母（搜索用，小写）
-String searchPinyinInitial(String char) {
-  var initial = '';
-  for (final pair in kSearchPinyinBoundaries) {
-    if (char.compareTo(pair[1]) >= 0) initial = pair[0];
-  }
-  return initial.isEmpty ? '#' : initial;
-}
+/// 单个汉字的声母（搜索用，小写）——与列表分组共用 [kPinyinInitialBlocks]
+String searchPinyinInitial(String char) =>
+    pinyinInitialOf(char)?.toLowerCase() ?? '#';
 
 /// 返回 [原文, 全拼, 首字母] 三种可搜索变体
 List<String> pinyinSearchVariants(String text) {

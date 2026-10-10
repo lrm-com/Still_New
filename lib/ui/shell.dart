@@ -125,8 +125,8 @@ class _AppShellState extends State<AppShell> {
                             color: scheme.surface,
                             child: Navigator(
                               key: AppNav.key,
-                              onGenerateRoute: (settings) {
-                                if (settings.name == '/eq') {
+                              onGenerateRoute: (routeSettings) {
+                                if (routeSettings.name == '/eq') {
                                   return MaterialPageRoute(
                                       builder: (_) => const EqPage());
                                 }

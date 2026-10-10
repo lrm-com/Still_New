@@ -16,6 +16,9 @@ class SoLoudEngine implements AudioEngine {
   SoundHandle? _handle;
   Timer? _ticker;
 
+  /// flutter_soloud 2.1.7 的频谱读取句柄（替代旧的 SoLoud.getFft()）
+  AudioData? _audioData;
+
   final _position = StreamController<Duration>.broadcast();
   final _duration = StreamController<Duration>.broadcast();
   final _playing = StreamController<bool>.broadcast();
@@ -52,6 +55,8 @@ class SoLoudEngine implements AudioEngine {
   @override
   Future<void> dispose() async {
     _ticker?.cancel();
+    _audioData?.dispose();
+    _audioData = null;
     await _position.close();
     await _duration.close();
     await _playing.close();
@@ -155,12 +160,17 @@ class SoLoudEngine implements AudioEngine {
         return;
       }
       if (!eq.isActive) eq.activate();
-      // SoLoud EQ 为 8 段，这里把 10 段映射过去（丢弃最两端）
-      for (var i = 0; i < 8; i++) {
-        final g = gains[i + 1];
-        // SoLoud 的band增益范围 0..4，1 为原始
-        eq.queryBand(i).value = (1 + g / 12).clamp(0.0, 4.0);
-      }
+      // flutter_soloud 2.1.7：8 段固定 band1..band8（不再有 queryBand(i)）
+      // SoLoud 的 band 增益范围 0..4，1 为原始
+      double toBand(int i) => (1 + gains[i + 1] / 12).clamp(0.0, 4.0);
+      eq.band1.value = toBand(0);
+      eq.band2.value = toBand(1);
+      eq.band3.value = toBand(2);
+      eq.band4.value = toBand(3);
+      eq.band5.value = toBand(4);
+      eq.band6.value = toBand(5);
+      eq.band7.value = toBand(6);
+      eq.band8.value = toBand(7);
     } catch (e) {
       debugPrint('[SoLoud] eq failed: $e');
     }
@@ -172,10 +182,16 @@ class SoLoudEngine implements AudioEngine {
   @override
   Spectrum? readSpectrum(int bars) {
     try {
-      final fft = _soloud.getFft(); // 256 bins, 0..1
+      // flutter_soloud 2.1.7：getFft() 已移除，改为 AudioData + getLinearFft()
+      final audioData = _audioData ??= AudioData(GetSamplesKind.linear);
+      audioData.updateSamples();
+      const bins = 256;
+      final fft = Float64List(bins);
+      for (var i = 0; i < bins; i++) {
+        fft[i] = audioData.getLinearFft(SampleLinear(i)).clamp(0.0, 1.0);
+      }
       final out = Float64List(bars);
       // 对数分桶，低频分辨率更高
-      final bins = fft.length;
       for (var i = 0; i < bars; i++) {
         final start = (math.pow(bins, i / bars) - 1).floor().clamp(0, bins - 1);
         final end = (math.pow(bins, (i + 1) / bars) - 1).ceil().clamp(start + 1, bins);

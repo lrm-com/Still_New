@@ -27,6 +27,50 @@
 
 ---
 
+## 构建与运行
+
+仓库只提交 `lib/` `test/` `assets/`，**平台 runner 目录（`linux/` `windows/` `macos/`）需本地生成一次**：
+
+```bash
+flutter create --platforms=linux,windows,macos --project-name still .
+flutter pub get
+flutter run -d linux        # 或 -d windows / -d macos
+```
+
+### Linux 系统依赖
+
+```bash
+sudo apt install -y cmake ninja-build clang pkg-config \
+  libgtk-3-dev liblzma-dev libmpv-dev mpv \
+  libsecret-1-dev libayatana-appindicator3-dev
+```
+
+> `libayatana-appindicator3-dev` 是 `tray_manager` 的硬依赖，缺了它 CMake 配置阶段直接失败。
+> `libmpv-dev` 供默认音频引擎 `media_kit` 使用。
+
+### Windows / macOS
+
+- Windows：Visual Studio 2022（含「使用 C++ 的桌面开发」工作负载）即可，`media_kit` 自带 libmpv。
+- macOS：Xcode + CocoaPods。
+
+### 质量检查
+
+```bash
+flutter analyze
+flutter test                 # 拼音分组 / 拼音搜索 / 排序编解码 单测
+```
+
+CI（`.github/workflows/ci.yml`）在 ubuntu-latest 上自动跑 analyze + test + `flutter build linux`。
+
+### 已知平台差异
+
+| 现象 | 说明 |
+|---|---|
+| Linux 托盘无 tooltip | `tray_manager` 在 Linux 未实现 `setToolTip`，已单独 try-catch，图标与右键菜单正常 |
+| 日志里的 `Gdk-CRITICAL gdk_device_get_axis` | GTK 自身噪音，与应用代码无关 |
+
+---
+
 ## 架构
 
 ```
