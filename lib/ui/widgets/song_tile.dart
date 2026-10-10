@@ -162,8 +162,9 @@ class _SongTileState extends State<SongTile> {
                     ),
                   ),
                 if (widget.trackNumber != null)
+                  // 原项目专辑详情音轨列宽 48px
                   SizedBox(
-                    width: 36,
+                    width: 48,
                     child: isCurrent
                         ? Icon(Icons.graphic_eq_rounded, size: 18, color: scheme.primary)
                         : Text(

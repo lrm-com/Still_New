@@ -67,12 +67,17 @@ class AlbumPage extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    CoverArt(
-                        path: album.coverPath,
-                        size: 180,
-                        radius: 14,
-                        elevation: 4),
-                    const SizedBox(width: 30),
+                    // 原项目：左侧 min(360px, 38vw) 大封面
+                    LayoutBuilder(builder: (ctx, c) {
+                      final w = MediaQuery.of(ctx).size.width;
+                      final size = (w * 0.38).clamp(160.0, 360.0);
+                      return CoverArt(
+                          path: album.coverPath,
+                          size: size,
+                          radius: 16,
+                          elevation: 4);
+                    }),
+                    const SizedBox(width: 22),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -83,53 +88,43 @@ class AlbumPage extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.headlineMedium
                                   ?.copyWith(fontWeight: FontWeight.w800)),
-                          const SizedBox(height: 14),
-                          Row(
-                            children: [
-                              _Stat(value: '${album.songs.length}', label: '歌曲'),
-                              const SizedBox(width: 28),
-                              _Stat(
-                                  value: formatDuration(album.duration),
-                                  label: '时长'),
-                              const SizedBox(width: 28),
-                              _Stat(
-                                  value: album.year?.toString() ?? '—',
-                                  label: '年份'),
-                            ],
+                          const SizedBox(height: 8),
+                          // 原项目：标题下方一行 `年份 X`，再接艺术家胶囊
+                          Text(
+                            '年份 ${album.year?.toString() ?? '—'}'
+                            '  ·  ${album.songs.length} 首'
+                            '  ·  ${formatDuration(album.duration)}',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant),
                           ),
                           const SizedBox(height: 14),
-                          // 专辑所涉及的艺术家（点击跳转艺术家页）
+                          // 专辑所涉及的艺术家（圆角胶囊，点击跳转艺术家页）
                           Wrap(
                             spacing: 8,
                             runSpacing: 8,
                             children: [
                               for (final a in album.allArtists)
-                                ActionChip(
-                                  avatar:
-                                      const Icon(Icons.person_outline, size: 16),
-                                  label: Text(a),
-                                  onPressed: () => AppNav.openArtist(a),
-                                ),
+                                _ArtistPill(
+                                    name: a,
+                                    onTap: () => AppNav.openArtist(a)),
                             ],
                           ),
                           const SizedBox(height: 16),
+                          // 原项目：「顺序播放 / 随机播放」描边小按钮
                           Row(
                             children: [
-                              FilledButton.tonalIcon(
-                                icon: const Icon(Icons.repeat_rounded, size: 18),
-                                label: const Text('列表循环'),
+                              OutlinedButton(
                                 onPressed: () {
-                                  player.setMode(PlayMode.listLoop);
+                                  player.setMode(PlayMode.sequential);
                                   player.playQueue(songs);
                                 },
+                                child: const Text('顺序播放'),
                               ),
-                              const SizedBox(width: 12),
-                              FilledButton.tonalIcon(
-                                icon:
-                                    const Icon(Icons.shuffle_rounded, size: 18),
-                                label: const Text('随机播放'),
+                              const SizedBox(width: 10),
+                              OutlinedButton(
                                 onPressed: () =>
                                     player.playQueue(songs, shuffle: true),
+                                child: const Text('随机播放'),
                               ),
                             ],
                           ),
@@ -147,24 +142,25 @@ class AlbumPage extends StatelessWidget {
   }
 }
 
-class _Stat extends StatelessWidget {
-  const _Stat({required this.value, required this.label});
-  final String value;
-  final String label;
+class _ArtistPill extends StatelessWidget {
+  const _ArtistPill({required this.name, required this.onTap});
+  final String name;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(value,
-            style: theme.textTheme.titleLarge
-                ?.copyWith(fontWeight: FontWeight.w700)),
-        Text(label,
-            style: theme.textTheme.labelSmall
-                ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-      ],
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surfaceContainerHighest.withOpacity(.75),
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          child: Text(name, style: const TextStyle(fontSize: 13)),
+        ),
+      ),
     );
   }
 }
