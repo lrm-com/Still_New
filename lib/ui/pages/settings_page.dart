@@ -7,10 +7,21 @@ import '../../desktop_lyrics/desktop_lyrics_controller.dart';
 import '../../main.dart' show kAppVersion;
 import '../../services/library_service.dart';
 import '../../services/settings_service.dart';
+import '../now_playing/lyric_preview.dart';
 import 'page_header.dart';
 
-class SettingsPage extends StatelessWidget {
+/// 设置页：左侧 180px 标签栏 + 右侧内容（对齐原项目 settingsTab 布局）
+class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  int _tab = 0;
+
+  static const _tabs = ['个性化', '音乐库', '歌词设置', '音频', '关于'];
 
   @override
   Widget build(BuildContext context) {
@@ -23,78 +34,77 @@ class SettingsPage extends StatelessWidget {
       children: [
         const PageHeader(title: '设置'),
         Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(32, 0, 32, 28),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _Section(title: '外观'),
-              Card(
-                child: Column(
-                  children: [
-                    ListTile(
-                      leading: const Icon(Icons.brightness_6_rounded),
-                      title: const Text('深浅色模式'),
-                      trailing: SegmentedButton<ThemeMode>(
-                        showSelectedIcon: false,
-                        segments: const [
-                          ButtonSegment(value: ThemeMode.system, label: Text('跟随系统')),
-                          ButtonSegment(value: ThemeMode.light, label: Text('浅色')),
-                          ButtonSegment(value: ThemeMode.dark, label: Text('深色')),
-                        ],
-                        selected: {settings.themeMode},
-                        onSelectionChanged: (s) => settings.themeMode = s.first,
-                      ),
-                    ),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.colorize_rounded),
-                      title: const Text('使用系统强调色'),
-                      value: settings.useSystemAccent,
-                      onChanged: (v) => settings.useSystemAccent = v,
-                    ),
-                    if (!settings.useSystemAccent)
-                      ListTile(
-                        leading: const Icon(Icons.palette_outlined),
-                        title: const Text('主题色'),
-                        trailing: Wrap(
-                          spacing: 8,
-                          children: [
-                            for (final c in const [
-                              Color(0xFF4A6FF0),
-                              Color(0xFF3DBE7A),
-                              Color(0xFFE2574C),
-                              Color(0xFF9B59B6),
-                              Color(0xFFF2994A),
-                              Color(0xFF00A6A6),
-                            ])
-                              GestureDetector(
-                                onTap: () => settings.seedColor = c,
-                                child: Container(
-                                  width: 26,
-                                  height: 26,
-                                  decoration: BoxDecoration(
-                                    color: c,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      width: 2,
-                                      color: settings.seedColor.value == c.value
-                                          ? theme.colorScheme.onSurface
-                                          : Colors.transparent,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(32, 4, 0, 24),
+                child: SizedBox(
+                  width: 180,
+                  child: Material(
+                    color: theme.colorScheme.surfaceContainerHigh
+                        .withOpacity(0.6),
+                    borderRadius: BorderRadius.circular(14),
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (var i = 0; i < _tabs.length; i++)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Material(
+                                color: _tab == i
+                                    ? theme.colorScheme.secondaryContainer
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(10),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(10),
+                                  onTap: () => setState(() => _tab = i),
+                                  child: Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12, vertical: 10),
+                                    child: Text(
+                                      _tabs[i],
+                                      style: TextStyle(
+                                        fontWeight: _tab == i
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                        color: _tab == i
+                                            ? theme
+                                                .colorScheme.onSecondaryContainer
+                                            : null,
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
-                          ],
-                        ),
+                            ),
+                        ],
                       ),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.nightlight_round),
-                      title: const Text('纯黑深色模式 (AMOLED)'),
-                      value: settings.amoledDark,
-                      onChanged: (v) => settings.amoledDark = v,
                     ),
-                  ],
+                  ),
                 ),
               ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 32, 28),
+                  children: _content(context, settings, library, player, theme),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 
+  List<Widget> _content(BuildContext context, SettingsService settings,
+      LibraryService library, PlayerService player, ThemeData theme) {
+    switch (_tab) {
+      case 1:
+        return [
               _Section(title: '音乐库'),
               Card(
                 child: Column(
@@ -119,7 +129,11 @@ class SettingsPage extends StatelessWidget {
                   ],
                 ),
               ),
-
+        ];
+      case 2:
+        return [
+          // 歌词样式实时预览（原项目 renderLyricStylePreview）
+          const LyricStylePreview(),
               _Section(title: '歌词'),
               Card(
                 child: Column(
@@ -156,16 +170,129 @@ class SettingsPage extends StatelessWidget {
                         onChanged: (v) => settings.lyricFontSize = v,
                       ),
                     ),
+                    ListTile(
+                      leading: const Icon(Icons.text_fields_rounded),
+                      title: const Text('翻译歌词大小'),
+                      subtitle: Slider(
+                        min: 12,
+                        max: 40,
+                        divisions: 28,
+                        value: settings.lyricTranslationFontSize,
+                        label: settings.lyricTranslationFontSize
+                            .toStringAsFixed(0),
+                        onChanged: (v) =>
+                            settings.lyricTranslationFontSize = v,
+                      ),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.line_weight_rounded),
+                      title: const Text('歌词字重设置'),
+                      subtitle: Slider(
+                        min: 300,
+                        max: 900,
+                        divisions: 12,
+                        value: settings.lyricFontWeight.toDouble(),
+                        label: '${settings.lyricFontWeight}',
+                        onChanged: (v) =>
+                            settings.lyricFontWeight = (v / 50).round() * 50,
+                      ),
+                    ),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.fit_screen_rounded),
+                      title: const Text('自适应歌词大小'),
+                      subtitle: const Text('根据窗口高度自动缩放'),
+                      value: settings.lyricAutoScale,
+                      onChanged: (v) => settings.lyricAutoScale = v,
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.format_align_center_rounded),
+                      title: const Text('歌词位置'),
+                      subtitle: const Text('歌词的默认水平位置'),
+                      trailing: SegmentedButton<LyricPosition>(
+                        showSelectedIcon: false,
+                        segments: [
+                          for (final p in LyricPosition.values)
+                            ButtonSegment(value: p, label: Text(p.label)),
+                        ],
+                        selected: {settings.lyricPosition},
+                        onSelectionChanged: (v) =>
+                            settings.lyricPosition = v.first,
+                      ),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.space_bar_rounded),
+                      title: const Text('歌词左右边距'),
+                      subtitle: Slider(
+                        min: 0,
+                        max: 30,
+                        divisions: 30,
+                        value: settings.lyricSideOffset,
+                        label: '${settings.lyricSideOffset.round()}%',
+                        onChanged: (v) => settings.lyricSideOffset = v,
+                      ),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.swap_vert_rounded),
+                      title: const Text('歌词滚动位置'),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Slider(
+                            min: 0.15,
+                            max: 0.75,
+                            value: settings.lyricScrollPosition,
+                            label:
+                                settings.lyricScrollPosition.toStringAsFixed(2),
+                            onChanged: (v) =>
+                                settings.lyricScrollPosition = v,
+                          ),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: const [
+                              Text('靠上', style: TextStyle(fontSize: 11)),
+                              Text('靠下', style: TextStyle(fontSize: 11)),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.auto_awesome_rounded),
+                      title: const Text('逐字高亮'),
+                      subtitle: const Text('歌词包含逐字时间轴时，按播放进度填充文字'),
+                      value:
+                          settings.lyricWordAnimation == LyricWordAnimation.auto,
+                      onChanged: (v) => settings.lyricWordAnimation = v
+                          ? LyricWordAnimation.auto
+                          : LyricWordAnimation.off,
+                    ),
                     SwitchListTile(
                       secondary: const Icon(Icons.blur_on_rounded),
                       title: const Text('歌词界面模糊封面背景'),
                       value: settings.lyricBackgroundBlur,
                       onChanged: (v) => settings.lyricBackgroundBlur = v,
                     ),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.gradient_rounded),
+                      title: const Text('非当前行模糊'),
+                      value: settings.lyricAutoBlur,
+                      onChanged: (v) => settings.lyricAutoBlur = v,
+                    ),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.filter_drama_rounded),
+                      title: const Text('淡出效果'),
+                      value: settings.lyricFadeEffect,
+                      onChanged: (v) => settings.lyricFadeEffect = v,
+                    ),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.zoom_out_map_rounded),
+                      title: const Text('远景（非当前行缩小后移）'),
+                      value: settings.lyricDistantView,
+                      onChanged: (v) => settings.lyricDistantView = v,
+                    ),
                   ],
                 ),
               ),
-
               _Section(title: '桌面歌词'),
               Card(
                 child: Column(
@@ -279,7 +406,9 @@ class SettingsPage extends StatelessWidget {
                   ],
                 ),
               ),
-
+        ];
+      case 3:
+        return [
               _Section(title: '音频'),
               Card(
                 child: Column(
@@ -313,7 +442,9 @@ class SettingsPage extends StatelessWidget {
                   ],
                 ),
               ),
-
+        ];
+      case 4:
+        return [
               _Section(title: '关于'),
               Card(
                 child: ListTile(
@@ -322,13 +453,119 @@ class SettingsPage extends StatelessWidget {
                   subtitle: Text('版本 $kAppVersion · Flutter · Material Design 3'),
                 ),
               ),
-            ],
-          ),
-        ),
-      ],
-    );
+        ];
+      default:
+        return [
+              _Section(title: '外观'),
+              Card(
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.brightness_6_rounded),
+                      title: const Text('深浅色模式'),
+                      trailing: SegmentedButton<ThemeMode>(
+                        showSelectedIcon: false,
+                        segments: const [
+                          ButtonSegment(value: ThemeMode.system, label: Text('跟随系统')),
+                          ButtonSegment(value: ThemeMode.light, label: Text('浅色')),
+                          ButtonSegment(value: ThemeMode.dark, label: Text('深色')),
+                        ],
+                        selected: {settings.themeMode},
+                        onSelectionChanged: (s) => settings.themeMode = s.first,
+                      ),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.auto_fix_high_rounded),
+                      title: const Text('主题强调色'),
+                      subtitle: Row(
+                        children: [
+                          Container(
+                            width: 22,
+                            height: 22,
+                            decoration: BoxDecoration(
+                              color: settings.effectiveSeed,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                  color: theme.colorScheme.outlineVariant),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '#${settings.effectiveSeed.value.toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}',
+                            style: TextStyle(
+                                fontSize: 12,
+                                color: theme.colorScheme.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                      trailing: SegmentedButton<AccentMode>(
+                        showSelectedIcon: false,
+                        segments: const [
+                          ButtonSegment(
+                              value: AccentMode.manual, label: Text('手动')),
+                          ButtonSegment(
+                              value: AccentMode.cover, label: Text('跟随封面')),
+                        ],
+                        selected: {settings.accentMode},
+                        onSelectionChanged: (v) => settings.accentMode = v.first,
+                      ),
+                    ),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.colorize_rounded),
+                      title: const Text('使用系统强调色'),
+                      value: settings.useSystemAccent,
+                      onChanged: (v) => settings.useSystemAccent = v,
+                    ),
+                    if (!settings.useSystemAccent &&
+                        settings.accentMode == AccentMode.manual)
+                      ListTile(
+                        leading: const Icon(Icons.palette_outlined),
+                        title: const Text('主题色'),
+                        trailing: Wrap(
+                          spacing: 8,
+                          children: [
+                            for (final c in const [
+                              Color(0xFF4A6FF0),
+                              Color(0xFF3DBE7A),
+                              Color(0xFFE2574C),
+                              Color(0xFF9B59B6),
+                              Color(0xFFF2994A),
+                              Color(0xFF00A6A6),
+                            ])
+                              GestureDetector(
+                                onTap: () => settings.seedColor = c,
+                                child: Container(
+                                  width: 26,
+                                  height: 26,
+                                  decoration: BoxDecoration(
+                                    color: c,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      width: 2,
+                                      color: settings.seedColor.value == c.value
+                                          ? theme.colorScheme.onSurface
+                                          : Colors.transparent,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.nightlight_round),
+                      title: const Text('纯黑深色模式 (AMOLED)'),
+                      value: settings.amoledDark,
+                      onChanged: (v) => settings.amoledDark = v,
+                    ),
+                  ],
+                ),
+              ),
+        ];
+    }
   }
 }
+
 
 class _Section extends StatelessWidget {
   const _Section({required this.title});
