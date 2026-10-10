@@ -18,6 +18,7 @@ import 'pages/artists_page.dart';
 import 'pages/eq_page.dart';
 import 'pages/folders_page.dart';
 import 'pages/genres_page.dart';
+import 'pages/playlists_page.dart';
 import 'pages/library_page.dart';
 import 'pages/settings_page.dart';
 import 'pages/songs_page.dart';
@@ -35,6 +36,7 @@ enum MainSection {
   albums('专辑', Icons.album_rounded),
   folders('文件夹', Icons.folder_rounded),
   genres('曲风', Icons.graphic_eq_rounded),
+  playlists('歌单', Icons.queue_music_rounded),
   library('音乐库', Icons.video_library_rounded),
   unreadable('不可读文件', Icons.report_gmailerrorred_rounded),
   settings('设置', Icons.settings_rounded);
@@ -246,6 +248,7 @@ class _SectionHost extends StatelessWidget {
         AlbumsPage(),
         FoldersPage(),
         GenresPage(),
+        PlaylistsPage(),
         LibraryPage(),
         UnreadablePage(),
         SettingsPage(),

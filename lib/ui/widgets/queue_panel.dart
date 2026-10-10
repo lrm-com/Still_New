@@ -133,6 +133,42 @@ class _QueuePanelState extends State<_QueuePanel> {
                           buildDefaultDragHandles: false,
                           padding: const EdgeInsets.symmetric(vertical: 6),
                           itemCount: queue.length,
+                          // 原项目拖拽时目标位置显示 accent 插入线，这里用
+                          // proxyDecorator 给拖起的行加上 accent 描边 + 顶部指示线
+                          proxyDecorator: (child, index, animation) {
+                            return Material(
+                              color: Colors.transparent,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: scheme.surfaceContainerHighest
+                                      .withOpacity(.96),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                      color: scheme.primary.withOpacity(.75),
+                                      width: 1.2),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withOpacity(.22),
+                                      blurRadius: 16,
+                                      offset: const Offset(0, 6),
+                                    ),
+                                  ],
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      height: 2,
+                                      margin: const EdgeInsets.symmetric(
+                                          horizontal: 10),
+                                      color: scheme.primary,
+                                    ),
+                                    Flexible(child: child),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
                           onReorderStart: (i) => setState(() => _dropIndex = i),
                           onReorderEnd: (_) => setState(() => _dropIndex = null),
                           onReorder: (from, to) {
