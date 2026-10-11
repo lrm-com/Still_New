@@ -82,7 +82,7 @@ class SettingsService extends ChangeNotifier {
   bool get useSystemAccent => _prefs.getBool('useSystemAccent') ?? true;
   set useSystemAccent(bool v) => _set('useSystemAccent', v);
 
-  Color get seedColor => Color(_prefs.getInt('seedColor') ?? 0xFF00897B);
+  Color get seedColor => Color(_prefs.getInt('seedColor') ?? 0xFF008B8B);
   set seedColor(Color v) => _set('seedColor', v.value);
 
   /// 由当前封面提取的强调色（accentMode = cover 时生效）

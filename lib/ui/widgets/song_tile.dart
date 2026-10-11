@@ -118,7 +118,6 @@ class _SongTileState extends State<SongTile> {
     final scheme = theme.colorScheme;
     final player = context.watch<PlayerService>();
     final library = context.read<LibraryService>();
-    final playlists = context.watch<PlaylistService>();
     final song = widget.song;
     final isCurrent = player.current?.path == song.path;
 
@@ -246,17 +245,6 @@ class _SongTileState extends State<SongTile> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      IconButton(
-                        tooltip: '喜欢',
-                        iconSize: 18,
-                        icon: Icon(
-                          playlists.isFavorite(song)
-                              ? Icons.favorite_rounded
-                              : Icons.favorite_border_rounded,
-                          color: playlists.isFavorite(song) ? scheme.primary : null,
-                        ),
-                        onPressed: () => playlists.toggleFavorite(song),
-                      ),
                       IconButton(
                         tooltip: '更多',
                         iconSize: 18,

@@ -4,13 +4,13 @@ import 'package:flutter/material.dart';
 /// 从 grouped_song_list.dart 抽出来，保证两处的批量操作长得一样、行为一致。
 class SelectionActionBar extends StatelessWidget {
   const SelectionActionBar({
+    super.key,
     required this.count,
     required this.total,
     required this.onSelectAll,
     required this.onPlay,
     required this.onPlayNext,
     required this.onAddToPlaylist,
-    required this.onFavorite,
     required this.onForget,
     required this.onClose,
     this.onInfo,
@@ -24,7 +24,6 @@ class SelectionActionBar extends StatelessWidget {
   final VoidCallback onPlay;
   final VoidCallback onPlayNext;
   final VoidCallback onAddToPlaylist;
-  final VoidCallback onFavorite;
   final VoidCallback onForget;
   final VoidCallback onClose;
   final VoidCallback? onInfo;
@@ -75,11 +74,6 @@ class SelectionActionBar extends StatelessWidget {
             tooltip: '加入歌单',
             icon: const Icon(Icons.playlist_add_rounded),
             onPressed: count == 0 ? null : onAddToPlaylist,
-          ),
-          IconButton(
-            tooltip: '加入我喜欢的',
-            icon: const Icon(Icons.favorite_border_rounded),
-            onPressed: count == 0 ? null : onFavorite,
           ),
           IconButton(
             tooltip: '歌曲信息（仅单选）',

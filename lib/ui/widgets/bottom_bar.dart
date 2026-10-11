@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../../audio/player_service.dart';
 import '../../desktop_lyrics/desktop_lyrics_controller.dart';
 import '../../models/models.dart';
-import '../../services/playlist_service.dart';
 import '../../services/settings_service.dart';
 import '../nav.dart';
 import '../now_playing/cover_layer.dart';
@@ -83,40 +82,27 @@ class BottomBar extends StatelessWidget {
                           right: 0,
                           top: 0,
                           bottom: 0,
+                          // 原项目空闲态显示「静听 / 此刻有声」(IDLE_TRACK_INFO)
                           child: song == null
-                              ? Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: Text('未在播放',
-                                      style: theme.textTheme.bodyMedium?.copyWith(
-                                          color: scheme.onSurfaceVariant)),
-                                )
-                              : Row(
+                              ? Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Expanded(
-                                      child: _FooterInfoButton(
-                                        song: song,
-                                        onTap: np.toggle,
-                                        open: np.isOpen,
-                                      ),
-                                    ),
-                                    IconButton(
-                                      iconSize: 18,
-                                      tooltip: '喜欢',
-                                      icon: Icon(context
-                                              .watch<PlaylistService>()
-                                              .isFavorite(song)
-                                          ? Icons.favorite_rounded
-                                          : Icons.favorite_border_rounded),
-                                      color: context
-                                              .watch<PlaylistService>()
-                                              .isFavorite(song)
-                                          ? scheme.primary
-                                          : null,
-                                      onPressed: () => context
-                                          .read<PlaylistService>()
-                                          .toggleFavorite(song),
-                                    ),
+                                    Text('静听',
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(
+                                                fontWeight: FontWeight.w600)),
+                                    Text('此刻有声',
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                                color:
+                                                    scheme.onSurfaceVariant)),
                                   ],
+                                )
+                              : _FooterInfoButton(
+                                  song: song,
+                                  onTap: np.toggle,
+                                  open: np.isOpen,
                                 ),
                         ),
                       ],
@@ -464,9 +450,12 @@ class _VolumePanel extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           SizedBox(
-            width: 56,
+            width: 66,
             child: Text('${value.round()}%',
                 textAlign: TextAlign.right,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.visible,
                 style: const TextStyle(
                     fontSize: 20, fontWeight: FontWeight.w900)),
           ),

@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../services/library_service.dart';
 import '../../services/playlist_service.dart';
 import '../nav.dart';
+import '../shell.dart';
 import '../../services/settings_service.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/song_tile.dart' show formatDuration;
@@ -61,21 +62,28 @@ class LibraryPage extends StatelessWidget {
                 child: Text('拖放文件或文件夹到此处可自动识别',
                     style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
               ),
-              Wrap(
-                spacing: 16,
-                runSpacing: 16,
+              // 原项目：一排 5 个统计（歌曲 / 艺术家 / 专辑 / 文件夹 / 总时长）
+              Row(
                 children: [
-                  _StatCard(label: '歌曲', value: '${library.songCount}', icon: Icons.music_note_rounded),
-                  _StatCard(label: '专辑', value: '${library.albums.length}', icon: Icons.album_rounded),
-                  _StatCard(label: '艺术家', value: '${library.artists.length}', icon: Icons.mic_rounded),
-                  _StatCard(label: '文件夹', value: '${library.folders.length}', icon: Icons.folder_rounded),
-                  _StatCard(label: '歌单', value: '${playlists.playlists.length}', icon: Icons.queue_music_rounded),
-                  _StatCard(
-                    label: '总时长',
-                    value: formatDuration(library.songs.fold(
-                        Duration.zero, (acc, s) => acc + s.duration)),
-                    icon: Icons.schedule_rounded,
-                  ),
+                  for (final card in [
+                    ('歌曲', '${library.songCount}', Icons.music_note_rounded),
+                    ('艺术家', '${library.artists.length}', Icons.mic_rounded),
+                    ('专辑', '${library.albums.length}', Icons.album_rounded),
+                    ('文件夹', '${library.folders.length}', Icons.folder_rounded),
+                    (
+                      '总时长',
+                      formatDuration(library.songs
+                          .fold(Duration.zero, (acc, s) => acc + s.duration)),
+                      Icons.schedule_rounded
+                    ),
+                  ])
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 14),
+                        child: _StatCard(
+                            label: card.$1, value: card.$2, icon: card.$3),
+                      ),
+                    ),
                 ],
               ),
               const SizedBox(height: 14),
@@ -95,6 +103,13 @@ class LibraryPage extends StatelessWidget {
                           '查看无法读取的音轨（${library.unreadableSongs.length}）'),
                       onPressed: AppNav.openUnreadable,
                     ),
+                  const SizedBox(width: 8),
+                  // 全部歌单：侧栏对齐原项目后挪到这里
+                  TextButton.icon(
+                    icon: const Icon(Icons.queue_music_rounded, size: 18),
+                    label: const Text('全部歌单'),
+                    onPressed: () => AppNav.openSection(MainSection.playlists),
+                  ),
                 ],
               ),
               SwitchListTile(
@@ -193,7 +208,6 @@ class _StatCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
-      width: 170,
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHigh,

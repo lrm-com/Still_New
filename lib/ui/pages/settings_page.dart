@@ -1,4 +1,3 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -21,7 +20,9 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   int _tab = 0;
 
-  static const _tabs = ['个性化', '音乐库', '歌词设置', '音频', '关于'];
+  // 原项目设置页仅三个分页（个性化 / 歌词设置 / 关于）；「音频」为
+  // 用户额外要求的 EQ / 频谱设置，属有意新增。
+  static const _tabs = ['个性化', '歌词设置', '音频', '关于'];
 
   @override
   Widget build(BuildContext context) {
@@ -104,33 +105,6 @@ class _SettingsPageState extends State<SettingsPage> {
       LibraryService library, PlayerService player, ThemeData theme) {
     switch (_tab) {
       case 1:
-        return [
-              _Section(title: '音乐库'),
-              Card(
-                child: Column(
-                  children: [
-                    for (final f in library.folders)
-                      ListTile(
-                        leading: const Icon(Icons.folder_outlined),
-                        title: Text(f),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.delete_outline_rounded),
-                          onPressed: () => library.removeFolder(f),
-                        ),
-                      ),
-                    ListTile(
-                      leading: const Icon(Icons.add_rounded),
-                      title: const Text('添加文件夹'),
-                      onTap: () async {
-                        final dir = await FilePicker.platform.getDirectoryPath();
-                        if (dir != null) await library.addFolder(dir);
-                      },
-                    ),
-                  ],
-                ),
-              ),
-        ];
-      case 2:
         return [
           // 歌词样式实时预览（原项目 renderLyricStylePreview）
           const LyricStylePreview(),
@@ -407,7 +381,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
         ];
-      case 3:
+      case 2:
         return [
               _Section(title: '音频'),
               Card(
@@ -443,7 +417,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
         ];
-      case 4:
+      case 3:
         return [
               _Section(title: '关于'),
               Card(

@@ -1,4 +1,3 @@
-import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -237,12 +236,6 @@ class _QueuePanelState extends State<_QueuePanel> {
                           },
                           onAddToPlaylist: () =>
                               _addToPlaylist(context, selectedSongs),
-                          onFavorite: () {
-                            final pl = context.read<PlaylistService>();
-                            for (final s in selectedSongs) {
-                              if (!pl.isFavorite(s)) pl.toggleFavorite(s);
-                            }
-                          },
                           onForget: () {
                             for (final s in selectedSongs) {
                               final idx =

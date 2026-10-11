@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../services/settings_service.dart';
 
@@ -14,7 +15,22 @@ import '../../services/settings_service.dart';
 ///   四个落点之间用 AnimatedPositioned 直接位移。
 /// * 纯歌词模式下封面回到底栏槽位；cover / mix* 模式下底栏槽位留空、歌名左移。
 class NowPlayingController extends ChangeNotifier {
-  NowPlayingController(this._settings);
+  NowPlayingController(this._settings) {
+    // 全局按键处理：Esc 关闭全屏歌词。
+    // 之前用覆盖层里的 Focus(autofocus) 接 Esc，但列表 / 搜索框拿走焦点后就失效，
+    // 真机实测按 Esc 没反应，改为注册到 HardwareKeyboard。
+    HardwareKeyboard.instance.addHandler(_handleKey);
+  }
+
+  bool _handleKey(KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape &&
+        _open) {
+      close();
+      return true;
+    }
+    return false;
+  }
 
   final SettingsService _settings;
 
@@ -181,6 +197,7 @@ class NowPlayingController extends ChangeNotifier {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleKey);
     _hudTimer?.cancel();
     super.dispose();
   }

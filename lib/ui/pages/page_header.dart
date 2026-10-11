@@ -42,25 +42,34 @@ class PageHeader extends StatelessWidget {
                     onPressed: () => Navigator.of(context).maybePop(),
                   ),
                 ),
-              Flexible(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.displaySmall
-                      ?.copyWith(fontWeight: FontWeight.w700),
+              // 标题区整体吃掉剩余宽度（右侧操作按原始宽度排布），
+              // 否则 Spacer 会跟标题抢空间，把「无法读取的音轨」截成「无法读取…」
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.displaySmall
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    if (count != null) ...[
+                      const SizedBox(width: 14),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Text('$count',
+                            style: theme.textTheme.titleLarge?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant)),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-              if (count != null) ...[
-                const SizedBox(width: 14),
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Text('$count',
-                      style: theme.textTheme.titleLarge?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant)),
-                ),
-              ],
-              const Spacer(),
+              const SizedBox(width: 12),
               ...actions,
             ],
           ),
@@ -162,4 +171,97 @@ class _ModeButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 空状态提示：虚线框 + 图标 + 文案 + 可选操作按钮
+/// （对齐原项目各页的空态：`rounded-2xl border border-dashed` + 居中说明）
+class EmptyHint extends StatelessWidget {
+  const EmptyHint({
+    super.key,
+    required this.icon,
+    required this.text,
+    this.action,
+  });
+
+  final IconData icon;
+  final String text;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: DottedBorderBox(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 42, color: scheme.onSurfaceVariant),
+              const SizedBox(height: 14),
+              Text(
+                text,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant),
+              ),
+              if (action != null) ...[const SizedBox(height: 18), action!],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 虚线边框容器（原项目大量使用 border-dashed）
+class DottedBorderBox extends StatelessWidget {
+  const DottedBorderBox({super.key, required this.child, this.padding});
+
+  final Widget child;
+  final EdgeInsets? padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return CustomPaint(
+      painter: _DashedRectPainter(color: scheme.outlineVariant),
+      child: Padding(
+        padding: padding ?? const EdgeInsets.symmetric(horizontal: 46, vertical: 38),
+        child: child,
+      ),
+    );
+  }
+}
+
+class _DashedRectPainter extends CustomPainter {
+  _DashedRectPainter({required this.color});
+
+  static const double radius = 16;
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4
+      ..color = color;
+    final rrect = RRect.fromRectAndRadius(
+        Offset.zero & size, Radius.circular(radius));
+    final path = Path()..addRRect(rrect);
+    const dash = 7.0;
+    const gap = 5.0;
+    for (final metric in path.computeMetrics()) {
+      var distance = 0.0;
+      while (distance < metric.length) {
+        final next = (distance + dash).clamp(0.0, metric.length);
+        canvas.drawPath(metric.extractPath(distance, next), paint);
+        distance = next + gap;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedRectPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

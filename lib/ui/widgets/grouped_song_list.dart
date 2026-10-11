@@ -218,12 +218,6 @@ class GroupedSongListState extends State<GroupedSongList> {
                     }
                   },
                   onAddToPlaylist: () => _addToPlaylist(context),
-                  onFavorite: () {
-                    final service = context.read<PlaylistService>();
-                    for (final s in _selectedSongs) {
-                      if (!service.isFavorite(s)) service.toggleFavorite(s);
-                    }
-                  },
                   onForget: () async {
                     await context
                         .read<LibraryService>()
