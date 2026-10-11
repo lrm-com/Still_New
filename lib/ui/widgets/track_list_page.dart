@@ -26,14 +26,16 @@ class TrackListPage extends StatefulWidget {
     required this.songs,
     this.sortSpec,
     this.onSortChanged,
+    // 顺序 / 快捷键与原项目一致：标题 Alt+1 … 文件大小 Alt+8
     this.sortFields = const [
       SortField.title,
       SortField.artist,
       SortField.album,
       SortField.year,
       SortField.duration,
-      SortField.dateAdded,
       SortField.fileName,
+      SortField.modifiedAt,
+      SortField.fileSize,
     ],
     this.showBack = false,
     this.subtitle,

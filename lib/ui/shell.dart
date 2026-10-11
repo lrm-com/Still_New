@@ -35,15 +35,21 @@ enum MainSection {
   artists('艺术家', Icons.mic_rounded),
   albums('专辑', Icons.album_rounded),
   folders('文件夹', Icons.folder_rounded),
-  genres('曲风', Icons.graphic_eq_rounded),
-  playlists('歌单', Icons.queue_music_rounded),
+  // 原项目侧栏只有六项（歌曲 / 艺术家 / 专辑 / 文件夹 / 音乐库 / 设置）；
+  // 曲风、歌单网格、不可读音轨不占侧栏位置，分别从「音乐库」页、
+  // 「我的歌单」分区、标题栏警告进入。
+  genres('曲风', Icons.graphic_eq_rounded, inNav: false),
+  playlists('歌单', Icons.queue_music_rounded, inNav: false),
   library('音乐库', Icons.video_library_rounded),
-  unreadable('不可读文件', Icons.report_gmailerrorred_rounded),
+  unreadable('不可读文件', Icons.report_gmailerrorred_rounded, inNav: false),
   settings('设置', Icons.settings_rounded);
 
-  const MainSection(this.label, this.icon);
+  const MainSection(this.label, this.icon, {this.inNav = true});
   final String label;
   final IconData icon;
+
+  /// 是否出现在左侧导航里
+  final bool inNav;
 }
 
 class AppShell extends StatefulWidget {
@@ -501,39 +507,62 @@ class _Sidebar extends StatelessWidget {
     final library = context.watch<LibraryService>();
 
     return SizedBox(
-      width: 260,
+      width: 256,
       child: Column(
         children: [
           Expanded(
             child: ListView(
               padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
               children: [
-                for (final s in MainSection.values) ...[
-                  _NavItem(
-                    icon: s.icon,
-                    label: s.label,
-                    selected: section == s,
-                    onTap: () => onSelect(s),
+                for (final s in MainSection.values)
+                  if (s.inNav)
+                    _NavItem(
+                      icon: s.icon,
+                      label: s.label,
+                      selected: section == s,
+                      onTap: () => onSelect(s),
+                    ),
+                // ---- 我的歌单（对齐原项目：小标题 + 右侧新建圆钮 + 歌单行）----
+                const SizedBox(height: 14),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 0, 2, 6),
+                  child: Row(
+                    children: [
+                      Text('我的歌单',
+                          style: Theme.of(context)
+                              .textTheme
+                              .labelSmall
+                              ?.copyWith(color: scheme.onSurfaceVariant)),
+                      const Spacer(),
+                      Tooltip(
+                        message: '新建歌单',
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => _createPlaylist(context),
+                          child: Container(
+                            height: 28,
+                            width: 28,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: scheme.outlineVariant),
+                            ),
+                            child: Icon(Icons.add_rounded,
+                                size: 16, color: scheme.onSurfaceVariant),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  if (s == MainSection.folders || s == MainSection.library)
-                    const SizedBox(height: 6),
-                ],
-                const Divider(height: 20),
-                _NavItem(
-                  icon: Icons.star_rounded,
-                  label: '新建歌单',
-                  selected: false,
-                  onTap: () => _createPlaylist(context),
                 ),
-                _NavItem(
-                  icon: Icons.favorite_rounded,
-                  label: '我喜欢的 (${playlists.favorites.length})',
-                  selected: false,
-                  onTap: () {
-                    final pl = playlists.playlists.where((p) => p.name == '我喜欢的');
-                    if (pl.isNotEmpty) AppNav.openPlaylist(pl.first);
-                  },
-                ),
+                if (playlists.playlists.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+                    child: Text('还没有歌单',
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: scheme.onSurfaceVariant)),
+                  ),
                 for (final pl in playlists.playlists)
                   _PlaylistItem(
                     name: pl.name,

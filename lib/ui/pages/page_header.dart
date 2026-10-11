@@ -42,25 +42,34 @@ class PageHeader extends StatelessWidget {
                     onPressed: () => Navigator.of(context).maybePop(),
                   ),
                 ),
-              Flexible(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.displaySmall
-                      ?.copyWith(fontWeight: FontWeight.w700),
+              // 标题区整体吃掉剩余宽度（右侧操作按原始宽度排布），
+              // 否则 Spacer 会跟标题抢空间，把「无法读取的音轨」截成「无法读取…」
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.displaySmall
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    if (count != null) ...[
+                      const SizedBox(width: 14),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Text('$count',
+                            style: theme.textTheme.titleLarge?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant)),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-              if (count != null) ...[
-                const SizedBox(width: 14),
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Text('$count',
-                      style: theme.textTheme.titleLarge?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant)),
-                ),
-              ],
-              const Spacer(),
+              const SizedBox(width: 12),
               ...actions,
             ],
           ),

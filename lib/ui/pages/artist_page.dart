@@ -72,11 +72,26 @@ class _ArtistPageState extends State<ArtistPage>
                 CoverArt(path: artist.coverPath, size: 180, radius: 18),
                 const SizedBox(width: 34),
                 Expanded(
-                  child: Text(artist.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.displaySmall
-                          ?.copyWith(fontWeight: FontWeight.w800)),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Flexible(
+                        child: Text(artist.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.displaySmall
+                                ?.copyWith(fontWeight: FontWeight.w800)),
+                      ),
+                      const SizedBox(width: 12),
+                      // 原项目 PageTitle：标题后跟一个暗色计数
+                      Text('${artist.songs.length}',
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          )),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -89,8 +104,8 @@ class _ArtistPageState extends State<ArtistPage>
               children: [
                 _SegmentedTabs(
                   controller: _tab,
-                  labels: ['歌曲 ${artist.songs.length}',
-                      '专辑 ${artist.albums.length}'],
+                  labels: const ['歌曲', '专辑'],
+                  counts: [artist.songs.length, artist.albums.length],
                 ),
                 const Spacer(),
                 _ModeChip(
@@ -156,36 +171,92 @@ class _Songs extends StatelessWidget {
 }
 
 
-/// 原项目的胶囊分段切换：外层圆角描边容器 + 选中项用 surface 底 + accent 字色
+/// 原项目的胶囊分段切换（`inline-flex rounded-xl border bg-soft p-1`）：
+/// 选中项是一块 `bg-surface` 的小胶囊 + accent 字色，这里额外加了一条
+/// 会跟着手指滑动的指示块（跟 TabController 的连续动画同步）。
 class _SegmentedTabs extends StatefulWidget {
-  const _SegmentedTabs({required this.controller, required this.labels});
+  const _SegmentedTabs({
+    required this.controller,
+    required this.labels,
+    this.counts = const [],
+  });
 
   final TabController controller;
   final List<String> labels;
+
+  /// 每段后面的计数（可空）
+  final List<int> counts;
 
   @override
   State<_SegmentedTabs> createState() => _SegmentedTabsState();
 }
 
 class _SegmentedTabsState extends State<_SegmentedTabs> {
+  static const double _hPad = 18;
+  static const double _vPad = 7;
+  static const double _gap = 8;
+  static const TextStyle _labelStyle =
+      TextStyle(fontSize: 14, fontWeight: FontWeight.w600);
+
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_onTab);
+    widget.controller.animation?.addListener(_onTab);
   }
 
-  void _onTab() => setState(() {});
+  void _onTab() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void dispose() {
+    widget.controller.animation?.removeListener(_onTab);
     widget.controller.removeListener(_onTab);
     super.dispose();
+  }
+
+  /// 量一段的宽度：标签 + 可选计数 + 左右内边距
+  double _segmentWidth(int i) {
+    final tp = TextPainter(
+      text: TextSpan(text: widget.labels[i], style: _labelStyle),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    double w = tp.width;
+    if (i < widget.counts.length) {
+      final cp = TextPainter(
+        text: TextSpan(
+            text: '${widget.counts[i]}',
+            style: _labelStyle.copyWith(fontWeight: FontWeight.w500)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      w += _gap + cp.width;
+    }
+    return w + _hPad * 2;
   }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final widths = [for (var i = 0; i < widget.labels.length; i++) _segmentWidth(i)];
+    // 连续位置（滑动切换时指示块跟手）
+    final t = widget.controller.animation?.value ??
+        widget.controller.index.toDouble();
+    final lo = t.floor().clamp(0, widths.length - 1);
+    final hi = t.ceil().clamp(0, widths.length - 1);
+    final f = t - lo;
+    double left = 0;
+    for (var i = 0; i < lo; i++) {
+      left += widths[i];
+    }
+    double leftHi = 0;
+    for (var i = 0; i < hi; i++) {
+      leftHi += widths[i];
+    }
+    final indicatorLeft = left + (leftHi - left) * f;
+    final indicatorWidth = widths[lo] + (widths[hi] - widths[lo]) * f;
     final index = widget.controller.index;
+
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
@@ -193,34 +264,79 @@ class _SegmentedTabsState extends State<_SegmentedTabs> {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: scheme.outlineVariant),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < widget.labels.length; i++)
-            Material(
-              color: i == index ? scheme.surfaceContainerHighest : Colors.transparent,
-              borderRadius: BorderRadius.circular(9),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(9),
-                onTap: () => widget.controller.animateTo(i),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-                  child: Text(
-                    widget.labels[i],
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: i == index
-                          ? scheme.primary
-                          : scheme.onSurfaceVariant,
+      child: SizedBox(
+        height: _vPad * 2 + 20,
+        width: widths.fold<double>(0, (a, b) => a + b),
+        child: Stack(
+          children: [
+            Positioned(
+              left: indicatorLeft,
+              width: indicatorWidth,
+              top: 0,
+              bottom: 0,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: scheme.surface,
+                  borderRadius: BorderRadius.circular(9),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.06),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
                     ),
-                  ),
+                  ],
                 ),
               ),
             ),
-        ],
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < widget.labels.length; i++)
+                  SizedBox(
+                    width: widths[i],
+                    child: Material(
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(9),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(9),
+                        onTap: () => widget.controller.animateTo(i),
+                        child: Center(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              AnimatedDefaultTextStyle(
+                                duration: const Duration(milliseconds: 160),
+                                style: _labelStyle.copyWith(
+                                  color: i == index
+                                      ? scheme.primary
+                                      : scheme.onSurfaceVariant,
+                                ),
+                                child: Text(widget.labels[i]),
+                              ),
+                              if (i < widget.counts.length) ...[
+                                const SizedBox(width: _gap),
+                                AnimatedDefaultTextStyle(
+                                  duration: const Duration(milliseconds: 160),
+                                  style: _labelStyle.copyWith(
+                                    fontWeight: FontWeight.w500,
+                                    color: i == index
+                                        ? scheme.primary.withOpacity(0.75)
+                                        : scheme.onSurfaceVariant
+                                            .withOpacity(0.6),
+                                  ),
+                                  child: Text('${widget.counts[i]}'),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

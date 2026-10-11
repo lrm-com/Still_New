@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../services/library_service.dart';
 import '../../services/playlist_service.dart';
 import '../nav.dart';
+import '../shell.dart';
 import '../../services/settings_service.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/song_tile.dart' show formatDuration;
@@ -102,6 +103,19 @@ class LibraryPage extends StatelessWidget {
                           '查看无法读取的音轨（${library.unreadableSongs.length}）'),
                       onPressed: AppNav.openUnreadable,
                     ),
+                  const SizedBox(width: 8),
+                  // 曲风 / 全部歌单：侧栏对齐原项目后挪到这里
+                  TextButton.icon(
+                    icon: const Icon(Icons.graphic_eq_rounded, size: 18),
+                    label: const Text('按曲风浏览'),
+                    onPressed: () => AppNav.openSection(MainSection.genres),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton.icon(
+                    icon: const Icon(Icons.queue_music_rounded, size: 18),
+                    label: const Text('全部歌单'),
+                    onPressed: () => AppNav.openSection(MainSection.playlists),
+                  ),
                 ],
               ),
               SwitchListTile(

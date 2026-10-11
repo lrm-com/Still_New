@@ -35,24 +35,24 @@ class UnreadablePage extends StatelessWidget {
         style: theme.textTheme.bodySmall
             ?.copyWith(color: scheme.onSurfaceVariant),
       ),
-      beforeList: items.isEmpty
-          ? null
-          : Container(
+      // 原项目这块是常驻的（即使列表为空也在）
+      beforeList: Container(
               decoration: BoxDecoration(
                 color: scheme.surfaceContainerHigh.withOpacity(.55),
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: scheme.outlineVariant),
               ),
               clipBehavior: Clip.antiAlias,
               child: Column(
                 children: [
+                  // 原项目三行用的是同一枚「眼睛划掉」图标 + 一枚「铅笔」图标
                   _BigAction(
                     icon: Icons.visibility_off_outlined,
                     label: '无视并退出此页面',
                     onTap: () => AppNav.openSection(MainSection.songs),
                   ),
                   _BigAction(
-                    icon: Icons.notifications_off_outlined,
+                    icon: Icons.visibility_off_outlined,
                     label: '无视并不要于标题栏提示此警告',
                     onTap: () {
                       settings.warnUnreadable = false;
@@ -60,9 +60,13 @@ class UnreadablePage extends StatelessWidget {
                     },
                   ),
                   _BigAction(
-                    icon: Icons.delete_sweep_outlined,
+                    icon: Icons.edit_outlined,
                     label: '移除全部无法读取的音轨（可能存在上述数据丢失情况）',
-                    onTap: () => library.forget(items.map((e) => e.path)),
+                    enabled: items.isNotEmpty,
+                    onTap: () async {
+                      final ok = await _confirmRemoveAll(context, items.length);
+                      if (ok) library.forget(items.map((e) => e.path));
+                    },
                   ),
                 ],
               ),
@@ -90,32 +94,65 @@ class UnreadablePage extends StatelessWidget {
 }
 
 /// 原项目的整行大按钮：7×7 线性图标 + 18px 粗体强调色文字
+/// 移除全部是破坏性操作，原项目直接执行，这里加一道确认（不删磁盘文件）
+Future<bool> _confirmRemoveAll(BuildContext context, int count) async {
+  final scheme = Theme.of(context).colorScheme;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('移除全部无法读取的音轨？'),
+      content: Text('将从音乐库中移除 $count 首无法读取的音轨。\n'
+          '只是从索引里去掉，磁盘上的文件不会被删除。'),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消')),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: scheme.error),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('移除'),
+        ),
+      ],
+    ),
+  );
+  return ok ?? false;
+}
+
+/// 原项目的整行大按钮：`px-6 py-4 text-lg font-bold text-accent-strong`
+/// （7×7 线性图标 + 18px 粗体强调色文字 + hover 变底色）
 class _BigAction extends StatelessWidget {
-  const _BigAction(
-      {required this.icon, required this.label, required this.onTap});
+  const _BigAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.enabled = true,
+  });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final color = enabled ? scheme.primary : scheme.onSurfaceVariant.withOpacity(.45);
     return InkWell(
-      onTap: onTap,
+      onTap: enabled ? onTap : null,
+      hoverColor: scheme.surfaceContainerHighest.withOpacity(.6),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
         child: Row(
           children: [
-            Icon(icon, size: 26, color: scheme.primary),
+            Icon(icon, size: 28, color: color),
             const SizedBox(width: 16),
             Expanded(
               child: Text(
                 label,
                 style: TextStyle(
-                  fontSize: 17,
+                  fontSize: 18,
                   fontWeight: FontWeight.w700,
-                  color: scheme.primary,
+                  color: color,
                 ),
               ),
             ),
