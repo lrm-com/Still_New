@@ -38,6 +38,17 @@ enum AccentMode { manual('手动强调色'), cover('跟随封面取色');
   final String label;
 }
 
+/// 频谱样式
+enum SpectrumStyle {
+  bars('柱状', Icons.bar_chart_rounded),
+  line('折线', Icons.show_chart_rounded),
+  mirror('镜像', Icons.graphic_eq_rounded);
+
+  const SpectrumStyle(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
+
 enum AudioBackend {
   mediaKit('media_kit (libmpv)', '格式覆盖最广，EQ 走 mpv 滤镜链'),
   soloud('SoLoud', '支持实时 FFT 频谱与 8 段 EQ');
@@ -79,8 +90,6 @@ class SettingsService extends ChangeNotifier {
   set accentMode(AccentMode v) => _set('accentMode', v.index);
 
   /// 是否使用系统动态强调色（Windows/macOS 取系统主题色；accentMode=manual 时才有意义）
-  bool get useSystemAccent => _prefs.getBool('useSystemAccent') ?? true;
-  set useSystemAccent(bool v) => _set('useSystemAccent', v);
 
   Color get seedColor => Color(_prefs.getInt('seedColor') ?? 0xFF008B8B);
   set seedColor(Color v) => _set('seedColor', v.value);
@@ -107,8 +116,6 @@ class SettingsService extends ChangeNotifier {
   bool get warnUnreadable => _prefs.getBool('warnUnreadable') ?? true;
   set warnUnreadable(bool v) => _set('warnUnreadable', v);
 
-  bool get amoledDark => _prefs.getBool('amoledDark') ?? false;
-  set amoledDark(bool v) => _set('amoledDark', v);
 
   // ------------------------------------------------------- 全屏歌词
   LyricsLayout get lyricsLayout => LyricsLayout
@@ -266,8 +273,28 @@ class SettingsService extends ChangeNotifier {
   double get preamp => _prefs.getDouble('preamp') ?? 0;
   set preamp(double v) => _set('preamp', v);
 
+  // ---------------------------------------------------------- 频谱可视化
+  /// 是否在全屏歌词页与均衡器面板中显示实时频谱
   bool get showSpectrum => _prefs.getBool('showSpectrum') ?? true;
   set showSpectrum(bool v) => _set('showSpectrum', v);
+
+  /// 频谱样式：bars 柱状 / line 折线 / mirror 镜像
+  SpectrumStyle get spectrumStyle =>
+      SpectrumStyle.values[_prefs.getInt('spectrumStyle') ?? 0];
+  set spectrumStyle(SpectrumStyle v) => _set('spectrumStyle', v.index);
+
+  /// 频段数量（柱子数）
+  int get spectrumBars => _prefs.getInt('spectrumBars') ?? 48;
+  set spectrumBars(int v) => _set('spectrumBars', v.clamp(16, 96));
+
+  /// 下落平滑系数，越小落得越慢
+  double get spectrumSmoothing => _prefs.getDouble('spectrumSmoothing') ?? 0.14;
+  set spectrumSmoothing(double v) =>
+      _set('spectrumSmoothing', v.clamp(0.04, 0.6));
+
+  /// 峰值保持小帽
+  bool get spectrumPeakHold => _prefs.getBool('spectrumPeakHold') ?? true;
+  set spectrumPeakHold(bool v) => _set('spectrumPeakHold', v);
 
   // ------------------------------------------------------------ 其它
   bool get warnOnMetaMissing => _prefs.getBool('warnOnMetaMissing') ?? true;
