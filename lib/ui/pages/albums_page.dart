@@ -136,7 +136,10 @@ class _AlbumCardState extends State<AlbumCard> {
                     ?.copyWith(fontWeight: FontWeight.w700)),
             const SizedBox(height: 2),
             Text(
-              '${a.songs.length} 首歌曲${a.year != null ? '  ${a.year}' : ''}',
+              // 原项目卡片副标题：`年份 · N 首`
+              a.year != null
+                  ? '${a.year} · ${a.songs.length} 首'
+                  : '${a.songs.length} 首',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodySmall

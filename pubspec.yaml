@@ -25,11 +25,11 @@ dependencies:
 
   # ---- 桌面 ----
   window_manager: ^0.4.2
-  desktop_multi_window: ^0.2.0
+  desktop_multi_window: ^0.2.1
   file_picker: ^8.1.2
   screen_retriever: ^0.1.9
   desktop_drop: ^0.4.4          # 拖拽文件夹 / 文件导入
-  tray_manager: ^0.2.3          # 系统托盘（Windows / Linux / macOS）
+  tray_manager: ^0.5.0          # 系统托盘（Windows / Linux / macOS）
   windows_taskbar: ^1.1.2       # Windows 任务栏缩略图按钮 + 进度
   smtc_windows: ^1.0.0          # 系统媒体传输控制（媒体键 / 系统播放卡片）
 

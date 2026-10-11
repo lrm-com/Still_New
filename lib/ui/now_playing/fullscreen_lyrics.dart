@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../audio/player_service.dart';
-import '../../models/models.dart';
 import '../../services/settings_service.dart';
 import '../nav.dart';
 import '../widgets/popover.dart';

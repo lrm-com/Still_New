@@ -90,6 +90,9 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 .nav-item.active{background:var(--secondary-container);color:var(--on-secondary-container);font-weight:700}
 .nav-item .ic{width:24px;text-align:center;font-size:18px}
 .nav-sep{height:1px;background:var(--outline-variant);margin:12px 16px}
+.pl-head{display:flex;align-items:center;justify-content:space-between;margin:18px 2px 6px;font-size:12px;color:var(--dim)}
+.pl-add{width:28px;height:28px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--dim);cursor:pointer;line-height:1;font-size:15px}
+.pl-add:hover{color:var(--fg);border-color:var(--fg)}
 .pl-item{display:flex;align-items:center;gap:12px;height:48px;padding:0 20px;border-radius:var(--r-full);width:100%;text-align:left;font-size:14px}
 .pl-item:hover{background:color-mix(in srgb,var(--on-surface) 8%,transparent)}
 .pl-cover{width:28px;height:28px;border-radius:var(--r-xs);flex:0 0 auto}
@@ -621,17 +624,17 @@ const $ = id => document.getElementById(id);
 
 /* ===================== 侧栏 ===================== */
 const NAV = [
-  ['songs','🎹','歌曲'],['albums','💿','专辑'],['artists','🎤','艺术家'],
-  ['folders','📁','文件夹'],['genres','🎸','曲风'],['playlists','📜','歌单'],['library','🎞','音乐库'],['settings','⚙️','设置'],
+  ['songs','🎹','歌曲'],['artists','🎤','艺术家'],['albums','💿','专辑'],
+  ['folders','📁','文件夹'],['library','🎞','音乐库'],['settings','⚙️','设置'],
 ];
+/* 侧栏严格对齐原项目：6 个导航项 + 「我的歌单」标题（含＋圆钮）+ 歌单行。
+   无「曲风」「歌单」「不可读文件」导航项，也无独立的「新建歌单」按钮行。*/
+const PLAYLISTS = [['略略略',2],['广州地铁御用BGM',5],['⚡春节专用BGM⚡',8]];
 function renderNav(){
   $('nav').innerHTML = NAV.map(([k,i,l])=>
     `<button class="nav-item ${page===k?'active':''}" onclick="go('${k}')"><span class="ic">${i}</span>${l}</button>`).join('')
-    + `<div class="nav-sep"></div>`
-    + `<button class="nav-item"><span class="ic">⭐</span>新建歌单</button>`
-    + `<button class="pl-item"><span class="pl-cover" style="background:${grad(2)}"></span>略略略</button>`
-    + `<button class="pl-item"><span class="pl-cover" style="background:${grad(5)}"></span>广州地铁御用BGM</button>`
-    + `<button class="pl-item"><span class="pl-cover" style="background:${grad(8)}"></span>⚡春节专用BGM⚡</button>`;
+    + `<div class="pl-head"><span>我的歌单</span><button class="pl-add" title="新建歌单" onclick="alert('新建歌单')">+</button></div>`
+    + PLAYLISTS.map(([n,g])=>`<button class="pl-item" onclick="go('playlists')"><span class="pl-cover" style="background:${grad(g)}"></span>${n}</button>`).join('');
   $('libCount').textContent = `${SONGS.length} 首歌曲`;
 }
 

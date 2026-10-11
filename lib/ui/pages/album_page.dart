@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../audio/player_service.dart';
-import '../../models/models.dart';
 import '../../services/library_service.dart';
 import '../nav.dart';
 import '../widgets/cover_art.dart';

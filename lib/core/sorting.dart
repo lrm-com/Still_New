@@ -11,7 +11,7 @@ enum SortField {
   duration('时长'),
   folder('文件夹'),
   fileName('文件名'),
-  modifiedAt('修改时间'),
+  modifiedAt('文件修改时间'),
   fileSize('文件大小'),
   dateAdded('添加时间'),
   trackNumber('音轨号');
