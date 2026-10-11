@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 /// 从 grouped_song_list.dart 抽出来，保证两处的批量操作长得一样、行为一致。
 class SelectionActionBar extends StatelessWidget {
   const SelectionActionBar({
+    super.key,
     required this.count,
     required this.total,
     required this.onSelectAll,

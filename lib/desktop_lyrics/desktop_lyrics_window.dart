@@ -56,7 +56,9 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow> {
     await windowManager.setAsFrameless();
     await windowManager.setAlwaysOnTop(true);
     await windowManager.setSkipTaskbar(true);
-    await windowManager.setBackgroundColor(Colors.transparent);
+    if (Platform.environment['STILL_OPAQUE_LYRICS'] != '1') {
+      await windowManager.setBackgroundColor(Colors.transparent);
+    }
     await _send('sync');
   }
 
@@ -129,7 +131,9 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow> {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(brightness: Brightness.dark, useMaterial3: true),
       home: Scaffold(
-        backgroundColor: Colors.transparent,
+        backgroundColor: Platform.environment['STILL_OPAQUE_LYRICS'] == '1'
+            ? const Color(0xFF101010)
+            : Colors.transparent,
         body: MouseRegion(
           onEnter: (_) {
             setState(() => _hover = true);

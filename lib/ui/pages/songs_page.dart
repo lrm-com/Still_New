@@ -2,7 +2,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../core/sorting.dart';
 import '../../services/library_service.dart';
 import '../../services/settings_service.dart';
 import '../widgets/track_list_page.dart';

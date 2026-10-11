@@ -56,6 +56,10 @@ MEMBER_RE = re.compile(
     re.X,
 )
 SETTER_RE = re.compile(r"^\s*set\s+(?P<name>\w+)\s*\(")
+# 函数类型字段：`static void Function(Foo f)? onX;` —— MEMBER_RE 的类型部分不含括号，单列一条
+FUNC_FIELD_RE = re.compile(
+    r"^\s*(?:static\s+|final\s+|late\s+)*[\w<>,\s\?\[\]]*\bFunction\s*\([^)]*\)\??\s+(?P<name>\w+)\s*[;=]"
+)
 
 
 def index_classes() -> dict[str, dict[str, set[str]]]:
@@ -90,6 +94,10 @@ def index_classes() -> dict[str, dict[str, set[str]]]:
                 depth_par += line.count("(") - line.count(")")
                 depth_brace += line.count("{") - line.count("}")
                 if not top_level:
+                    continue
+                fm = FUNC_FIELD_RE.match(line)
+                if fm:
+                    members.add(fm.group("name"))
                     continue
                 sm = SETTER_RE.match(line)
                 if sm:
@@ -147,6 +155,8 @@ for f in DART_FILES:
             report(f, f"`{var}.{member}` 在 {cls} 中不存在")
 
 # ------------------------------------------------- 2. 符号用了但没 import
+# 说明：dart:typed_data 的符号（Uint8List/Float64List…）也由
+# package:flutter/foundation.dart 再导出，这里不再单独校验，交给 flutter analyze。
 NEEDS_IMPORT = {
     "MethodCall": "package:flutter/services.dart",
     "SystemChrome": "package:flutter/services.dart",
@@ -156,7 +166,6 @@ NEEDS_IMPORT = {
     "GroupedSongList": "grouped_song_list.dart",
     "CoverArt": "cover_art.dart",
     "formatDuration": "song_tile.dart",
-    "Float64List": "dart:typed_data",
     "unawaited": "dart:async",
 }
 for f in DART_FILES:

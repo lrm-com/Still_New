@@ -6,7 +6,6 @@ import '../../core/sorting.dart';
 import '../../models/models.dart';
 import '../../services/library_service.dart';
 import '../widgets/cover_art.dart';
-import '../widgets/song_tile.dart';
 import '../widgets/track_list_page.dart';
 import 'albums_page.dart';
 import 'page_header.dart';
@@ -22,7 +21,7 @@ class ArtistPage extends StatefulWidget {
 
 class _ArtistPageState extends State<ArtistPage>
     with SingleTickerProviderStateMixin {
-  late final TabController _tab = TabController(length: 3, vsync: this);
+  late final TabController _tab = TabController(length: 2, vsync: this);
 
   @override
   void dispose() {
@@ -62,14 +61,6 @@ class _ArtistPageState extends State<ArtistPage>
                   onPressed: () => Navigator.of(context).maybePop(),
                 ),
                 const Spacer(),
-                IconButton(
-                    tooltip: '全部播放',
-                    icon: const Icon(Icons.play_circle_outline_rounded),
-                    onPressed: () => player.playQueue(songs)),
-                IconButton(
-                    tooltip: '随机播放',
-                    icon: const Icon(Icons.shuffle_rounded),
-                    onPressed: () => player.playQueue(songs, shuffle: true)),
               ],
             ),
           ),
@@ -90,29 +81,44 @@ class _ArtistPageState extends State<ArtistPage>
               ],
             ),
           ),
-          const SizedBox(height: 16),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Padding(
-              padding: const EdgeInsets.only(left: 30),
-              child: TabBar(
-                controller: _tab,
-                isScrollable: true,
-                tabAlignment: TabAlignment.start,
-                dividerColor: Colors.transparent,
-                tabs: [
-                  const Tab(text: '主页'),
-                  Tab(text: '歌曲 ${artist.songs.length}'),
-                  Tab(text: '专辑 ${artist.albums.length}'),
-                ],
-              ),
+          const SizedBox(height: 14),
+          // 原项目：左侧「歌曲 / 专辑」胶囊分段 + 右侧「顺序播放 / 随机播放」描边钮
+          Padding(
+            padding: const EdgeInsets.fromLTRB(42, 0, 32, 2),
+            child: Row(
+              children: [
+                _SegmentedTabs(
+                  controller: _tab,
+                  labels: ['歌曲 ${artist.songs.length}',
+                      '专辑 ${artist.albums.length}'],
+                ),
+                const Spacer(),
+                _ModeChip(
+                  label: '顺序播放',
+                  active: context.watch<PlayerService>().mode ==
+                      PlayMode.sequential,
+                  onTap: () {
+                    player.setMode(PlayMode.sequential);
+                    player.playQueue(songs);
+                  },
+                ),
+                const SizedBox(width: 8),
+                _ModeChip(
+                  label: '随机播放',
+                  active:
+                      context.watch<PlayerService>().mode == PlayMode.shuffle,
+                  onTap: () {
+                    player.setMode(PlayMode.shuffle);
+                    player.playQueue(songs, shuffle: true);
+                  },
+                ),
+              ],
             ),
           ),
           Expanded(
             child: TabBarView(
               controller: _tab,
               children: [
-                _Home(artist: artist, songs: songs),
                 _Songs(songs: songs),
                 AlbumGrid(albums: artist.albums),
               ],
@@ -120,43 +126,6 @@ class _ArtistPageState extends State<ArtistPage>
           ),
         ],
       ),
-    );
-  }
-}
-
-class _Home extends StatelessWidget {
-  const _Home({required this.artist, required this.songs});
-  final Artist artist;
-  final List<Song> songs;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final top = songs.take(5).toList();
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(32, 16, 32, 28),
-      children: [
-        Text('热门歌曲',
-            style: theme.textTheme.titleMedium
-                ?.copyWith(fontWeight: FontWeight.w700)),
-        const SizedBox(height: 8),
-        for (final s in top) SongTile(song: s, context_: songs),
-        const SizedBox(height: 24),
-        Text('专辑',
-            style: theme.textTheme.titleMedium
-                ?.copyWith(fontWeight: FontWeight.w700)),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: 230,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: artist.albums.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 18),
-            itemBuilder: (_, i) =>
-                SizedBox(width: 170, child: AlbumCard(album: artist.albums[i])),
-          ),
-        ),
-      ],
     );
   }
 }
@@ -172,6 +141,7 @@ class _Songs extends StatelessWidget {
     return TrackListPage(
       title: '歌曲',
       songs: songs,
+      showHeader: false,
       showTrackNumber: true,
       showAlphaRail: false,
       showSortButton: false,
@@ -181,6 +151,104 @@ class _Songs extends StatelessWidget {
       emptyText: '这位艺术家还没有歌曲',
       sectionLabelBuilder: (s) =>
           s.year != null ? '${s.album}  ·  ${s.year}' : s.album,
+    );
+  }
+}
+
+
+/// 原项目的胶囊分段切换：外层圆角描边容器 + 选中项用 surface 底 + accent 字色
+class _SegmentedTabs extends StatefulWidget {
+  const _SegmentedTabs({required this.controller, required this.labels});
+
+  final TabController controller;
+  final List<String> labels;
+
+  @override
+  State<_SegmentedTabs> createState() => _SegmentedTabsState();
+}
+
+class _SegmentedTabsState extends State<_SegmentedTabs> {
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onTab);
+  }
+
+  void _onTab() => setState(() {});
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onTab);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final index = widget.controller.index;
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < widget.labels.length; i++)
+            Material(
+              color: i == index ? scheme.surfaceContainerHighest : Colors.transparent,
+              borderRadius: BorderRadius.circular(9),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(9),
+                onTap: () => widget.controller.animateTo(i),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+                  child: Text(
+                    widget.labels[i],
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: i == index
+                          ? scheme.primary
+                          : scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 「顺序播放 / 随机播放」描边小钮（当前模式用强调色描边）
+class _ModeChip extends StatelessWidget {
+  const _ModeChip(
+      {required this.label, required this.active, required this.onTap});
+
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return OutlinedButton(
+      onPressed: onTap,
+      style: OutlinedButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        foregroundColor: active ? scheme.primary : scheme.onSurface,
+        side: BorderSide(color: active ? scheme.primary : scheme.outlineVariant),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        textStyle: const TextStyle(fontSize: 13.5),
+      ),
+      child: Text(label),
     );
   }
 }

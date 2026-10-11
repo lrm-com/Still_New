@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -28,7 +29,15 @@ Future<void> main(List<String> args) async {
     final params = args.length > 2 && args[2].isNotEmpty
         ? (jsonDecode(args[2]) as Map).cast<String, dynamic>()
         : <String, dynamic>{};
-    await windowManager.ensureInitialized();
+    debugPrint('[DesktopLyrics] child entry start id=$windowId');
+    try {
+      await windowManager.ensureInitialized().timeout(
+            const Duration(seconds: 3),
+          );
+    } catch (e) {
+      debugPrint('[DesktopLyrics] child windowManager init failed: $e');
+    }
+    debugPrint('[DesktopLyrics] child runApp id=$windowId');
     runApp(DesktopLyricsWindow(windowId: windowId, params: params));
     return;
   }

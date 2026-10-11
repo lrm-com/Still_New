@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -96,6 +97,11 @@ class LibraryService extends ChangeNotifier {
     await _load();
     _ready = true;
     notifyListeners();
+    // 原项目启动时会对已添加目录做一次增量扫描（标题栏显示「正在扫描音乐」），
+    // 这样外部新增/删除的文件无需手动刷新即可生效。
+    if (_folders.isNotEmpty) {
+      unawaited(rescan());
+    }
   }
 
   File get _indexFile => File(p.join(_dataDir.path, 'library.json'));

@@ -49,6 +49,8 @@ class TrackListPage extends StatefulWidget {
     this.showAlphaRail = true,
     this.showSortButton = true,
     this.leadingHeader,
+    this.beforeList,
+    this.showHeader = true,
     this.onRemoveFromPlaylist,
   });
 
@@ -83,6 +85,12 @@ class TrackListPage extends StatefulWidget {
 
   /// 页头上方的自定义内容（专辑页 / 艺术家页的大头图与标签页）
   final Widget? leadingHeader;
+
+  /// 列表上方的额外区块（原项目 unreadable 页的三行大按钮用这个槽位）
+  final Widget? beforeList;
+
+  /// 是否显示大标题页头（艺术家详情内嵌列表时关掉，避免和艺术家名重复）
+  final bool showHeader;
 
   /// 歌单详情页传入后，歌曲行右键会出现「从当前歌单移除」
   final void Function(Song song)? onRemoveFromPlaylist;
@@ -137,7 +145,8 @@ class _TrackListPageState extends State<TrackListPage> {
         child: Column(
       children: [
         if (widget.leadingHeader != null) widget.leadingHeader!,
-        PageHeader(
+        if (widget.showHeader)
+          PageHeader(
           title: widget.title,
           count: songs.length,
           showBack: widget.showBack,
@@ -179,6 +188,11 @@ class _TrackListPageState extends State<TrackListPage> {
             ...widget.actions,
           ],
         ),
+        if (widget.beforeList != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(32, 4, 32, 10),
+            child: widget.beforeList!,
+          ),
         if (songs.isNotEmpty) _ColumnHeader(showYear: !widget.showTrackNumber),
         Expanded(
           child: songs.isEmpty

@@ -99,7 +99,7 @@ class _SpectrumPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (values.isEmpty) return;
-    final gap = 2.0;
+    const gap = 2.0;
     final w = (size.width - gap * (values.length - 1)) / values.length;
     for (var i = 0; i < values.length; i++) {
       final h = math.max(2.0, values[i] * size.height);

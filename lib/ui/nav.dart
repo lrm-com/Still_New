@@ -7,6 +7,7 @@ import 'pages/folder_page.dart';
 import 'pages/playlist_page.dart';
 import 'pages/track_info_page.dart';
 import 'pages/unreadable_page.dart';
+import 'shell.dart';
 
 /// 内容区导航（底栏常驻，内容区使用独立 Navigator）
 class AppNav {
@@ -45,6 +46,17 @@ class AppNav {
 
   /// 歌曲信息页（格式 / 编码 / 码率 / 采样率 / 位深 / 声道 / 标签 / 歌词源）
   static void openTrackInfo(Song song) => _push(TrackInfoPage(song: song));
+
+  /// 由 [AppShell] 注册：切换左侧主分区（不可读页「无视并退出」等用到）
+  static void Function(MainSection section)? onSelectSection;
+
+  /// 切换主分区并回到内容区根页面
+  static void openSection(MainSection section) {
+    while (nav.canPop()) {
+      nav.pop();
+    }
+    onSelectSection?.call(section);
+  }
 
   static void pop() {
     if (nav.canPop()) nav.pop();

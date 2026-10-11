@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:desktop_multi_window/desktop_multi_window.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -196,6 +195,7 @@ class DesktopLyricsController {
           s.desktopLyricH = a[3].toDouble();
         }
       case 'sync':
+        debugPrint('[DesktopLyrics] child requested sync');
         await _push(force: true);
     }
     return null;

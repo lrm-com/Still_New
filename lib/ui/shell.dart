@@ -55,6 +55,16 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   MainSection _section = MainSection.songs;
+
+  @override
+  void initState() {
+    super.initState();
+    // 供 AppNav.openSection 切换侧栏分区（不可读页的「无视并退出此页面」等）
+    AppNav.onSelectSection = (s) {
+      if (mounted) setState(() => _section = s);
+    };
+  }
+
   bool _dragging = false;
 
   /// 拖拽导入：文件夹直接加入音乐库；拖的是音频文件则加入其所在目录
