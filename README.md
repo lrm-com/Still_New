@@ -29,7 +29,8 @@
 
 ## 构建与运行
 
-仓库只提交 `lib/` `test/` `assets/`，**平台 runner 目录（`linux/` `windows/` `macos/`）需本地生成一次**：
+仓库提交 `lib/` `test/` `assets/` 以及 `linux/` `windows/` 两个平台 runner（含子窗口插件注册的改动）；
+`macos/` runner 尚未提交，需本地生成一次：
 
 ```bash
 flutter create --platforms=linux,windows,macos --project-name still .
@@ -154,12 +155,13 @@ sudo apt install libmpv-dev mpv libsecret-1-dev
 **桌面歌词（desktop_multi_window）**
 需要在各平台 runner 里允许多窗口：
 
-* Windows：`windows/runner/main.cpp` 中保留默认的 `FlutterWindow`，插件会自行注册子窗口；
-  并在 `flutter_window.cpp` 的 `RegisterPlugins` 之后添加
-  `DesktopMultiWindowSetWindowProcDelegate(...)`（见插件 README）。
+* Windows：`windows/runner/flutter_window.cpp` 中保留默认的 `FlutterWindow`，
+  并在 `RegisterPlugins` 之后调用
+  `DesktopMultiWindowSetWindowCreatedCallback(...)`，回调里对子窗口引擎再执行一次 `RegisterPlugins`
+  （0.2.1 的 API，见插件头文件 `include/desktop_multi_window/desktop_multi_window_plugin.h`）。
 * macOS：`macos/Runner/MainFlutterWindow.swift` 中加入
   `FlutterMultiWindowPlugin.setOnWindowCreatedCallback { RegisterGeneratedPlugins(registry: $0) }`。
-* Linux：`linux/my_application.cc` 中同样在子窗口创建回调里注册插件。
+* Linux：`linux/runner/my_application.cc` 中同样在子窗口创建回调里注册插件。
 
 透明置顶窗口在 Linux 下依赖合成器（KWin / Mutter / picom）；若背景不透明，把
 `desktop_lyrics_window.dart` 的背景色改成实色即可。
