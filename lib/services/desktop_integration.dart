@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:tray_manager/tray_manager.dart';
+
+import '../desktop_lyrics/desktop_lyrics_controller.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:windows_taskbar/windows_taskbar.dart';
 
@@ -155,6 +157,7 @@ class DesktopIntegration with TrayListener {
       case 'show':
         _showWindow();
       case 'exit':
+        DesktopLyricsController.instance.close();
         dispose();
         windowManager.destroy();
     }
