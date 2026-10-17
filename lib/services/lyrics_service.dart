@@ -105,6 +105,9 @@ class LyricsService {
   static final RegExp _timeTag = RegExp(r'\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]');
   static final RegExp _wordTag = RegExp(r'<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>');
   static final RegExp _metaTag = RegExp(r'^\[[a-zA-Z#]+:');
+  /// 标准 LRC 的 `[offset:±ms]`（正数 = 歌词提前，与播放器惯例一致）
+  static final RegExp _offsetTag =
+      RegExp(r'^\[offset:\s*([+-]?\d{1,6})\s*\]$', caseSensitive: false);
 
   static final RegExp _translationLabel = RegExp(
       r'^(?:翻译|譯文|译文|中文|中译|中譯|简体中文|繁體中文|translation|translated|trans)\s*[:：]?\s*',
@@ -135,10 +138,16 @@ class LyricsService {
     final buckets = <int, List<String>>{};
     final plain = <String>[];
     var hasTimeTag = false;
+    var offsetMs = 0;
 
     for (final raw in const LineSplitter().convert(text)) {
       final line = raw.trimRight();
       if (line.trim().isEmpty) continue;
+      final off = _offsetTag.firstMatch(line.trim());
+      if (off != null) {
+        offsetMs = int.parse(off.group(1)!);
+        continue;
+      }
       final stamps = _timeTag.allMatches(line).toList();
       if (stamps.isEmpty) {
         if (!_metaTag.hasMatch(line.trim())) plain.add(line.trim());
@@ -204,7 +213,33 @@ class LyricsService {
         words: words,
       ));
     }
-    return lines;
+    return offsetMs == 0 ? lines : _applyOffset(lines, offsetMs);
+  }
+
+  /// 把 `[offset:±ms]` 应用到所有行 / 逐字时间；正数表示歌词提前出现
+  static List<LyricLine> _applyOffset(List<LyricLine> lines, int offsetMs) {
+    Duration shift(Duration d) {
+      final ms = d.inMilliseconds - offsetMs;
+      return Duration(milliseconds: ms < 0 ? 0 : ms);
+    }
+
+    return [
+      for (final l in lines)
+        LyricLine(
+          time: shift(l.time),
+          endTime: l.endTime == null ? null : shift(l.endTime!),
+          text: l.text,
+          translation: l.translation,
+          words: [
+            for (final w in l.words)
+              LyricWord(
+                time: shift(w.time),
+                endTime: w.endTime == null ? null : shift(w.endTime!),
+                text: w.text,
+              ),
+          ],
+        ),
+    ];
   }
 
   static List<LyricWord> _parseWords(String raw, Duration start, Duration? end) {

@@ -1,4 +1,3 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -21,22 +20,7 @@ class SongsPage extends StatelessWidget {
       songs: library.sortedSongs(spec),
       sortSpec: spec,
       onSortChanged: (s) => settings.songSort = s,
-      emptyText: library.folders.isEmpty ? '还没有添加音乐文件夹' : '没有找到歌曲',
-      emptyAction: FilledButton.icon(
-        icon: const Icon(Icons.create_new_folder_outlined),
-        label: const Text('添加文件夹'),
-        onPressed: () async {
-          final dir = await FilePicker.platform.getDirectoryPath();
-          if (dir != null) await library.addFolder(dir);
-        },
-      ),
-      actions: [
-        IconButton(
-          tooltip: '重新扫描',
-          icon: const Icon(Icons.refresh_rounded),
-          onPressed: library.rescan,
-        ),
-      ],
+      emptyText: '暂无歌曲',
     );
   }
 }
