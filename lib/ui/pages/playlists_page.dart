@@ -34,14 +34,9 @@ class PlaylistsPage extends StatelessWidget {
         ),
         Expanded(
           child: items.isEmpty
-              ? EmptyHint(
+              ? const EmptyHint(
                   icon: Icons.queue_music_rounded,
                   text: '还没有歌单',
-                  action: FilledButton.icon(
-                    icon: const Icon(Icons.add_rounded),
-                    label: const Text('新建歌单'),
-                    onPressed: () => _create(context, service),
-                  ),
                 )
               : GridView.builder(
                   padding: const EdgeInsets.fromLTRB(28, 8, 28, 28),

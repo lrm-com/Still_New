@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
@@ -8,6 +7,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
 import 'audio/player_service.dart';
+import 'desktop_lyrics/lyrics_channel.dart';
 import 'desktop_lyrics/desktop_lyrics_window.dart';
 import 'services/desktop_integration.dart';
 import 'services/library_service.dart';
@@ -23,22 +23,19 @@ const String kAppVersion = '1.0.2';
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // ---- 桌面歌词子窗口入口 ----
+  // ---- 桌面歌词：独立进程入口（默认模式）----
+  if (args.contains('--desktop-lyrics')) {
+    await runDesktopLyricsProcess(args);
+    return;
+  }
+
+  // ---- 桌面歌词：同进程多窗口入口（兼容模式）----
+  // 注意：这里**不能**调用 window_manager —— 它在子窗口里会操作到主窗口句柄，
+  // Windows 上会把主窗口弄成无边框/透明并连带崩溃。窗口位置与显示由主窗口侧
+  // 的 WindowController 负责。
   if (args.isNotEmpty && args.first == 'multi_window') {
-    final windowId = int.parse(args[1]);
-    final params = args.length > 2 && args[2].isNotEmpty
-        ? (jsonDecode(args[2]) as Map).cast<String, dynamic>()
-        : <String, dynamic>{};
-    debugPrint('[DesktopLyrics] child entry start id=$windowId');
-    try {
-      await windowManager.ensureInitialized().timeout(
-            const Duration(seconds: 3),
-          );
-    } catch (e) {
-      debugPrint('[DesktopLyrics] child windowManager init failed: $e');
-    }
-    debugPrint('[DesktopLyrics] child runApp id=$windowId');
-    runApp(DesktopLyricsWindow(windowId: windowId, params: params));
+    debugPrint('[DesktopLyrics] child entry (multi_window)');
+    runApp(DesktopLyricsWindow(channel: MultiWindowLyricsChannel()));
     return;
   }
 
@@ -71,7 +68,7 @@ Future<void> main(List<String> args) async {
   await player.init();
 
   // 托盘 + Windows 任务栏缩略图按钮 / 进度
-  await DesktopIntegration.instance.init(player);
+  await DesktopIntegration.instance.init(player, settings);
   // 系统媒体传输控制（媒体键 / 系统「正在播放」卡片）
   await MediaControlService.instance.init(player);
 

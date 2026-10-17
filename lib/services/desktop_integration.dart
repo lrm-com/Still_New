@@ -2,6 +2,9 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:tray_manager/tray_manager.dart';
+
+import '../desktop_lyrics/desktop_lyrics_controller.dart';
+import 'settings_service.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:windows_taskbar/windows_taskbar.dart';
 
@@ -24,9 +27,12 @@ class DesktopIntegration with TrayListener {
 
   bool get _isWindows => !kIsWeb && Platform.isWindows;
 
-  Future<void> init(PlayerService player) async {
+  SettingsService? _settings;
+
+  Future<void> init(PlayerService player, [SettingsService? settings]) async {
     if (_ready) return;
     _player = player;
+    _settings = settings;
     _ready = true;
 
     trayManager.addListener(this);
@@ -58,6 +64,8 @@ class DesktopIntegration with TrayListener {
   Future<void> _rebuildMenu() async {
     final playing = _player?.playing ?? false;
     final title = _player?.current?.title;
+    final lyricsOpen = DesktopLyricsController.instance.isOpen;
+    final lyricsLocked = _settings?.desktopLyricLocked ?? false;
     await trayManager.setContextMenu(Menu(items: [
       MenuItem(
         key: 'now',
@@ -69,6 +77,24 @@ class DesktopIntegration with TrayListener {
       MenuItem(key: 'previous', label: '上一首'),
       MenuItem(key: 'next', label: '下一首'),
       MenuItem(key: 'stop', label: '停止'),
+      MenuItem.separator(),
+      // 桌面歌词：Linux 锁定（鼠标穿透）后窗口收不到点击，
+      // 托盘这一组是它唯一可靠的出口。
+      MenuItem.submenu(
+        key: 'lyrics',
+        label: '桌面歌词',
+        submenu: Menu(items: [
+          MenuItem(
+            key: 'lyrics_toggle',
+            label: lyricsOpen ? '关闭桌面歌词' : '打开桌面歌词',
+          ),
+          MenuItem(
+            key: 'lyrics_lock',
+            label: lyricsLocked ? '解锁（取消鼠标穿透）' : '锁定（鼠标穿透）',
+            disabled: !lyricsOpen,
+          ),
+        ]),
+      ),
       MenuItem.separator(),
       MenuItem(key: 'show', label: '显示主窗口'),
       MenuItem(key: 'exit', label: '退出 $kAppName'),
@@ -152,12 +178,38 @@ class DesktopIntegration with TrayListener {
         _player?.next();
       case 'stop':
         _player?.stop();
+      case 'lyrics_toggle':
+        _toggleLyrics();
+      case 'lyrics_lock':
+        _toggleLyricsLock();
       case 'show':
         _showWindow();
       case 'exit':
+        DesktopLyricsController.instance.close();
         dispose();
         windowManager.destroy();
     }
+  }
+
+  Future<void> _toggleLyrics() async {
+    final controller = DesktopLyricsController.instance;
+    final settings = _settings;
+    final player = _player;
+    if (controller.isOpen) {
+      await controller.close();
+      settings?.desktopLyricOpen = false;
+    } else if (player != null && settings != null) {
+      await controller.open(player, settings);
+      settings.desktopLyricOpen = true;
+    }
+    await _rebuildMenu();
+  }
+
+  Future<void> _toggleLyricsLock() async {
+    final settings = _settings;
+    if (settings == null) return;
+    settings.desktopLyricLocked = !settings.desktopLyricLocked;
+    await _rebuildMenu();
   }
 
   Future<void> _showWindow() async {

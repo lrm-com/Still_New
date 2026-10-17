@@ -7,6 +7,7 @@ import '../../main.dart' show kAppVersion;
 import '../../services/library_service.dart';
 import '../../services/settings_service.dart';
 import '../now_playing/lyric_preview.dart';
+import '../widgets/spectrum.dart';
 import 'page_header.dart';
 
 /// 设置页：左侧 180px 标签栏 + 右侧内容（对齐原项目 settingsTab 布局）
@@ -279,6 +280,61 @@ class _SettingsPageState extends State<SettingsPage> {
                       onChanged: (v) =>
                           DesktopLyricsController.instance.toggle(context),
                     ),
+                    ListTile(
+                      leading: const Icon(Icons.open_in_new_rounded),
+                      title: const Text('窗口模式'),
+                      subtitle: Text(settings.desktopLyricStandalone
+                          ? '独立进程（推荐）：歌词窗口是单独进程，不会连累主窗口'
+                          : '同进程多窗口：兼容模式，部分系统上会黑屏并导致崩溃'),
+                      trailing: SegmentedButton<bool>(
+                        showSelectedIcon: false,
+                        segments: const [
+                          ButtonSegment(value: true, label: Text('独立进程')),
+                          ButtonSegment(value: false, label: Text('多窗口')),
+                        ],
+                        selected: {settings.desktopLyricStandalone},
+                        onSelectionChanged: (v) async {
+                          final wasOpen = settings.desktopLyricOpen;
+                          if (wasOpen) {
+                            await DesktopLyricsController.instance.close();
+                          }
+                          settings.desktopLyricStandalone = v.first;
+                          if (wasOpen && context.mounted) {
+                            await DesktopLyricsController.instance
+                                .open(player, settings);
+                          }
+                        },
+                      ),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.gradient_rounded),
+                      title: const Text('悬停底板不透明度'),
+                      subtitle: Text(
+                          '鼠标离开歌词窗口时恒为全透明；悬停时底板深浅 '
+                          '${(settings.desktopLyricPanelOpacity * 100).round()}%'),
+                      trailing: SizedBox(
+                        width: 220,
+                        child: Slider(
+                          min: 0,
+                          max: 0.8,
+                          divisions: 16,
+                          value: settings.desktopLyricPanelOpacity
+                              .clamp(0.0, 0.8),
+                          label:
+                              '${(settings.desktopLyricPanelOpacity * 100).round()}%',
+                          onChanged: (v) =>
+                              settings.desktopLyricPanelOpacity = v,
+                        ),
+                      ),
+                    ),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.blur_on_rounded),
+                      title: const Text('不透明背景'),
+                      subtitle: const Text(
+                          '桌面没有合成器时透明窗口会变成黑块（Linux 会自动检测并回退），也可手动打开'),
+                      value: settings.desktopLyricOpaque,
+                      onChanged: (v) => settings.desktopLyricOpaque = v,
+                    ),
                     SwitchListTile(
                       secondary: const Icon(Icons.lock_outline_rounded),
                       title: const Text('锁定'),
@@ -383,7 +439,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ];
       case 2:
         return [
-              _Section(title: '音频'),
+              _Section(title: '音频引擎'),
               Card(
                 child: Column(
                   children: [
@@ -401,17 +457,114 @@ class _SettingsPageState extends State<SettingsPage> {
                         onChanged: (v) => player.switchBackend(v!),
                       ),
                     ),
+                    ListTile(
+                      leading: const Icon(Icons.tune_rounded),
+                      title: const Text('均衡器'),
+                      subtitle: Text(settings.eqEnabled
+                          ? '已启用 · ${settings.eqPreset}'
+                          : '未启用'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => Navigator.of(context).pushNamed('/eq'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              _Section(title: '频谱'),
+              Card(
+                child: Column(
+                  children: [
+                    // 实时预览：改样式/柱数时立刻看得到效果
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: SpectrumView(
+                              engine: player.engine,
+                              playing: player.playing || !settings.showSpectrum,
+                              bars: settings.spectrumBars,
+                              height: 78,
+                              style: settings.spectrumStyle,
+                              smoothing: settings.spectrumSmoothing,
+                              peakHold: settings.spectrumPeakHold,
+                            ),
+                          ),
+                          if (!player.engine.supportsSpectrum)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Text(
+                                '当前音频引擎不提供 FFT 数据，频谱显示为包络动画；'
+                                '切换到 SoLoud 引擎可获得真实频谱。',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                     SwitchListTile(
                       secondary: const Icon(Icons.graphic_eq_rounded),
-                      title: const Text('显示频谱'),
+                      title: const Text('在全屏歌词中显示频谱'),
+                      subtitle: const Text('底栏的频谱按钮里始终可以查看'),
                       value: settings.showSpectrum,
                       onChanged: (v) => settings.showSpectrum = v,
                     ),
                     ListTile(
-                      leading: const Icon(Icons.tune_rounded),
-                      title: const Text('均衡器 / EQ'),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () => Navigator.of(context).pushNamed('/eq'),
+                      leading: const Icon(Icons.bar_chart_rounded),
+                      title: const Text('频谱样式'),
+                      trailing: SegmentedButton<SpectrumStyle>(
+                        showSelectedIcon: false,
+                        segments: [
+                          for (final st in SpectrumStyle.values)
+                            ButtonSegment(
+                                value: st,
+                                label: Text(st.label),
+                                icon: Icon(st.icon, size: 16)),
+                        ],
+                        selected: {settings.spectrumStyle},
+                        onSelectionChanged: (v) =>
+                            settings.spectrumStyle = v.first,
+                      ),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.view_column_rounded),
+                      title: const Text('频段数量'),
+                      subtitle: Slider(
+                        min: 16,
+                        max: 96,
+                        divisions: 20,
+                        value: settings.spectrumBars.toDouble(),
+                        label: '${settings.spectrumBars}',
+                        onChanged: (v) => settings.spectrumBars = v.round(),
+                      ),
+                      trailing: Text('${settings.spectrumBars}'),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.speed_rounded),
+                      title: const Text('下落平滑'),
+                      subtitle: Slider(
+                        min: 0.04,
+                        max: 0.6,
+                        divisions: 28,
+                        value: settings.spectrumSmoothing,
+                        label: settings.spectrumSmoothing.toStringAsFixed(2),
+                        onChanged: (v) => settings.spectrumSmoothing = v,
+                      ),
+                      trailing:
+                          Text(settings.spectrumSmoothing.toStringAsFixed(2)),
+                    ),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.vertical_align_top_rounded),
+                      title: const Text('峰值保持'),
+                      value: settings.spectrumPeakHold,
+                      onChanged: (v) => settings.spectrumPeakHold = v,
                     ),
                   ],
                 ),
@@ -484,14 +637,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         onSelectionChanged: (v) => settings.accentMode = v.first,
                       ),
                     ),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.colorize_rounded),
-                      title: const Text('使用系统强调色'),
-                      value: settings.useSystemAccent,
-                      onChanged: (v) => settings.useSystemAccent = v,
-                    ),
-                    if (!settings.useSystemAccent &&
-                        settings.accentMode == AccentMode.manual)
+                    if (settings.accentMode == AccentMode.manual)
                       ListTile(
                         leading: const Icon(Icons.palette_outlined),
                         title: const Text('主题色'),
@@ -526,12 +672,6 @@ class _SettingsPageState extends State<SettingsPage> {
                           ],
                         ),
                       ),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.nightlight_round),
-                      title: const Text('纯黑深色模式 (AMOLED)'),
-                      value: settings.amoledDark,
-                      onChanged: (v) => settings.amoledDark = v,
-                    ),
                   ],
                 ),
               ),

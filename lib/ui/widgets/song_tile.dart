@@ -239,25 +239,6 @@ class _SongTileState extends State<SongTile> {
                         ?.copyWith(color: scheme.onSurfaceVariant),
                   ),
                 ),
-                AnimatedOpacity(
-                  duration: const Duration(milliseconds: 150),
-                  opacity: _hover ? 1 : 0,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: '更多',
-                        iconSize: 18,
-                        icon: const Icon(Icons.more_horiz_rounded),
-                        onPressed: () {
-                          final box = context.findRenderObject() as RenderBox;
-                          _showMenu(context,
-                              box.localToGlobal(box.size.centerRight(Offset.zero)));
-                        },
-                      ),
-                    ],
-                  ),
-                ),
               ],
             ),
           ),

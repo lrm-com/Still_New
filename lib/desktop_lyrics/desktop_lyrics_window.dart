@@ -1,12 +1,58 @@
-import 'dart:convert';
+import 'dart:async';
 import 'dart:io';
 
-import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/material.dart';
+import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
+
+import 'lyrics_native.dart';
 
 import '../models/models.dart';
 import '../ui/widgets/karaoke_text.dart';
+import 'lyrics_channel.dart';
+
+/// 独立进程模式的入口：`still --desktop-lyrics`。
+///
+/// 这个进程里只有一个 Flutter 引擎、一个窗口，所以 window_manager 的
+/// 无边框 / 置顶 / 透明 / 跳过任务栏 / 鼠标穿透都是常规用法，不会像
+/// 同进程多窗口那样误操作主窗口，也不会出现两个引擎抢 GL 上下文。
+Future<void> runDesktopLyricsProcess(List<String> args) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await windowManager.ensureInitialized();
+
+  final rect = _parseFrame(args);
+  await windowManager.waitUntilReadyToShow(
+    WindowOptions(
+      size: rect.size,
+      title: 'Still 桌面歌词',
+      titleBarStyle: TitleBarStyle.hidden,
+      backgroundColor: Colors.transparent,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+    ),
+    () async {
+      await windowManager.setAsFrameless();
+      await windowManager.setBounds(rect);
+      await LyricsNative.setKeepAbove(true);
+      await windowManager.setSkipTaskbar(true);
+      await windowManager.show();
+    },
+  );
+
+  runApp(DesktopLyricsWindow(channel: StdioLyricsChannel()));
+}
+
+/// `--frame=x,y,w,h`
+Rect _parseFrame(List<String> args) {
+  for (final a in args) {
+    if (!a.startsWith('--frame=')) continue;
+    final n = a.substring(8).split(',').map(double.tryParse).toList();
+    if (n.length == 4 && !n.contains(null)) {
+      return Rect.fromLTWH(n[0]!, n[1]!, n[2]!, n[3]!);
+    }
+  }
+  return const Rect.fromLTWH(120, 120, 900, 180);
+}
 
 /// 桌面歌词子窗口（真·独立置顶窗口，对齐原项目 `public/desktop_lyrics.html`）：
 ///
@@ -16,14 +62,9 @@ import '../ui/widgets/karaoke_text.dart';
 /// * 切换动画：旧行上移淡出、新行下移淡入（520ms）
 /// * 锁定：面板透明、控件隐藏、鼠标穿透
 class DesktopLyricsWindow extends StatefulWidget {
-  const DesktopLyricsWindow({
-    super.key,
-    required this.windowId,
-    required this.params,
-  });
+  const DesktopLyricsWindow({super.key, required this.channel});
 
-  final int windowId;
-  final Map<String, dynamic> params;
+  final LyricsChannel channel;
 
   @override
   State<DesktopLyricsWindow> createState() => _DesktopLyricsWindowState();
@@ -33,62 +74,91 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow> {
   Map<String, dynamic> _state = {};
   bool _hover = false;
   bool _ignoringMouse = false;
+  Timer? _cursorTimer;
+
+  /// 只有「本进程独占窗口」时才允许动窗口属性
+  bool get _canDriveWindow => widget.channel.ownsWindow;
 
   @override
   void initState() {
     super.initState();
-    _state = {...widget.params};
-    DesktopMultiWindow.setMethodHandler((call, _) async {
-      if (call.method == 'update') {
-        final data =
-            (jsonDecode(call.arguments as String) as Map).cast<String, dynamic>();
-        if (mounted) {
-          setState(() => _state = data);
-          _applyLock();
-        }
-      }
-      return null;
+    widget.channel.updates.listen((data) {
+      if (!mounted) return;
+      final wasLocked = _locked;
+      setState(() => _state = data);
+      if (_locked != wasLocked) _syncCursorWatcher();
+      _applyLock();
     });
-    _initWindow();
+    _send('sync');
+    _checkCompositor();
   }
 
-  Future<void> _initWindow() async {
-    await windowManager.setAsFrameless();
-    await windowManager.setAlwaysOnTop(true);
-    await windowManager.setSkipTaskbar(true);
-    if (Platform.environment['STILL_OPAQUE_LYRICS'] != '1') {
-      await windowManager.setBackgroundColor(Colors.transparent);
+  @override
+  void dispose() {
+    _cursorTimer?.cancel();
+    super.dispose();
+  }
+
+  /// 没有合成器的桌面（多见于未开 picom 的 X11）里透明窗口会被画成黑块，
+  /// 这里自动回退到不透明面板，而不是把一团黑糊在用户屏幕上。
+  Future<void> _checkCompositor() async {
+    if (!_canDriveWindow) return;
+    final ok = await LyricsNative.isComposited();
+    if (!ok && !_opaque) _send('opaque');
+  }
+
+  /// 锁定（穿透）期间窗口收不到鼠标事件 —— Linux 上 `forward` 是空实现，
+  /// 所以改为轮询全局光标位置来判断「悬停」，让用户还能摸到解锁按钮。
+  void _syncCursorWatcher() {
+    _cursorTimer?.cancel();
+    if (!_locked || !_canDriveWindow) {
+      if (_hover) setState(() => _hover = false);
+      return;
     }
-    await _send('sync');
+    _cursorTimer =
+        Timer.periodic(const Duration(milliseconds: 160), (_) => _pollCursor());
+  }
+
+  Future<void> _pollCursor() async {
+    if (!mounted || !_locked) return;
+    try {
+      final cursor = await screenRetriever.getCursorScreenPoint();
+      final bounds = await windowManager.getBounds();
+      final inside = bounds.contains(cursor);
+      if (inside != _hover) {
+        setState(() => _hover = inside);
+        await _applyLock();
+      }
+    } catch (_) {}
   }
 
   /// 锁定时让窗口鼠标穿透（移动到歌词上也不会挡住下面的应用）
   Future<void> _applyLock() async {
+    if (!_canDriveWindow) return;
     final want = _locked && !_hover;
     if (want == _ignoringMouse) return;
     _ignoringMouse = want;
-    try {
-      await windowManager.setIgnoreMouseEvents(want, forward: true);
-    } catch (_) {}
+    await LyricsNative.setClickThrough(want);
   }
 
   /// 把当前窗口位置 / 尺寸回传主窗口保存（下次打开复原）
   Future<void> _reportGeometry() async {
+    if (!_canDriveWindow) return;
     try {
       final pos = await windowManager.getPosition();
       final size = await windowManager.getSize();
-      await _send('geometry', [pos.dx, pos.dy, size.width, size.height]);
+      _send('geometry', [pos.dx, pos.dy, size.width, size.height]);
     } catch (_) {}
   }
 
-  Future<void> _send(String method, [dynamic args]) async {
-    try {
-      await DesktopMultiWindow.invokeMethod(0, method, args);
-    } catch (_) {}
-  }
+  void _send(String method, [dynamic args]) =>
+      widget.channel.send(method, args);
 
   // ------------------------------------------------------------ 读状态
   bool get _locked => _state['locked'] == true;
+  bool get _opaque => _state['opaque'] == true;
+  double get _panelOpacity =>
+      ((_state['panelOpacity'] as num?)?.toDouble() ?? 0.42).clamp(0.0, 1.0);
   bool get _doubleLine => _state['doubleLine'] != false;
   bool get _wordByWord => _state['wordByWord'] != false;
   bool get _switchAnimation => _state['switchAnimation'] != false;
@@ -125,15 +195,15 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow> {
 
     final wantsTranslation = _showTranslation && translation.trim().isNotEmpty;
     final second = _doubleLine ? (wantsTranslation ? translation : nextLyric) : '';
-    final toolsVisible = _hover && !_locked || (_hover && _locked);
+    // 交互口径：鼠标悬停才显示底色与工具条，离开立刻隐形；
+    // 锁定状态下悬停只给一个「解锁」按钮。
+    final toolsVisible = _hover;
 
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: ThemeData(brightness: Brightness.dark, useMaterial3: true),
       home: Scaffold(
-        backgroundColor: Platform.environment['STILL_OPAQUE_LYRICS'] == '1'
-            ? const Color(0xFF101010)
-            : Colors.transparent,
+        backgroundColor: _opaque ? const Color(0xFF101010) : Colors.transparent,
         body: MouseRegion(
           onEnter: (_) {
             setState(() => _hover = true);
@@ -145,16 +215,20 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow> {
           },
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onPanStart: _locked ? null : (_) => windowManager.startDragging(),
+            onPanStart: _locked || !_canDriveWindow
+                ? null
+                : (_) => windowManager.startDragging(),
             onPanEnd: _locked ? null : (_) => _reportGeometry(),
             onDoubleTap: () => _send('toggle'),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 220),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(18),
-                color: _locked && !_hover
-                    ? Colors.transparent
-                    : Colors.black.withOpacity(_hover ? 0.5 : 0.32),
+                color: _opaque
+                    ? const Color(0xFF101010)
+                    : _hover
+                        ? Colors.black.withOpacity(_panelOpacity)
+                        : Colors.transparent,
               ),
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
               child: Column(
@@ -166,7 +240,19 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow> {
                     opacity: toolsVisible ? 1 : 0,
                     child: IgnorePointer(
                       ignoring: !toolsVisible,
-                      child: Row(
+                      child: _locked
+                          ? Row(
+                              children: [
+                                const Spacer(),
+                                _ToolIcon(
+                                  icon: Icons.lock_rounded,
+                                  tooltip: '解锁（恢复可点击 / 可拖动）',
+                                  active: true,
+                                  onTap: () => _send('lock', false),
+                                ),
+                              ],
+                            )
+                          : Row(
                         children: [
                           if (cover != null && File(cover).existsSync())
                             ClipRRect(
@@ -225,6 +311,14 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow> {
                             icon: Icons.skip_next_rounded,
                             tooltip: '下一首',
                             onTap: () => _send('next'),
+                          ),
+                          _ToolIcon(
+                            icon: _opaque
+                                ? Icons.opacity_rounded
+                                : Icons.blur_on_rounded,
+                            tooltip: _opaque ? '恢复透明背景' : '改为不透明背景（无合成器时用）',
+                            active: _opaque,
+                            onTap: () => _send('opaque'),
                           ),
                           _ToolIcon(
                             icon: _locked

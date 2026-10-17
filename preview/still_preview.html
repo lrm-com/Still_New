@@ -346,15 +346,22 @@ body.no-trans .line .tr{max-height:0;opacity:0;transform:translateY(-10px);margi
 /* ============================ 桌面歌词 ============================ */
 /* 对齐原项目 public/desktop_lyrics.html：双行 / 逐字渐变 / 描边 / 切换动画 / 锁定穿透 */
 .deslyr{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);z-index:70;width:min(1040px,86vw);
-  border-radius:var(--r-xl);background:rgba(10,12,16,.45);backdrop-filter:blur(14px);padding:8px 14px 14px;
-  display:none;color:#fff;box-shadow:0 20px 50px rgba(0,0,0,.45);transition:background 220ms,box-shadow 220ms;
+  border-radius:var(--r-xl);background:transparent;padding:8px 14px 14px;
+  display:none;color:#fff;transition:background 220ms,box-shadow 220ms;
   --played:#22ff66; --pending:#ffffff; --stroke:rgba(0,0,0,.69)}
 .deslyr.show{display:block;animation:pop 260ms cubic-bezier(.2,.8,.2,1)}
+/* 悬停才显示底色，鼠标离开立刻隐形（与 Flutter 端一致） */
+.deslyr:hover{background:rgba(10,12,16,.45);backdrop-filter:blur(14px);box-shadow:0 20px 50px rgba(0,0,0,.45)}
+.deslyr.opaque:hover,/* 锁定：不悬停全透明且穿透；悬停只露出解锁按钮 */
+.deslyr.locked .dl-tools button:not(#dlLock){display:none}
+.deslyr.locked .dl-cover,.deslyr.locked .dl-title,.deslyr.locked .dl-artist{display:none}
+.deslyr.locked:hover{pointer-events:auto}
+.deslyr.locked:hover .dl-top{opacity:1;pointer-events:auto}
 @keyframes pop{from{opacity:0;transform:translate(-50%,14px)}to{opacity:1;transform:translate(-50%,0)}}
 /* 锁定：面板全透明、工具条隐藏、鼠标穿透 */
-.deslyr.locked{background:transparent;backdrop-filter:none;box-shadow:none;pointer-events:none}
-.deslyr.locked .dl-top{opacity:0;pointer-events:none}
-.dl-top{display:flex;align-items:center;gap:10px;opacity:.55;transition:opacity 180ms}
+.deslyr.locked{background:transparent;backdrop-filter:none;box-shadow:none}
+.deslyr.locked .dl-top{opacity:0}
+.dl-top{display:flex;align-items:center;gap:10px;opacity:0;transition:opacity 180ms}
 .deslyr:hover .dl-top{opacity:1}
 .dl-cover{width:36px;height:36px;border-radius:var(--r-s);position:relative;overflow:hidden}
 .dl-title{font-size:13px;font-weight:700}
@@ -413,7 +420,6 @@ body.no-trans .line .tr{max-height:0;opacity:0;transform:translateY(-10px);margi
     <div class="logo">S</div>
     <div class="title">Still 1.0.2</div><div class="tag">preview</div>
     <div class="spacer"></div>
-    <button class="winbtn" title="全局搜索 (Ctrl / ⌘ + F)" onclick="openGlobalSearch()">🔍</button>
     <button class="winbtn" id="themeBtn" title="深浅色模式">◐</button>
     <button class="winbtn">—</button><button class="winbtn">▢</button><button class="winbtn">✕</button>
   </div>
@@ -441,7 +447,6 @@ body.no-trans .line .tr{max-height:0;opacity:0;transform:translateY(-10px);margi
             <div class="a" id="bbArtist"></div>
           </div>
         </button>
-        <button class="iconbtn" id="favBtn" title="喜欢">♡</button>
       </div>
       <div class="bb-mid">
         <span class="time" id="tCur">00:00</span>
@@ -495,6 +500,7 @@ body.no-trans .line .tr{max-height:0;opacity:0;transform:translateY(-10px);margi
     <div class="dl-cover" id="dlCover"></div>
     <div><div class="dl-title" id="dlTitle"></div><div class="dl-artist" id="dlArtist"></div></div>
     <div class="dl-tools">
+      <button id="dlOpaque" title="不透明背景（桌面没有合成器时用）" onclick="toggleDlOpaque()">◍</button>
       <button id="dlFont" title="字号（18 / 24 / 28 / 34 / 42）">A</button>
       <button id="dlWord" class="on" title="逐字高亮">字</button>
       <button id="dlAnim" class="on" title="切换动画">✦</button>
@@ -543,7 +549,7 @@ body.no-trans .line .tr{max-height:0;opacity:0;transform:translateY(-10px);margi
   <b>交互预览</b><br>
   封面 / 标题都能开关全屏歌词 → 切四种模式看封面位移；点击歌词跳转进度；
   🔍 支持拼音与首字母（试试 <b>xlaq</b>）；右侧 A–Z 索引条与细滚动条都能拖动；
-  ☑ 多选批量操作；☰ 队列可拖拽；🈯 翻译；🎚 EQ 与频谱。<br>新增：<b>全局搜索</b>（Ctrl/⌘+F，歌曲·专辑·艺术家一起搜）、<b>曲风维度</b>、<b>封面自动取色</b>（换歌即换主题色，设置里可切回手动）、<b>歌单 / 文件夹页复用同一套列表组件</b>、<b>桌面歌词</b>（💬 开启后可试逐字高亮 字 / 切换动画 ✦ / 翻译 🈯 / 锁定 🔓）。
+  ☑ 多选批量操作；☰ 队列可拖拽；🈯 翻译；🎚 EQ 与频谱。<br>另有：<b>封面自动取色</b>（换歌即换主题色，设置里可切回手动）、<b>歌单 / 文件夹页复用同一套列表组件</b>、<b>桌面歌词</b>（💬 开启后可试逐字高亮 字 / 切换动画 ✦ / 翻译 🈯 / 锁定 🔓）。
   <br><span style="color:var(--on-surface-var)">桌面版另有：系统托盘、Windows 任务栏缩略图按钮与进度、SMTC 媒体键。</span>
 </div>
 
@@ -674,7 +680,6 @@ function selBar(list){
     <button class="iconbtn" title="播放所选" onclick="batch('play')">▶</button>
     <button class="iconbtn" title="下一首播放" onclick="batch('next')">⏭</button>
     <button class="iconbtn" title="加入歌单" onclick="batch('playlist')">➕</button>
-    <button class="iconbtn" title="加入我喜欢的" onclick="batch('fav')">♡</button>
     <button class="iconbtn" title="歌曲信息（仅单选）" onclick="batch('info')">ℹ</button>
     <button class="iconbtn" title="从音乐库移除" onclick="batch('remove')">🗑</button>
   </div>`;
@@ -788,7 +793,7 @@ function trackListPage(o){
     <div class="listwrap">
       <div class="list" id="songList" onscroll="syncScrollbar()">${html}</div>
       <div class="vsb" id="vsb" onpointerdown="sbDown(event)"><div class="thumb" id="vsbThumb"></div></div>
-      ${alphaRail(letters)}
+      <div class="alpha-bubble" id="alphaBubble"></div>
     </div>`;
 }
 
@@ -853,30 +858,7 @@ function onSearch(v){
   requestAnimationFrame(()=>{ const el=$('searchInput'); if(el){ el.focus(); el.setSelectionRange(v.length,v.length); } });
 }
 
-/* A–Z 索引条：点击 / 拖动跳转，拖动时显示气泡 */
-function alphaRail(letters){
-  const uniq=[...new Set(letters)];
-  if(uniq.length<2) return '';
-  return `<div class="alpha" id="alphaRail"
-     onpointerdown="alphaPick(event,true)" onpointermove="alphaPick(event)"
-     onpointerup="alphaEnd()" onpointerleave="alphaEnd()">
-     ${uniq.map(l=>`<i data-l="${l}">${l}</i>`).join('')}
-     <div class="alpha-bubble" id="alphaBubble"></div></div>`;
-}
-let alphaDragging=false;
-function alphaPick(e,start){
-  if(start){ alphaDragging=true; e.target.setPointerCapture?.(e.pointerId); }
-  if(!alphaDragging) return;
-  const rail=$('alphaRail'); const items=[...rail.querySelectorAll('i')];
-  const r=rail.getBoundingClientRect();
-  const idx=Math.max(0,Math.min(items.length-1,Math.floor((e.clientY-r.top)/(r.height/items.length))));
-  const letter=items[idx].dataset.l;
-  items.forEach((it,i)=>it.classList.toggle('on',i===idx));
-  const bub=$('alphaBubble'); bub.textContent=letter; bub.classList.add('show');
-  bub.style.top=(items[idx].offsetTop-18)+'px';
-  jumpToLetter(letter);
-}
-function alphaEnd(){ alphaDragging=false; const b=$('alphaBubble'); if(b) b.classList.remove('show'); }
+/* A–Z 索引：只保留点击分组头 / 页头按钮弹出的面板（离散字母轨已删） */
 function jumpToLetter(l){
   const target=document.getElementById('grp-'+l), box=$('songList');
   if(target&&box) box.scrollTo({top:target.offsetTop-8,behavior:'smooth'});
@@ -906,7 +888,10 @@ function sbMove(e){
   const bub=$('alphaBubble');
   if(bub){ const groups=[...list.querySelectorAll('.group')];
     const cur=groups.filter(g=>g.offsetTop-8<=list.scrollTop).pop()||groups[0];
-    if(cur){ bub.textContent=cur.textContent; bub.classList.add('show'); bub.style.top=Math.max(0,f*(r.height-64))+'px'; } }
+    if(cur){ const th=$('vsbThumb'); const thumbH=th?th.offsetHeight:28;
+      const top=(parseFloat(th?.style.top||'0')+thumbH/2-32);
+      bub.textContent=cur.textContent; bub.classList.add('show');
+      bub.style.top=Math.max(0,Math.min(r.height-64,top))+'px'; } }
 }
 function sbUp(){ sbDragging=false; $('vsb')?.classList.remove('drag');
   $('alphaBubble')?.classList.remove('show'); window.removeEventListener('pointermove',sbMove); }
@@ -960,39 +945,24 @@ const GENRES = [
   {name:'R&B / Soul',  ids:['s1','s14']},
   {name:'原声 Acoustic',ids:['s13','s9']},
 ];
-PAGES.genres = () => `<div class="header"><div class="h-row"><div class="h1">曲风</div>
-  <div class="h-count">${GENRES.length}</div></div></div>
-  <div class="list">${GENRES.map(g=>
-    `<div class="folder" onclick="openGenre('${g.name}')"><span>🎵</span>
-     <div style="flex:1;font-weight:600">${g.name}</div>
-     <div style="color:var(--on-var)">${g.ids.length} 首</div><span>›</span></div>`).join('')}</div>`;
-
-function openGenre(name){
-  const g = GENRES.find(x=>x.name===name);
-  const songs = g.ids.map(i=>SONGS.find(s=>s.id===i)).filter(Boolean);
-  renderPage(trackListPage({ title:g.name, songs, back:`go('genres')`,
-    emptyIcon:'🎵', emptyText:'这个曲风下还没有歌曲' }));
-}
-
 PAGES.library = () => `<div class="header"><div class="h-row"><div class="h1">音乐库</div><div class="h-count">${SONGS.length}</div></div></div>
-  <div class="list"><div style="border:1.6px dashed var(--outline);border-radius:14px;padding:26px;text-align:center;color:var(--on-var);margin-bottom:16px">
+  <div class="list">
+  <div style="border:1.6px dashed var(--outline);border-radius:14px;padding:26px;text-align:center;color:var(--on-var);margin-bottom:16px">
     拖放文件或文件夹到此处可自动识别</div>
-  <div style="display:flex;gap:16px;flex-wrap:wrap">
-  ${[['歌曲',SONGS.length,'🎵'],['艺术家',ARTISTS().length,'🎤'],['专辑',ALBUMS.length,'💿'],['文件夹',2,'📁'],['总时长',fmt(SONGS.reduce((a,b)=>a+b.d,0)),'⏱']]
-    .map(([l,v,i])=>`<div class="panel" style="width:170px"><div style="color:var(--prim);font-size:20px">${i}</div>
-    <div style="font-size:26px;font-weight:800;margin-top:8px">${v}</div>
-    <div style="color:var(--on-var);font-size:12px">${l}</div></div>`).join('')}</div>
-  <div class="sec">最近添加</div>
-  <div style="display:flex;gap:16px;overflow:auto;padding-bottom:10px">${SONGS.slice(0,8).map(s=>
-    `<div style="width:140px;flex:0 0 auto;cursor:pointer" onclick="playSong('${s.id}')">
-     <div style="width:140px;height:140px;border-radius:10px;background:${grad(s.g)}"></div>
-     <div style="font-weight:600;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${s.t}</div>
-     <div style="font-size:12px;color:var(--on-var)">${s.ar}</div></div>`).join('')}</div>
-  <div style="display:flex;align-items:center;gap:18px;margin-top:18px">
-    <button class="iconbtn" style="width:auto;padding:0 14px;border-radius:999px" onclick="toast('正在刷新音乐库…')">刷新音乐库</button>
-    <button class="iconbtn" style="width:auto;padding:0 14px;border-radius:999px" onclick="toast('无法读取的音轨：2')">查看无法读取的音轨（2）</button>
+  <div class="panel" style="margin-bottom:14px">
+    <div style="display:flex;gap:18px">
+    ${[['歌曲',SONGS.length],['艺术家',ARTISTS().length],['专辑',ALBUMS.length],['文件夹',2],['总时长',fmt(SONGS.reduce((a,b)=>a+b.d,0))]]
+      .map(([l,v])=>`<div style="flex:1">
+        <div style="color:var(--on-var);font-size:13px">${l}</div>
+        <div style="font-size:26px;font-weight:800;margin-top:2px">${v}</div></div>`).join('')}
+    </div>
+    <div style="margin-top:14px"><a href="javascript:toast('正在刷新音乐库…')"
+      style="color:var(--prim);font-size:13px;text-decoration:none">刷新音乐库</a></div>
   </div>
-  <div class="cardbox" style="margin-top:14px"><div class="row"><div class="lbl">在标题栏显示无法读取音轨警告</div>
+  <div class="cardbox"><div class="row" onclick="toast('无法读取的音轨：2')" style="cursor:pointer">
+    <div class="lbl">查看无法读取的音轨</div><div style="color:var(--on-var)">2</div></div></div>
+  <div class="cardbox" style="margin-top:12px"><div class="row">
+    <div class="lbl">在标题栏显示无法读取音轨警告</div>
     <button class="chip" onclick="toast('已切换标题栏警告')">已开启</button></div></div>
   </div>`;
 
@@ -1019,11 +989,26 @@ PAGES.settings = () => `<div class="header"><div class="h-row"><div class="h1">�
       <button class="chip" onclick="toggleTrans()">${showTrans?'已开启':'已关闭'}</button></div>
     <div class="row"><div class="lbl">桌面歌词</div>
       <button class="chip" onclick="toggleDesktopLyrics()">${desktopLyrics?'关闭':'开启'}</button></div>
+    <div class="row"><div class="lbl">桌面歌词窗口模式<div class="sub">独立进程更稳（两个 Flutter 引擎同进程会抢 GL 上下文导致崩溃）；多窗口为兼容回退</div></div>
+      <div class="seg">${[[true,'独立进程'],[false,'多窗口']].map(([k,l])=>
+      `<button class="${dlStandalone===k?'active':''}" onclick="dlStandalone=${k};toast('窗口模式：${l}');render()">${l}</button>`).join('')}</div></div>
+    <div class="row"><div class="lbl">桌面歌词不透明背景<div class="sub">桌面没有合成器时透明窗口会变成黑块，打开这项改用深色面板</div></div>
+      <button class="chip" onclick="toggleDlOpaque()">${dlOpaque?'已开启':'已关闭'}</button></div>
   </div>
   <div class="sec">音频</div><div class="cardbox">
     <div class="row"><div class="lbl">音频引擎<div class="sub">media_kit (libmpv) — 格式最全，EQ 走 mpv 滤镜链</div></div>
       <div class="seg"><button class="active">media_kit</button><button>SoLoud</button></div></div>
-    <div class="row"><div class="lbl">均衡器 / 频谱</div><button class="chip" onclick="go('eq')">打开</button></div>
+    <div class="row"><div class="lbl">均衡器<div class="sub">10 段 EQ + 前置增益 + 预设</div></div>
+      <button class="chip" onclick="go('eq')">打开</button></div>
+  </div>
+  <div class="sec">频谱</div><div class="cardbox">
+    <div class="row"><div class="lbl">在全屏歌词中显示频谱<div class="sub">底栏 🎚 面板里始终可以查看</div></div>
+      <button class="chip" onclick="toast('已切换频谱显示')">已开启</button></div>
+    <div class="row"><div class="lbl">频谱样式</div>
+      <div class="seg"><button class="active">柱状</button><button>折线</button><button>镜像</button></div></div>
+    <div class="row"><div class="lbl">频段数量</div><div style="color:var(--on-var)">48</div></div>
+    <div class="row"><div class="lbl">下落平滑</div><div style="color:var(--on-var)">0.14</div></div>
+    <div class="row"><div class="lbl">峰值保持</div><button class="chip" onclick="toast('已切换峰值保持')">已开启</button></div>
   </div>
   <div class="sec">关于</div><div class="cardbox"><div class="row">
     <div class="lbl">Still<div class="sub">版本 1.0.2 · Flutter · Material Design 3 · Windows / Linux / macOS</div></div>
@@ -1315,6 +1300,7 @@ function toggleTrans(){
 }
 /* ---------- 桌面歌词渲染（对齐原项目）---------- */
 let dlWordByWord=true, dlAnim=true, dlTransPref=true, dlLocked=false, dlFontSize=26;
+let dlOpaque=false, dlStandalone=true;
 function renderDesktopLine(L, idx){
   const line = L[idx][1] || '…';
   const el = $('dlLine');
@@ -1349,8 +1335,12 @@ function paintDesktopLine(L, idx){
   el.style.transform = overflow>8 && p>0.3
     ? `translate3d(${-(overflow*((p-0.3)/0.7)).toFixed(1)}px,0,0)` : 'none';
 }
+function toggleDlOpaque(){ dlOpaque=!dlOpaque; syncDesktopStyle();
+  toast(dlOpaque?'桌面歌词改为不透明背景':'桌面歌词恢复透明背景'); if(page==='settings') render(); }
 function syncDesktopStyle(){
   const d=$('deslyr');
+  d.classList.toggle('opaque', dlOpaque);
+  $('dlOpaque').classList.toggle('on', dlOpaque);
   d.classList.toggle('locked', dlLocked);
   d.classList.toggle('noanim', !dlAnim);
   $('dlWord').classList.toggle('on', dlWordByWord);
@@ -1452,11 +1442,10 @@ $('lyrSetBtn').onclick=()=>{ closeNP(); go('settings'); };
 $('transBtn').onclick=toggleTrans; $('transBtn2').onclick=toggleTrans;
 $('dlBtn').onclick=toggleDesktopLyrics; $('dlBtn2').onclick=toggleDesktopLyrics;
 $('eqBtn').onclick=()=>go('eq');
-$('favBtn').onclick=e=>{ e.target.textContent = e.target.textContent==='♡'?'♥':'♡'; };
 $('repeatBtn').onclick=e=>{ const m=['🔁','🔂','🔀','➡']; const i=m.indexOf(e.target.textContent);
   e.target.textContent=m[(i+1)%m.length]; toast(['列表循环','单曲循环','随机播放','顺序播放'][(i+1)%m.length]); };
 $('dlLock').onclick=e=>{ dlLocked=!dlLocked; e.target.textContent = dlLocked?'🔒':'🔓';
-  syncDesktopStyle(); toast(dlLocked?'桌面歌词已锁定（面板透明 + 鼠标穿透，双击主界面可解锁）':'桌面歌词已解锁');
+  syncDesktopStyle(); toast(dlLocked?'桌面歌词已锁定：鼠标穿透；悬停只露出解锁按钮（Linux 还可用托盘菜单解锁）':'桌面歌词已解锁');
   if(dlLocked) setTimeout(()=>{ dlLocked=false; $('dlLock').textContent='🔓'; syncDesktopStyle();
     toast('演示：3 秒后自动解锁'); },3000); };
 $('dlFont').onclick=()=>{ const steps=[18,24,28,34,42]; dlFontSize=steps[(steps.indexOf(dlFontSize)+1)%steps.length];
@@ -1487,7 +1476,6 @@ function renderQueue(){
       <button class="iconbtn" title="播放所选" onclick="toast('播放所选 '+QSEL.size+' 首')">▶</button>
       <button class="iconbtn" title="下一首播放" onclick="toast('已插入下一首播放')">⏭</button>
       <button class="iconbtn" title="加入歌单" onclick="toast('已加入歌单')">➕</button>
-      <button class="iconbtn" title="加入我喜欢的" onclick="toast('已加入我喜欢的')">♡</button>
       <button class="iconbtn" title="从播放列表移除" onclick="qRemoveSel()">🗑</button>`;
   $('qList').innerHTML = QUEUE.map((id,i)=>{ const s=SONGS.find(x=>x.id===id); if(!s) return '';
     const sel=QSEL.has(id);
@@ -1519,7 +1507,6 @@ window.addEventListener('drop',e=>{ e.preventDefault(); dragDepth=0; $('dropmask
 
 window.addEventListener('resize',layout);
 document.addEventListener('keydown',e=>{
-  if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='f'){ e.preventDefault(); openGlobalSearch(); return; }
   if(document.getElementById('gsearch').classList.contains('show')){
     if(e.key==='Escape') closeGlobalSearch();
     if(e.key==='Enter'){ const first=document.querySelector('#gsBody .gs-item'); if(first) first.click(); }
