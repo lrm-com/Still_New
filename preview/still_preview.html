@@ -413,7 +413,6 @@ body.no-trans .line .tr{max-height:0;opacity:0;transform:translateY(-10px);margi
     <div class="logo">S</div>
     <div class="title">Still 1.0.2</div><div class="tag">preview</div>
     <div class="spacer"></div>
-    <button class="winbtn" title="全局搜索 (Ctrl / ⌘ + F)" onclick="openGlobalSearch()">🔍</button>
     <button class="winbtn" id="themeBtn" title="深浅色模式">◐</button>
     <button class="winbtn">—</button><button class="winbtn">▢</button><button class="winbtn">✕</button>
   </div>
@@ -441,7 +440,6 @@ body.no-trans .line .tr{max-height:0;opacity:0;transform:translateY(-10px);margi
             <div class="a" id="bbArtist"></div>
           </div>
         </button>
-        <button class="iconbtn" id="favBtn" title="喜欢">♡</button>
       </div>
       <div class="bb-mid">
         <span class="time" id="tCur">00:00</span>
@@ -543,7 +541,7 @@ body.no-trans .line .tr{max-height:0;opacity:0;transform:translateY(-10px);margi
   <b>交互预览</b><br>
   封面 / 标题都能开关全屏歌词 → 切四种模式看封面位移；点击歌词跳转进度；
   🔍 支持拼音与首字母（试试 <b>xlaq</b>）；右侧 A–Z 索引条与细滚动条都能拖动；
-  ☑ 多选批量操作；☰ 队列可拖拽；🈯 翻译；🎚 EQ 与频谱。<br>新增：<b>全局搜索</b>（Ctrl/⌘+F，歌曲·专辑·艺术家一起搜）、<b>曲风维度</b>、<b>封面自动取色</b>（换歌即换主题色，设置里可切回手动）、<b>歌单 / 文件夹页复用同一套列表组件</b>、<b>桌面歌词</b>（💬 开启后可试逐字高亮 字 / 切换动画 ✦ / 翻译 🈯 / 锁定 🔓）。
+  ☑ 多选批量操作；☰ 队列可拖拽；🈯 翻译；🎚 EQ 与频谱。<br>另有：<b>封面自动取色</b>（换歌即换主题色，设置里可切回手动）、<b>歌单 / 文件夹页复用同一套列表组件</b>、<b>桌面歌词</b>（💬 开启后可试逐字高亮 字 / 切换动画 ✦ / 翻译 🈯 / 锁定 🔓）。
   <br><span style="color:var(--on-surface-var)">桌面版另有：系统托盘、Windows 任务栏缩略图按钮与进度、SMTC 媒体键。</span>
 </div>
 
@@ -674,7 +672,6 @@ function selBar(list){
     <button class="iconbtn" title="播放所选" onclick="batch('play')">▶</button>
     <button class="iconbtn" title="下一首播放" onclick="batch('next')">⏭</button>
     <button class="iconbtn" title="加入歌单" onclick="batch('playlist')">➕</button>
-    <button class="iconbtn" title="加入我喜欢的" onclick="batch('fav')">♡</button>
     <button class="iconbtn" title="歌曲信息（仅单选）" onclick="batch('info')">ℹ</button>
     <button class="iconbtn" title="从音乐库移除" onclick="batch('remove')">🗑</button>
   </div>`;
@@ -960,39 +957,24 @@ const GENRES = [
   {name:'R&B / Soul',  ids:['s1','s14']},
   {name:'原声 Acoustic',ids:['s13','s9']},
 ];
-PAGES.genres = () => `<div class="header"><div class="h-row"><div class="h1">曲风</div>
-  <div class="h-count">${GENRES.length}</div></div></div>
-  <div class="list">${GENRES.map(g=>
-    `<div class="folder" onclick="openGenre('${g.name}')"><span>🎵</span>
-     <div style="flex:1;font-weight:600">${g.name}</div>
-     <div style="color:var(--on-var)">${g.ids.length} 首</div><span>›</span></div>`).join('')}</div>`;
-
-function openGenre(name){
-  const g = GENRES.find(x=>x.name===name);
-  const songs = g.ids.map(i=>SONGS.find(s=>s.id===i)).filter(Boolean);
-  renderPage(trackListPage({ title:g.name, songs, back:`go('genres')`,
-    emptyIcon:'🎵', emptyText:'这个曲风下还没有歌曲' }));
-}
-
 PAGES.library = () => `<div class="header"><div class="h-row"><div class="h1">音乐库</div><div class="h-count">${SONGS.length}</div></div></div>
-  <div class="list"><div style="border:1.6px dashed var(--outline);border-radius:14px;padding:26px;text-align:center;color:var(--on-var);margin-bottom:16px">
+  <div class="list">
+  <div style="border:1.6px dashed var(--outline);border-radius:14px;padding:26px;text-align:center;color:var(--on-var);margin-bottom:16px">
     拖放文件或文件夹到此处可自动识别</div>
-  <div style="display:flex;gap:16px;flex-wrap:wrap">
-  ${[['歌曲',SONGS.length,'🎵'],['艺术家',ARTISTS().length,'🎤'],['专辑',ALBUMS.length,'💿'],['文件夹',2,'📁'],['总时长',fmt(SONGS.reduce((a,b)=>a+b.d,0)),'⏱']]
-    .map(([l,v,i])=>`<div class="panel" style="width:170px"><div style="color:var(--prim);font-size:20px">${i}</div>
-    <div style="font-size:26px;font-weight:800;margin-top:8px">${v}</div>
-    <div style="color:var(--on-var);font-size:12px">${l}</div></div>`).join('')}</div>
-  <div class="sec">最近添加</div>
-  <div style="display:flex;gap:16px;overflow:auto;padding-bottom:10px">${SONGS.slice(0,8).map(s=>
-    `<div style="width:140px;flex:0 0 auto;cursor:pointer" onclick="playSong('${s.id}')">
-     <div style="width:140px;height:140px;border-radius:10px;background:${grad(s.g)}"></div>
-     <div style="font-weight:600;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${s.t}</div>
-     <div style="font-size:12px;color:var(--on-var)">${s.ar}</div></div>`).join('')}</div>
-  <div style="display:flex;align-items:center;gap:18px;margin-top:18px">
-    <button class="iconbtn" style="width:auto;padding:0 14px;border-radius:999px" onclick="toast('正在刷新音乐库…')">刷新音乐库</button>
-    <button class="iconbtn" style="width:auto;padding:0 14px;border-radius:999px" onclick="toast('无法读取的音轨：2')">查看无法读取的音轨（2）</button>
+  <div class="panel" style="margin-bottom:14px">
+    <div style="display:flex;gap:18px">
+    ${[['歌曲',SONGS.length],['艺术家',ARTISTS().length],['专辑',ALBUMS.length],['文件夹',2],['总时长',fmt(SONGS.reduce((a,b)=>a+b.d,0))]]
+      .map(([l,v])=>`<div style="flex:1">
+        <div style="color:var(--on-var);font-size:13px">${l}</div>
+        <div style="font-size:26px;font-weight:800;margin-top:2px">${v}</div></div>`).join('')}
+    </div>
+    <div style="margin-top:14px"><a href="javascript:toast('正在刷新音乐库…')"
+      style="color:var(--prim);font-size:13px;text-decoration:none">刷新音乐库</a></div>
   </div>
-  <div class="cardbox" style="margin-top:14px"><div class="row"><div class="lbl">在标题栏显示无法读取音轨警告</div>
+  <div class="cardbox"><div class="row" onclick="toast('无法读取的音轨：2')" style="cursor:pointer">
+    <div class="lbl">查看无法读取的音轨</div><div style="color:var(--on-var)">2</div></div></div>
+  <div class="cardbox" style="margin-top:12px"><div class="row">
+    <div class="lbl">在标题栏显示无法读取音轨警告</div>
     <button class="chip" onclick="toast('已切换标题栏警告')">已开启</button></div></div>
   </div>`;
 
@@ -1023,7 +1005,17 @@ PAGES.settings = () => `<div class="header"><div class="h-row"><div class="h1">�
   <div class="sec">音频</div><div class="cardbox">
     <div class="row"><div class="lbl">音频引擎<div class="sub">media_kit (libmpv) — 格式最全，EQ 走 mpv 滤镜链</div></div>
       <div class="seg"><button class="active">media_kit</button><button>SoLoud</button></div></div>
-    <div class="row"><div class="lbl">均衡器 / 频谱</div><button class="chip" onclick="go('eq')">打开</button></div>
+    <div class="row"><div class="lbl">均衡器<div class="sub">10 段 EQ + 前置增益 + 预设</div></div>
+      <button class="chip" onclick="go('eq')">打开</button></div>
+  </div>
+  <div class="sec">频谱</div><div class="cardbox">
+    <div class="row"><div class="lbl">在全屏歌词中显示频谱<div class="sub">底栏 🎚 面板里始终可以查看</div></div>
+      <button class="chip" onclick="toast('已切换频谱显示')">已开启</button></div>
+    <div class="row"><div class="lbl">频谱样式</div>
+      <div class="seg"><button class="active">柱状</button><button>折线</button><button>镜像</button></div></div>
+    <div class="row"><div class="lbl">频段数量</div><div style="color:var(--on-var)">48</div></div>
+    <div class="row"><div class="lbl">下落平滑</div><div style="color:var(--on-var)">0.14</div></div>
+    <div class="row"><div class="lbl">峰值保持</div><button class="chip" onclick="toast('已切换峰值保持')">已开启</button></div>
   </div>
   <div class="sec">关于</div><div class="cardbox"><div class="row">
     <div class="lbl">Still<div class="sub">版本 1.0.2 · Flutter · Material Design 3 · Windows / Linux / macOS</div></div>
@@ -1452,7 +1444,6 @@ $('lyrSetBtn').onclick=()=>{ closeNP(); go('settings'); };
 $('transBtn').onclick=toggleTrans; $('transBtn2').onclick=toggleTrans;
 $('dlBtn').onclick=toggleDesktopLyrics; $('dlBtn2').onclick=toggleDesktopLyrics;
 $('eqBtn').onclick=()=>go('eq');
-$('favBtn').onclick=e=>{ e.target.textContent = e.target.textContent==='♡'?'♥':'♡'; };
 $('repeatBtn').onclick=e=>{ const m=['🔁','🔂','🔀','➡']; const i=m.indexOf(e.target.textContent);
   e.target.textContent=m[(i+1)%m.length]; toast(['列表循环','单曲循环','随机播放','顺序播放'][(i+1)%m.length]); };
 $('dlLock').onclick=e=>{ dlLocked=!dlLocked; e.target.textContent = dlLocked?'🔒':'🔓';
@@ -1487,7 +1478,6 @@ function renderQueue(){
       <button class="iconbtn" title="播放所选" onclick="toast('播放所选 '+QSEL.size+' 首')">▶</button>
       <button class="iconbtn" title="下一首播放" onclick="toast('已插入下一首播放')">⏭</button>
       <button class="iconbtn" title="加入歌单" onclick="toast('已加入歌单')">➕</button>
-      <button class="iconbtn" title="加入我喜欢的" onclick="toast('已加入我喜欢的')">♡</button>
       <button class="iconbtn" title="从播放列表移除" onclick="qRemoveSel()">🗑</button>`;
   $('qList').innerHTML = QUEUE.map((id,i)=>{ const s=SONGS.find(x=>x.id===id); if(!s) return '';
     const sel=QSEL.has(id);
@@ -1519,7 +1509,6 @@ window.addEventListener('drop',e=>{ e.preventDefault(); dragDepth=0; $('dropmask
 
 window.addEventListener('resize',layout);
 document.addEventListener('keydown',e=>{
-  if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='f'){ e.preventDefault(); openGlobalSearch(); return; }
   if(document.getElementById('gsearch').classList.contains('show')){
     if(e.key==='Escape') closeGlobalSearch();
     if(e.key==='Enter'){ const first=document.querySelector('#gsBody .gs-item'); if(first) first.click(); }

@@ -82,12 +82,6 @@ class UnreadablePage extends StatelessWidget {
           ),
           child: const Text('返回音乐库'),
         ),
-        const SizedBox(width: 6),
-        IconButton(
-          tooltip: '重新检查',
-          icon: const Icon(Icons.refresh_rounded),
-          onPressed: library.recheckUnreadable,
-        ),
       ],
     );
   }
