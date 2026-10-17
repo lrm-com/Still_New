@@ -211,3 +211,6 @@
 
 ### 13.3 歌单链路实跑（Xvfb）
 侧栏「+」→ 新建歌单对话框 → 歌曲右键菜单（与原项目一致：专辑/艺术家 → 添加到歌单 → 插播三项 → 复制地址 Ctrl+C / 音轨信息 Alt+I → 从音乐库中移除）→「添加到歌单」子面板 → 歌单页显示 1 首并带「创建于 … · 可在列表中拖动排序」。证据：`docs/shots/v8_song_context_menu.png`、`docs/shots/v8_playlist_flow.png`。
+
+> ⚠️ CI 文件的位置：当前 push 用的 PAT 没有 `workflow` 权限，GitHub 拒绝直接写入 `.github/workflows/`。工作流因此暂存为 **`docs/ci/ci.yml`**，在本地执行
+> `mkdir -p .github/workflows && cp docs/ci/ci.yml .github/workflows/ci.yml` 并用带 `workflow` scope 的令牌（或网页端 UI）提交即可启用。
