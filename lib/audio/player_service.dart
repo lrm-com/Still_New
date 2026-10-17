@@ -172,8 +172,13 @@ class PlayerService extends ChangeNotifier {
     await playQueue(list, startIndex: idx < 0 ? 0 : idx);
   }
 
+  /// 每次切歌自增；异步任务（开流 / 载歌词 / 取色）回来后比对它，
+  /// 过期的结果直接丢弃，否则快速连续切歌会把上一首的歌词贴到当前歌上。
+  int _playToken = 0;
+
   Future<void> _playAt(int index) async {
     if (index < 0 || index >= _queue.length) return;
+    final token = ++_playToken;
     _index = index;
     _current = _queue[index];
     _position = Duration.zero;
@@ -183,13 +188,16 @@ class PlayerService extends ChangeNotifier {
     notifyListeners();
 
     await _engine!.open(_current!.path);
+    if (token != _playToken) return;
     await _engine!.setSpeed(_settings.playbackRate);
-    await _loadLyrics();
-    unawaited(_updateCoverAccent());
+    if (token != _playToken) return;
+    await _loadLyrics(token: token);
+    if (token != _playToken) return;
+    unawaited(_updateCoverAccent(token: token));
   }
 
   /// 封面自动取色 → 写入设置，主题随当前封面变化（AccentMode.cover）
-  Future<void> _updateCoverAccent() async {
+  Future<void> _updateCoverAccent({int? token}) async {
     if (_settings.accentMode != AccentMode.cover) return;
     final path = _current?.coverPath;
     if (path == null) {
@@ -197,13 +205,18 @@ class PlayerService extends ChangeNotifier {
       return;
     }
     final color = await CoverAccent.fromFile(path);
+    if (token != null && token != _playToken) return;
     if (color != null) _settings.coverAccent = color;
   }
 
-  Future<void> _loadLyrics() async {
+  Future<void> _loadLyrics({int? token}) async {
     final song = _current;
     if (song == null) return;
-    _lyricSources = await _lyricsService.load(song);
+    final sources = await _lyricsService.load(song);
+    // 载入期间已经切歌 → 丢弃这次结果，避免把别的歌的歌词贴上来
+    if (token != null && token != _playToken) return;
+    if (_current?.path != song.path) return;
+    _lyricSources = sources;
     final preferred = _settings.lyricSourceOf(song.path);
     _lyrics = _lyricSources.firstWhere(
       (s) => s.id == preferred,
@@ -225,7 +238,7 @@ class PlayerService extends ChangeNotifier {
   Future<void> reloadLyrics() async {
     if (_current == null) return;
     _lyricsService.invalidate(_current!.path);
-    await _loadLyrics();
+    await _loadLyrics(token: _playToken);
   }
 
   Future<void> toggle() async {

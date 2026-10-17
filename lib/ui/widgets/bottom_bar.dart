@@ -8,9 +8,11 @@ import '../../services/settings_service.dart';
 import '../nav.dart';
 import '../now_playing/cover_layer.dart';
 import '../now_playing/now_playing_controller.dart';
+import '../../audio/audio_engine.dart' show kEqPresets;
 import 'popover.dart';
 import 'queue_panel.dart';
 import 'slider_marks.dart';
+import 'spectrum.dart';
 import 'song_tile.dart' show formatDuration;
 
 const double kBottomBarHeight = 94;
@@ -171,12 +173,7 @@ class BottomBar extends StatelessWidget {
                           onPressed: () =>
                               DesktopLyricsController.instance.toggle(context),
                         ),
-                        IconButton(
-                          tooltip: '均衡器 / 频谱',
-                          icon: const Icon(Icons.graphic_eq_rounded),
-                          color: settings.eqEnabled ? scheme.primary : null,
-                          onPressed: () => AppNav.nav.pushNamed('/eq'),
-                        ),
+                        const _EqButton(),
                         const _SpeedButton(),
                         const _VolumeButton(),
                       const _QueueButton(),
@@ -632,5 +629,185 @@ class _FooterInfoButton extends StatelessWidget {
       case 'info':
         AppNav.openTrackInfo(song);
     }
+  }
+}
+
+
+/// 均衡器 / 频谱按钮：贴着按钮弹出的小面板（与倍速、音量同一套交互）。
+/// 面板里直接给出实时频谱、EQ 总开关、预设与样式切换，
+/// 需要细调时再从「打开完整均衡器」进整页。
+class _EqButton extends StatefulWidget {
+  const _EqButton();
+
+  @override
+  State<_EqButton> createState() => _EqButtonState();
+}
+
+class _EqButtonState extends State<_EqButton> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final settings = context.watch<SettingsService>();
+    final active = _open || settings.eqEnabled;
+    return Tooltip(
+      message: '均衡器 / 频谱',
+      child: Builder(builder: (btnCtx) {
+        return InkWell(
+          customBorder: const CircleBorder(),
+          onTap: () async {
+            setState(() => _open = true);
+            await showPopover(
+              context: btnCtx,
+              width: 380,
+              builder: (ctx) => const _EqPanel(),
+            );
+            if (mounted) setState(() => _open = false);
+          },
+          child: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border:
+                  Border.all(color: _open ? scheme.primary : Colors.transparent),
+            ),
+            child: Icon(
+              Icons.graphic_eq_rounded,
+              size: 20,
+              color: active ? scheme.primary : scheme.onSurfaceVariant,
+            ),
+          ),
+        );
+      }),
+    );
+  }
+}
+
+class _EqPanel extends StatelessWidget {
+  const _EqPanel();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final settings = context.watch<SettingsService>();
+    final player = context.watch<PlayerService>();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text('均衡器',
+                  style: theme.textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w700)),
+              const Spacer(),
+              Switch(
+                value: settings.eqEnabled,
+                onChanged: (v) {
+                  settings.eqEnabled = v;
+                  player.applyEq();
+                },
+              ),
+            ],
+          ),
+          // 实时频谱
+          Container(
+            margin: const EdgeInsets.only(top: 4, bottom: 10),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SpectrumView(
+                  engine: player.engine,
+                  playing: player.playing,
+                  bars: settings.spectrumBars,
+                  height: 64,
+                  style: settings.spectrumStyle,
+                  smoothing: settings.spectrumSmoothing,
+                  peakHold: settings.spectrumPeakHold,
+                ),
+                if (!player.engine.supportsSpectrum)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text('当前音频引擎不提供 FFT 数据，显示为包络动画',
+                        style: theme.textTheme.labelSmall
+                            ?.copyWith(color: scheme.onSurfaceVariant)),
+                  ),
+              ],
+            ),
+          ),
+          // 频谱样式
+          Row(
+            children: [
+              Text('频谱样式',
+                  style: TextStyle(
+                      fontSize: 12, color: scheme.onSurfaceVariant)),
+              const Spacer(),
+              SegmentedButton<SpectrumStyle>(
+                showSelectedIcon: false,
+                style: const ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                segments: [
+                  for (final st in SpectrumStyle.values)
+                    ButtonSegment(
+                        value: st,
+                        icon: Icon(st.icon, size: 16),
+                        tooltip: st.label),
+                ],
+                selected: {settings.spectrumStyle},
+                onSelectionChanged: (v) => settings.spectrumStyle = v.first,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          // 预设
+          SizedBox(
+            height: 34,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final e in kEqPresets.entries)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(e.key, style: const TextStyle(fontSize: 12)),
+                      selected: settings.eqPreset == e.key,
+                      onSelected: (_) {
+                        settings.eqPreset = e.key;
+                        settings.eqGains = [...e.value];
+                        player.applyEq();
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              icon: const Icon(Icons.tune_rounded, size: 18),
+              label: const Text('打开完整均衡器'),
+              onPressed: () {
+                Navigator.of(context).pop();
+                AppNav.nav.pushNamed('/eq');
+              },
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

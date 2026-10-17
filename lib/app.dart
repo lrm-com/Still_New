@@ -1,4 +1,3 @@
-import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -16,43 +15,24 @@ class StillApp extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsService>();
 
-    return DynamicColorBuilder(
-      builder: (lightDynamic, darkDynamic) {
-        // 强调色来源：手动种子色 / 封面自动取色（AccentMode.cover）
-        final seed = settings.effectiveSeed;
-        final useDynamic = settings.useSystemAccent &&
-            settings.accentMode == AccentMode.manual &&
-            lightDynamic != null;
-        final light = useDynamic
-            ? lightDynamic.harmonized()
-            : ColorScheme.fromSeed(seedColor: seed);
-        final dark = (settings.useSystemAccent &&
-                settings.accentMode == AccentMode.manual &&
-                darkDynamic != null)
-            ? darkDynamic.harmonized()
-            : ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark);
+    // 配色来源严格对齐原项目：手动强调色 或 封面自动取色，没有系统动态取色。
+    final seed = settings.effectiveSeed;
+    final lightTheme = _buildTheme(ColorScheme.fromSeed(seedColor: seed), false);
+    final darkTheme = _buildTheme(
+      ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark),
+      true,
+    );
 
-        final lightTheme = _buildTheme(light, false);
-        final darkTheme = _buildTheme(
-          settings.amoledDark
-              ? dark.copyWith(
-                  surface: Colors.black, surfaceContainerLowest: Colors.black)
-              : dark,
-          true,
-        );
-
-        return MaterialApp(
-          title: '$kAppName $kAppVersion',
-          debugShowCheckedModeBanner: false,
-          themeMode: settings.themeMode,
-          theme: lightTheme,
-          darkTheme: darkTheme,
-          // 换歌 → 封面取色 → 种子色变化时，整套配色做补间过渡而不是硬切
-          themeAnimationDuration: accentTransition,
-          themeAnimationCurve: Curves.easeOutCubic,
-          home: const AppShell(),
-        );
-      },
+    return MaterialApp(
+      title: '$kAppName $kAppVersion',
+      debugShowCheckedModeBanner: false,
+      themeMode: settings.themeMode,
+      theme: lightTheme,
+      darkTheme: darkTheme,
+      // 换歌 → 封面取色 → 种子色变化时，整套配色做补间过渡而不是硬切
+      themeAnimationDuration: accentTransition,
+      themeAnimationCurve: Curves.easeOutCubic,
+      home: const AppShell(),
     );
   }
 

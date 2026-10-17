@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import 'package:provider/provider.dart';
 import '../audio/player_service.dart';
 import '../models/models.dart';
 import '../services/settings_service.dart';
+import 'lyrics_channel.dart';
 
 /// 主窗口侧的桌面歌词控制器：
 /// 负责创建 / 销毁子窗口，并把「当前歌曲 + 当前歌词行 + 播放状态」推送过去；
@@ -18,12 +20,14 @@ class DesktopLyricsController {
   static final DesktopLyricsController instance = DesktopLyricsController._();
 
   int? _windowId;
+  Process? _proc;
+  StreamSubscription<String>? _procOut;
   PlayerService? _player;
   SettingsService? _settings;
   Timer? _pump;
   String _lastPayload = '';
 
-  bool get isOpen => _windowId != null;
+  bool get isOpen => _windowId != null || _proc != null;
 
   Future<void> toggle(BuildContext context) async {
     final player = context.read<PlayerService>();
@@ -42,6 +46,68 @@ class DesktopLyricsController {
     _player = player;
     _settings = settings;
 
+    if (settings.desktopLyricStandalone) {
+      await _openProcess(settings);
+    } else {
+      await _openMultiWindow(settings);
+    }
+
+    // 60ms 推送一次（内容未变则跳过）——逐字高亮需要较密的刷新
+    _pump = Timer.periodic(const Duration(milliseconds: 60), (_) => _push());
+    _push(force: true);
+  }
+
+  // -------------------------------------------------------- 独立进程模式（默认）
+  //
+  // 歌词窗口 = 本程序的另一个进程（`still --desktop-lyrics`）。
+  // 这样每个进程只有一个 Flutter 引擎、一个窗口：
+  // * Linux 不会出现两个引擎抢 GL 上下文导致的 `BadAccess (GLX)` 闪退；
+  // * Windows 的 window_manager 不会误把主窗口设成无边框 / 透明 / 置顶；
+  // * 子进程万一崩了也只是歌词窗口没了，主窗口不受牵连。
+  Future<void> _openProcess(SettingsService settings) async {
+    final frame = '--frame=${settings.desktopLyricX},${settings.desktopLyricY},'
+        '${settings.desktopLyricW},${settings.desktopLyricH}';
+    final proc = await Process.start(
+      Platform.resolvedExecutable,
+      ['--desktop-lyrics', frame],
+      environment: {'STILL_DESKTOP_LYRICS': '1'},
+    );
+    _proc = proc;
+    _procOut = proc.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen(_onProcessLine);
+    proc.stderr.drain<void>().catchError((_) {});
+    unawaited(proc.exitCode.then((code) {
+      debugPrint('[DesktopLyrics] 子进程退出 code=$code');
+      if (_proc == proc) {
+        _proc = null;
+        _pump?.cancel();
+        _pump = null;
+        _settings?.desktopLyricOpen = false;
+      }
+    }));
+  }
+
+  void _onProcessLine(String line) {
+    if (!line.startsWith(kLyricsLinePrefix)) {
+      if (line.trim().isNotEmpty) debugPrint('[DesktopLyrics/child] $line');
+      return;
+    }
+    try {
+      final map = (jsonDecode(line.substring(kLyricsLinePrefix.length)) as Map)
+          .cast<String, dynamic>();
+      _handleFromChild(
+        MethodCall(map['method'] as String? ?? '', map['args']),
+        -1,
+      );
+    } catch (e) {
+      debugPrint('[DesktopLyrics] 解析子进程消息失败: $e');
+    }
+  }
+
+  // ------------------------------------------- 同进程多窗口模式（兼容保留，不推荐）
+  Future<void> _openMultiWindow(SettingsService settings) async {
     final window = await DesktopMultiWindow.createWindow(jsonEncode({
       'type': 'desktop_lyrics',
       ..._style(settings),
@@ -56,15 +122,32 @@ class DesktopLyricsController {
     await window.show();
 
     DesktopMultiWindow.setMethodHandler(_handleFromChild);
-
-    // 60ms 推送一次（内容未变则跳过）——逐字高亮需要较密的刷新
-    _pump = Timer.periodic(const Duration(milliseconds: 60), (_) => _push());
-    _push(force: true);
   }
 
   Future<void> close() async {
     _pump?.cancel();
     _pump = null;
+    _lastPayload = '';
+
+    final proc = _proc;
+    _proc = null;
+    if (proc != null) {
+      try {
+        proc.stdin.writeln('$kLyricsLinePrefix{"__close":true}');
+        await proc.stdin.flush();
+      } catch (_) {}
+      // 给子进程 600ms 自己退出，超时再强杀
+      await Future.any([
+        proc.exitCode,
+        Future<int>.delayed(const Duration(milliseconds: 600), () {
+          proc.kill();
+          return -1;
+        }),
+      ]);
+      await _procOut?.cancel();
+      _procOut = null;
+    }
+
     final id = _windowId;
     _windowId = null;
     if (id != null) {
@@ -79,6 +162,7 @@ class DesktopLyricsController {
   /// 外观参数（与设置页里的桌面歌词选项一一对应）
   Map<String, dynamic> _style(SettingsService s) => {
         'locked': s.desktopLyricLocked,
+        'opaque': s.desktopLyricOpaque,
         'doubleLine': s.desktopLyricDoubleLine,
         'showTranslation': s.desktopLyricShowTranslation,
         'wordByWord': s.desktopLyricWordByWord,
@@ -93,9 +177,12 @@ class DesktopLyricsController {
 
   Future<void> _push({bool force = false}) async {
     final id = _windowId;
+    final proc = _proc;
     final player = _player;
     final settings = _settings;
-    if (id == null || player == null || settings == null) return;
+    if ((id == null && proc == null) || player == null || settings == null) {
+      return;
+    }
 
     final idx = player.lyricIndex;
     final lines = player.lyrics.lines;
@@ -136,7 +223,11 @@ class DesktopLyricsController {
     if (!force && payload == _lastPayload) return;
     _lastPayload = payload;
     try {
-      await DesktopMultiWindow.invokeMethod(id, 'update', payload);
+      if (proc != null) {
+        proc.stdin.writeln('$kLyricsLinePrefix$payload');
+      } else if (id != null) {
+        await DesktopMultiWindow.invokeMethod(id, 'update', payload);
+      }
     } catch (e) {
       debugPrint('[DesktopLyrics] push failed: $e');
     }
@@ -173,6 +264,12 @@ class DesktopLyricsController {
           const steps = [18.0, 24.0, 28.0, 34.0, 42.0];
           final i = steps.indexWhere((e) => e >= s.desktopLyricFontSize);
           s.desktopLyricFontSize = steps[(i + 1) % steps.length];
+          await _push(force: true);
+        }
+      case 'opaque':
+        final s = _settings;
+        if (s != null) {
+          s.desktopLyricOpaque = !s.desktopLyricOpaque;
           await _push(force: true);
         }
       case 'translation':
