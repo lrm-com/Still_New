@@ -11,6 +11,7 @@ import '../../services/app_log.dart';
 import '../../services/settings_service.dart';
 import '../now_playing/lyric_preview.dart';
 import '../widgets/spectrum.dart';
+import '../widgets/color_picker_dialog.dart';
 import 'page_header.dart';
 
 /// 设置页：左侧 180px 标签栏 + 右侧内容（对齐原项目 settingsTab 布局）
@@ -322,7 +323,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           max: 0.8,
                           divisions: 16,
                           value: settings.desktopLyricPanelOpacity
-                              .clamp(0.0, 0.8),
+                              .clamp(0.0, 0.8).toDouble(),
                           label:
                               '${(settings.desktopLyricPanelOpacity * 100).round()}%',
                           onChanged: (v) =>
@@ -343,7 +344,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           max: 10,
                           divisions: 10,
                           value: settings.desktopLyricRevealSeconds
-                              .clamp(0.0, 10.0),
+                              .clamp(0.0, 10.0).toDouble(),
                           label:
                               '${settings.desktopLyricRevealSeconds.toStringAsFixed(0)}s',
                           onChanged: (v) =>
@@ -446,22 +447,35 @@ class _SettingsPageState extends State<SettingsPage> {
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          _ColorDot(
+                          _ColorSwatch(
+                            tooltip: '已唱颜色',
                             color: Color(settings.desktopLyricPlayedColor),
-                            onPick: (c) =>
-                                settings.desktopLyricPlayedColor = c.value,
+                            onPick: (c) => settings.desktopLyricPlayedColor = c.value,
                           ),
-                          _ColorDot(
+                          _ColorSwatch(
+                            tooltip: '未唱颜色',
                             color: Color(settings.desktopLyricPendingColor),
-                            onPick: (c) =>
-                                settings.desktopLyricPendingColor = c.value,
+                            onPick: (c) => settings.desktopLyricPendingColor = c.value,
                           ),
-                          _ColorDot(
+                          _ColorSwatch(
+                            tooltip: '描边颜色（含透明度）',
                             color: Color(settings.desktopLyricStrokeColor),
-                            onPick: (c) =>
-                                settings.desktopLyricStrokeColor = c.value,
+                            allowAlpha: true,
+                            onPick: (c) => settings.desktopLyricStrokeColor = c.value,
                           ),
                         ],
+                      ),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.border_color_rounded),
+                      title: const Text('描边粗细'),
+                      subtitle: Slider(
+                        min: 0,
+                        max: 10,
+                        divisions: 20,
+                        value: settings.desktopLyricStrokeWidth.clamp(0.0, 10.0).toDouble(),
+                        label: settings.desktopLyricStrokeWidth.toStringAsFixed(1),
+                        onChanged: (v) => settings.desktopLyricStrokeWidth = v,
                       ),
                     ),
                   ],
@@ -684,6 +698,13 @@ class _SettingsPageState extends State<SettingsPage> {
                         onSelectionChanged: (s) => settings.themeMode = s.first,
                       ),
                     ),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.dark_mode_outlined),
+                      title: const Text('纯黑深色模式（AMOLED）'),
+                      subtitle: const Text('仅在深色主题下将主要背景改为纯黑'),
+                      value: settings.pureBlackDarkMode,
+                      onChanged: (v) => settings.pureBlackDarkMode = v,
+                    ),
                     ListTile(
                       leading: const Icon(Icons.auto_fix_high_rounded),
                       title: const Text('主题强调色'),
@@ -708,24 +729,26 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                         ],
                       ),
-                      trailing: SegmentedButton<AccentMode>(
-                        showSelectedIcon: false,
-                        segments: const [
-                          ButtonSegment(
-                              value: AccentMode.manual, label: Text('手动')),
-                          ButtonSegment(
-                              value: AccentMode.cover, label: Text('跟随封面')),
+                      trailing: DropdownButton<AccentMode>(
+                        value: settings.accentMode,
+                        underline: const SizedBox.shrink(),
+                        items: [
+                          for (final mode in AccentMode.values)
+                            DropdownMenuItem(value: mode, child: Text(mode.label)),
                         ],
-                        selected: {settings.accentMode},
-                        onSelectionChanged: (v) => settings.accentMode = v.first,
+                        onChanged: (value) {
+                          if (value != null) settings.accentMode = value;
+                        },
                       ),
                     ),
                     if (settings.accentMode == AccentMode.manual)
                       ListTile(
                         leading: const Icon(Icons.palette_outlined),
                         title: const Text('主题色'),
+                        subtitle: Text(_colorHex(settings.seedColor)),
                         trailing: Wrap(
                           spacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             for (final c in const [
                               Color(0xFF4A6FF0),
@@ -735,23 +758,22 @@ class _SettingsPageState extends State<SettingsPage> {
                               Color(0xFFF2994A),
                               Color(0xFF00A6A6),
                             ])
-                              GestureDetector(
+                              _PaletteDot(
+                                color: c,
+                                selected: settings.seedColor.value == c.value,
                                 onTap: () => settings.seedColor = c,
-                                child: Container(
-                                  width: 26,
-                                  height: 26,
-                                  decoration: BoxDecoration(
-                                    color: c,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      width: 2,
-                                      color: settings.seedColor.value == c.value
-                                          ? theme.colorScheme.onSurface
-                                          : Colors.transparent,
-                                    ),
-                                  ),
-                                ),
                               ),
+                            IconButton(
+                              tooltip: '自定义主题色（HEX / RGB）',
+                              icon: const Icon(Icons.colorize_rounded),
+                              onPressed: () async {
+                                final color = await showColorPickerDialog(
+                                  context,
+                                  initialColor: settings.seedColor,
+                                );
+                                if (color != null) settings.seedColor = color;
+                              },
+                            ),
                           ],
                         ),
                       ),
@@ -780,77 +802,84 @@ class _Section extends StatelessWidget {
 }
 
 
-/// 设置页里的小色块：点一下从预置色里挑一个
-class _ColorDot extends StatelessWidget {
-  const _ColorDot({required this.color, required this.onPick});
+String _colorHex(Color color) =>
+    '#${color.value.toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}';
+
+class _PaletteDot extends StatelessWidget {
+  const _PaletteDot({
+    required this.color,
+    required this.selected,
+    required this.onTap,
+  });
 
   final Color color;
-  final ValueChanged<Color> onPick;
-
-  static const _palette = [
-    Color(0xFFFFFFFF),
-    Color(0xFFCCCCCC),
-    Color(0xFF000000),
-    Color(0xB0000000),
-    Color(0xFF00B7C3),
-    Color(0xFF00897B),
-    Color(0xFF4F8CFF),
-    Color(0xFFB388FF),
-    Color(0xFFFF8A65),
-    Color(0xFFFFD54F),
-    Color(0xFFEC407A),
-    Color(0xFF66BB6A),
-  ];
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 3),
+    final scheme = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: _colorHex(color),
       child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: () async {
-          final picked = await showDialog<Color>(
-            context: context,
-            builder: (c) => AlertDialog(
-              title: const Text('选择颜色'),
-              content: SizedBox(
-                width: 280,
-                child: Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: [
-                    for (final p in _palette)
-                      InkWell(
-                        borderRadius: BorderRadius.circular(20),
-                        onTap: () => Navigator.of(c).pop(p),
-                        child: Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            color: p,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                                color: Theme.of(c).dividerColor, width: 1),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          );
-          if (picked != null) onPick(picked);
-        },
+        customBorder: const CircleBorder(),
+        onTap: onTap,
         child: Container(
-          width: 22,
-          height: 22,
+          width: 26,
+          height: 26,
           decoration: BoxDecoration(
             color: color,
             shape: BoxShape.circle,
-            border: Border.all(color: Theme.of(context).dividerColor),
+            border: Border.all(
+              width: selected ? 2.5 : 1,
+              color: selected ? scheme.onSurface : scheme.outlineVariant,
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+class _ColorSwatch extends StatelessWidget {
+  const _ColorSwatch({
+    required this.tooltip,
+    required this.color,
+    required this.onPick,
+    this.allowAlpha = false,
+  });
+
+  final String tooltip;
+  final Color color;
+  final ValueChanged<Color> onPick;
+  final bool allowAlpha;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        child: Tooltip(
+          message: '$tooltip · ${_colorHex(color)}',
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: () async {
+              final picked = await showColorPickerDialog(
+                context,
+                initialColor: color,
+                allowAlpha: allowAlpha,
+              );
+              if (picked != null) onPick(picked);
+            },
+            child: Container(
+              width: 26,
+              height: 26,
+              decoration: BoxDecoration(
+                color: color,
+                shape: BoxShape.circle,
+                border: Border.all(color: Theme.of(context).dividerColor),
+              ),
+              child: const Icon(Icons.colorize_rounded, size: 14),
+            ),
+          ),
+        ),
+      );
 }

@@ -31,17 +31,22 @@ class SliderPresetMarks extends StatelessWidget {
       builder: (context, c) {
         final width = c.maxWidth;
         return SizedBox(
-          height: 22,
+          height: 30,
           child: Stack(
             children: [
               for (final v in values)
                 Builder(builder: (context) {
                   final on = (v - active).abs() < epsilon;
-                  final t = ((v - min) / (max - min)).clamp(0.0, 1.0);
+                  final t = ((v - min) / (max - min))
+                      .clamp(0.0, 1.0)
+                      .toDouble();
                   final label = format(v);
                   // 估算标签宽度做居中（避免首尾溢出）
-                  final w = label.length * 8.0 + 8;
-                  final left = (t * width - w / 2).clamp(0.0, width - w);
+                  final w = label.length * 10.0 + 12;
+                  final maxLeft = (width - w).clamp(0.0, double.infinity).toDouble();
+                  final left = (t * width - w / 2)
+                      .clamp(0.0, maxLeft)
+                      .toDouble();
                   return Positioned(
                     left: left,
                     top: 0,
@@ -50,12 +55,12 @@ class SliderPresetMarks extends StatelessWidget {
                       borderRadius: BorderRadius.circular(6),
                       onTap: () => onSelect(v),
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        padding: const EdgeInsets.symmetric(vertical: 3),
                         child: Text(
                           label,
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 16,
                             fontWeight: on ? FontWeight.w800 : FontWeight.w600,
                             color: on ? scheme.primary : scheme.onSurfaceVariant,
                           ),

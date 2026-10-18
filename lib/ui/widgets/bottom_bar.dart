@@ -12,6 +12,7 @@ import '../../audio/audio_engine.dart' show kEqPresets;
 import 'popover.dart';
 import 'queue_panel.dart';
 import 'slider_marks.dart';
+import 'still_slider.dart';
 import 'spectrum.dart';
 import 'song_tile.dart' show formatDuration;
 
@@ -29,162 +30,246 @@ class BottomBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final player = context.watch<PlayerService>();
-    final settings = context.watch<SettingsService>();
-    final np = context.watch<NowPlayingController>();
-    final song = player.current;
-
     return Container(
       height: kBottomBarHeight,
       decoration: BoxDecoration(
         color: scheme.surfaceContainer,
-        border: Border(top: BorderSide(color: scheme.outlineVariant.withOpacity(0.6))),
+        border: Border(
+          top: BorderSide(color: scheme.outlineVariant.withOpacity(0.6)),
+        ),
       ),
       child: Column(
         children: [
-          // ---------------- 进度条（贴着底栏顶边） ----------------
-          SizedBox(
-            height: 10,
-            child: SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 3,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
-                overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
-              ),
-              child: Slider(
-                value: player.progress.clamp(0.0, 1.0),
-                onChanged:
-                    song == null ? null : (v) => player.seek(player.duration * v),
-              ),
-            ),
-          ),
+          const _FooterProgress(),
           Expanded(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
               child: Row(
                 children: [
-                  // ============ 左：封面槽 + 歌曲信息 ============
-                  // 固定宽度：封面飞行动画的落点坐标依赖这个槽位
-                  SizedBox(
-                    width: 310,
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        // 封面槽：全屏 cover/mix 模式下封面飞走，这里留空
-                        const Align(
-                          alignment: Alignment.centerLeft,
-                          child: FooterCoverSlot(size: 56),
-                        ),
-                        // 文字信息：封面飞走时整体左移 68px（对齐原项目）
-                        // 点击标题 / 艺术家同样开关全屏歌词（封面可能已飞走）
-                        AnimatedPositioned(
-                          duration: kCoverMoveDuration,
-                          curve: kCoverMoveCurve,
-                          left: np.footerSlotTakenOver ? 0 : 68,
-                          right: 0,
-                          top: 0,
-                          bottom: 0,
-                          // 原项目空闲态显示「静听 / 此刻有声」(IDLE_TRACK_INFO)
-                          child: song == null
-                              ? Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text('静听',
-                                        style: theme.textTheme.bodyMedium
-                                            ?.copyWith(
-                                                fontWeight: FontWeight.w600)),
-                                    Text('此刻有声',
-                                        style: theme.textTheme.bodySmall
-                                            ?.copyWith(
-                                                color:
-                                                    scheme.onSurfaceVariant)),
-                                  ],
-                                )
-                              : _FooterInfoButton(
-                                  song: song,
-                                  onTap: np.toggle,
-                                  open: np.isOpen,
-                                ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // ============ 中：时间 + 传输控制 ============
-                  Expanded(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(formatDuration(player.position),
-                            style: theme.textTheme.labelSmall
-                                ?.copyWith(color: scheme.onSurfaceVariant)),
-                        const SizedBox(width: 14),
-                        IconButton(
-                          tooltip: player.mode.label,
-                          icon: Icon(player.mode.icon),
-                          color: player.mode == PlayMode.sequential
-                              ? null
-                              : scheme.primary,
-                          onPressed: player.cycleMode,
-                        ),
-                        IconButton(
-                          tooltip: '上一首',
-                          icon: const Icon(Icons.skip_previous_rounded),
-                          onPressed: player.previous,
-                        ),
-                        IconButton.filled(
-                          iconSize: 26,
-                          style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
-                          icon: Icon(player.playing
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded),
-                          onPressed: player.toggle,
-                        ),
-                        IconButton(
-                          tooltip: '下一首',
-                          icon: const Icon(Icons.skip_next_rounded),
-                          onPressed: () => player.next(),
-                        ),
-                        IconButton(
-                          tooltip: '停止',
-                          icon: const Icon(Icons.stop_rounded),
-                          onPressed: song == null ? null : player.stop,
-                        ),
-                        const SizedBox(width: 14),
-                        Text(formatDuration(player.duration),
-                            style: theme.textTheme.labelSmall
-                                ?.copyWith(color: scheme.onSurfaceVariant)),
-                      ],
-                    ),
-                  ),
-
-                  // ============ 右：工具 ============
-                  // 不写死宽度：按钮数量随功能增减，写死会在窄窗口下溢出
-                  // （曾因 width:310 而实际需要 336 导致 26px overflow）
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                        TranslationButton(player: player),
-                        IconButton(
-                          tooltip: '桌面歌词',
-                          icon: const Icon(Icons.subtitles_outlined),
-                          color: settings.desktopLyricOpen ? scheme.primary : null,
-                          onPressed: () =>
-                              DesktopLyricsController.instance.toggle(context),
-                        ),
-                        const _EqButton(),
-                        const _SpeedButton(),
-                        const _VolumeButton(),
-                      const _QueueButton(),
-                    ],
-                  ),
+                  const _FooterInfoArea(),
+                  const Expanded(child: _TransportCluster()),
+                  const _FooterTools(),
                 ],
               ),
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The seek position updates frequently; isolate it so it never rebuilds the
+/// transport buttons, volume/EQ controls, queue button or cover animation.
+class _FooterProgress extends StatefulWidget {
+  const _FooterProgress();
+
+  @override
+  State<_FooterProgress> createState() => _FooterProgressState();
+}
+
+class _FooterProgressState extends State<_FooterProgress> {
+  bool _thumbVisible = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.select<PlayerService, (double, Duration, bool)>(
+      (player) => (player.progress, player.duration, player.current != null),
+    );
+    final player = context.read<PlayerService>();
+    void reveal(bool value) {
+      if (_thumbVisible != value) setState(() => _thumbVisible = value);
+    }
+    return MouseRegion(
+      onEnter: (_) => reveal(true),
+      onExit: (_) => reveal(false),
+      child: SizedBox(
+        height: 10,
+        child: StillSlider(
+          compact: true,
+          showThumb: _thumbVisible,
+          value: state.$1.clamp(0.0, 1.0).toDouble(),
+          onChanged: state.$3 ? (value) => player.seek(state.$2 * value) : null,
+          onChangeStart: (_) => reveal(true),
+        ),
+      ),
+    );
+  }
+}
+
+class _FooterInfoArea extends StatelessWidget {
+  const _FooterInfoArea();
+
+  @override
+  Widget build(BuildContext context) {
+    final song = context.select<PlayerService, Song?>((player) => player.current);
+    final flags = context.select<NowPlayingController, (bool, bool)>(
+      (controller) => (controller.footerSlotTakenOver, controller.isOpen),
+    );
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return SizedBox(
+      width: 310,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: FooterCoverSlot(size: 56),
+          ),
+          AnimatedPositioned(
+            duration: kCoverMoveDuration,
+            curve: kCoverMoveCurve,
+            left: flags.$1 ? 0 : 68,
+            right: 0,
+            top: 0,
+            bottom: 0,
+            child: song == null
+                ? Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('静听',
+                          style: theme.textTheme.bodyMedium
+                              ?.copyWith(fontWeight: FontWeight.w600)),
+                      Text('此刻有声',
+                          style: theme.textTheme.bodySmall
+                              ?.copyWith(color: scheme.onSurfaceVariant)),
+                    ],
+                  )
+                : _FooterInfoButton(
+                    song: song,
+                    onTap: context.read<NowPlayingController>().toggle,
+                    open: flags.$2,
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TransportCluster extends StatelessWidget {
+  const _TransportCluster();
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: const [
+          _PositionLabel(),
+          SizedBox(width: 14),
+          _TransportButtons(),
+          SizedBox(width: 14),
+          _DurationLabel(),
+        ],
+      );
+}
+
+class _PositionLabel extends StatelessWidget {
+  const _PositionLabel();
+
+  @override
+  Widget build(BuildContext context) {
+    final position = context.select<PlayerService, Duration>((p) => p.position);
+    return Text(
+      formatDuration(position),
+      style: Theme.of(context)
+          .textTheme
+          .labelSmall
+          ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+    );
+  }
+}
+
+class _DurationLabel extends StatelessWidget {
+  const _DurationLabel();
+
+  @override
+  Widget build(BuildContext context) {
+    final duration = context.select<PlayerService, Duration>((p) => p.duration);
+    return Text(
+      formatDuration(duration),
+      style: Theme.of(context)
+          .textTheme
+          .labelSmall
+          ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+    );
+  }
+}
+
+class _TransportButtons extends StatelessWidget {
+  const _TransportButtons();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.select<PlayerService, (PlayMode, bool, bool)>(
+      (p) => (p.mode, p.playing, p.current != null),
+    );
+    final player = context.read<PlayerService>();
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          tooltip: state.$1.label,
+          icon: Icon(state.$1.icon),
+          color: state.$1 == PlayMode.sequential ? null : scheme.primary,
+          onPressed: player.cycleMode,
+        ),
+        IconButton(
+          tooltip: '上一首',
+          icon: const Icon(Icons.skip_previous_rounded),
+          onPressed: player.previous,
+        ),
+        IconButton.filled(
+          iconSize: 26,
+          style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
+          icon: Icon(state.$2 ? Icons.pause_rounded : Icons.play_arrow_rounded),
+          onPressed: player.toggle,
+        ),
+        IconButton(
+          tooltip: '下一首',
+          icon: const Icon(Icons.skip_next_rounded),
+          onPressed: () => player.next(),
+        ),
+        IconButton(
+          tooltip: '停止',
+          icon: const Icon(Icons.stop_rounded),
+          onPressed: state.$3 ? player.stop : null,
+        ),
+      ],
+    );
+  }
+}
+
+class _FooterTools extends StatelessWidget {
+  const _FooterTools();
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: const [
+          _DesktopLyricsButton(),
+          _EqButton(),
+          _SpeedButton(),
+          _VolumeButton(),
+          _QueueButton(),
+        ],
+      );
+}
+
+class _DesktopLyricsButton extends StatelessWidget {
+  const _DesktopLyricsButton();
+
+  @override
+  Widget build(BuildContext context) {
+    final open = context.select<SettingsService, bool>((s) => s.desktopLyricOpen);
+    final scheme = Theme.of(context).colorScheme;
+    return IconButton(
+      tooltip: '桌面歌词',
+      icon: const Icon(Icons.subtitles_outlined),
+      color: open ? scheme.primary : null,
+      onPressed: () => DesktopLyricsController.instance.toggle(context),
     );
   }
 }
@@ -243,7 +328,7 @@ class _SpeedButtonState extends State<_SpeedButton> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final rate = context.watch<SettingsService>().playbackRate;
+    final rate = context.select<SettingsService, double>((s) => s.playbackRate);
     final accent = _open || (rate - 1).abs() > 0.001;
     return Tooltip(
       message: '倍速',
@@ -298,9 +383,10 @@ class _SpeedPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = context.watch<SettingsService>();
+    final rate = context.select<SettingsService, double>((s) => s.playbackRate)
+        .clamp(0.1, 3.0)
+        .toDouble();
     final player = context.read<PlayerService>();
-    final rate = s.playbackRate.clamp(0.1, 3.0);
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
       child: Column(
@@ -310,25 +396,20 @@ class _SpeedPanel extends StatelessWidget {
           Text('播放速度',
               style: Theme.of(context)
                   .textTheme
-                  .titleSmall
-                  ?.copyWith(fontWeight: FontWeight.w700)),
+                  .titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w800)),
           Text(formatRate(rate),
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600)),
           const SizedBox(height: 10),
-          SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              trackHeight: 4,
-              overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-            ),
-            child: Slider(
-              min: 0.1,
-              max: 3.0,
-              divisions: 29,
-              value: rate,
-              label: formatRate(rate),
-              onChanged: (v) => player.setRate(double.parse(v.toStringAsFixed(2))),
-            ),
+          StillSlider(
+            min: 0.1,
+            max: 3.0,
+            divisions: 29,
+            value: rate,
+            label: formatRate(rate),
+            onChanged: (v) => player.setRate(double.parse(v.toStringAsFixed(2))),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -361,8 +442,10 @@ class _VolumeButtonState extends State<_VolumeButton> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final settings = context.watch<SettingsService>();
-    final muted = settings.muted || settings.volume == 0;
+    final volumeState = context.select<SettingsService, (double, bool)>(
+        (s) => (s.volume, s.muted));
+    final volume = volumeState.$1;
+    final muted = volumeState.$2 || volume == 0;
     return Tooltip(
       message: '音量',
       child: Builder(builder: (btnCtx) {
@@ -388,7 +471,7 @@ class _VolumeButtonState extends State<_VolumeButton> {
             child: Icon(
               muted
                   ? Icons.volume_off_rounded
-                  : settings.volume < 45
+                  : volume < 45
                       ? Icons.volume_down_rounded
                       : Icons.volume_up_rounded,
               size: 20,
@@ -407,10 +490,12 @@ class _VolumePanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final settings = context.watch<SettingsService>();
+    final volumeState = context.select<SettingsService, (double, bool)>(
+        (s) => (s.volume, s.muted));
     final player = context.read<PlayerService>();
-    final muted = settings.muted || settings.volume == 0;
-    final value = muted ? 0.0 : settings.volume.clamp(0, 100).toDouble();
+    final volume = volumeState.$1;
+    final muted = volumeState.$2 || volume == 0;
+    final value = muted ? 0.0 : volume.clamp(0.0, 100.0).toDouble();
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 12, 16, 12),
       child: Row(
@@ -432,17 +517,12 @@ class _VolumePanel extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 4,
-                overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-              ),
-              child: Slider(
-                value: value,
-                max: 100,
-                label: '${value.round()}%',
-                onChanged: player.setVolume,
-              ),
+            child: StillSlider(
+              value: value,
+              max: 100,
+              divisions: 100,
+              label: '${value.round()}%',
+              onChanged: player.setVolume,
             ),
           ),
           const SizedBox(width: 6),
@@ -457,32 +537,6 @@ class _VolumePanel extends StatelessWidget {
                     fontSize: 20, fontWeight: FontWeight.w900)),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// 歌词翻译按钮。没有翻译的歌曲按钮变灰且不可点击。
-class TranslationButton extends StatelessWidget {
-  const TranslationButton({super.key, required this.player});
-
-  final PlayerService player;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final enabled = player.hasTranslation;
-    final on = player.translationEnabled;
-    return Tooltip(
-      message: enabled ? (on ? '关闭歌词翻译' : '显示歌词翻译') : '该歌曲没有翻译',
-      child: AnimatedOpacity(
-        duration: const Duration(milliseconds: 180),
-        opacity: enabled ? 1 : 0.38,
-        child: IconButton(
-          icon: const Icon(Icons.translate_rounded),
-          color: on ? scheme.primary : scheme.onSurfaceVariant,
-          onPressed: enabled ? player.toggleTranslation : null,
-        ),
       ),
     );
   }
@@ -649,8 +703,8 @@ class _EqButtonState extends State<_EqButton> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final settings = context.watch<SettingsService>();
-    final active = _open || settings.eqEnabled;
+    final eqEnabled = context.select<SettingsService, bool>((s) => s.eqEnabled);
+    final active = _open || eqEnabled;
     return Tooltip(
       message: '均衡器 / 频谱',
       child: Builder(builder: (btnCtx) {

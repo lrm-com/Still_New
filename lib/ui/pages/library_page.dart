@@ -95,7 +95,7 @@ class LibraryPage extends StatelessWidget {
                     InkWell(
                       onTap: library.scanning ? null : library.rescan,
                       child: Text(
-                        library.scanning ? '正在刷新...' : '刷新音乐库',
+                        '刷新音乐库',
                         style: TextStyle(
                           fontSize: 13,
                           color: library.scanning

@@ -82,14 +82,7 @@ class _AppShellState extends State<AppShell> {
         dirs.add(p.dirname(path));
       }
     }
-    for (final dir in dirs) {
-      await library.addFolder(dir);
-    }
-    if (dirs.isNotEmpty && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已导入 ${dirs.length} 个文件夹，正在扫描…')),
-      );
-    }
+    if (dirs.isNotEmpty) await library.addFolders(dirs);
   }
 
   void _select(MainSection s) {
@@ -557,24 +550,7 @@ class _Sidebar extends StatelessWidget {
               ],
             ),
           ),
-          if (library.scanning)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('正在扫描 ${library.progress.done}/${library.progress.total}',
-                      style: Theme.of(context).textTheme.labelSmall),
-                  const SizedBox(height: 6),
-                  LinearProgressIndicator(
-                    value: library.progress.value == 0 ? null : library.progress.value,
-                    minHeight: 3,
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                ],
-              ),
-            )
-          else
+          if (!library.scanning)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: Text('${library.songCount} 首歌曲',

@@ -19,6 +19,7 @@ import 'services/lyrics_service.dart';
 import 'services/media_control_service.dart';
 import 'services/playlist_service.dart';
 import 'services/settings_service.dart';
+import 'services/system_accent.dart';
 import 'ui/now_playing/now_playing_controller.dart';
 
 const String kAppName = 'Still';
@@ -87,6 +88,17 @@ Future<void> main(List<String> args) async {
   );
 
   final settings = await SettingsService.create();
+  final systemAccent = await readSystemAccentColor();
+  if (systemAccent != null) settings.systemAccent = systemAccent;
+  // Keep "跟随系统" live while the application is running (accent changes are
+  // infrequent; a low-rate poll avoids adding platform-specific event plumbing).
+  Timer.periodic(const Duration(seconds: 15), (_) async {
+    if (settings.accentMode != AccentMode.system) return;
+    final accent = await readSystemAccentColor();
+    if (accent != null && accent.value != settings.systemAccent.value) {
+      settings.systemAccent = accent;
+    }
+  });
   final library = LibraryService();
   final lyricsService = LyricsService();
   final playlists = PlaylistService(library);

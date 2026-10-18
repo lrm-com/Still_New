@@ -66,10 +66,9 @@ class AlbumPage extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // 原项目：左侧 min(360px, 38vw) 大封面
+                    // 专辑封面降低占比，避免宽屏下压过标题与曲目信息。
                     LayoutBuilder(builder: (ctx, c) {
-                      final w = MediaQuery.of(ctx).size.width;
-                      final size = (w * 0.38).clamp(160.0, 360.0);
+                      final size = (c.maxWidth * 0.24).clamp(148.0, 240.0).toDouble();
                       return CoverArt(
                           path: album.coverPath,
                           size: size,

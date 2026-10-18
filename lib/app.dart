@@ -109,21 +109,34 @@ class _StillAppState extends State<StillApp> with WindowListener {
 
   @override
   Widget build(BuildContext context) {
-    final settings = context.watch<SettingsService>();
-
-    // 配色来源严格对齐原项目：手动强调色 或 封面自动取色，没有系统动态取色。
-    final seed = settings.effectiveSeed;
-    final lightTheme = _buildTheme(ColorScheme.fromSeed(seedColor: seed), false);
-    final darkTheme = _buildTheme(
-      ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark),
-      true,
+    final themeState = context.select<SettingsService, (Color, ThemeMode, bool)>(
+      (settings) =>
+          (settings.effectiveSeed, settings.themeMode, settings.pureBlackDarkMode),
     );
+    final seed = themeState.$1;
+    final themeMode = themeState.$2;
+    final pureBlackDarkMode = themeState.$3;
+    final lightTheme = _buildTheme(ColorScheme.fromSeed(seedColor: seed), false);
+    var darkScheme =
+        ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark);
+    if (pureBlackDarkMode) {
+      darkScheme = darkScheme.copyWith(
+        surface: Colors.black,
+        surfaceContainerLowest: Colors.black,
+        surfaceContainerLow: const Color(0xFF050505),
+        surfaceContainer: const Color(0xFF090909),
+        surfaceContainerHigh: const Color(0xFF101010),
+        surfaceContainerHighest: const Color(0xFF171717),
+        surfaceTint: Colors.black,
+      );
+    }
+    final darkTheme = _buildTheme(darkScheme, true);
 
     return MaterialApp(
       navigatorKey: appNavigatorKey,
       title: '$kAppName $kAppVersion',
       debugShowCheckedModeBanner: false,
-      themeMode: settings.themeMode,
+      themeMode: themeMode,
       theme: lightTheme,
       darkTheme: darkTheme,
       // 换歌 → 封面取色 → 种子色变化时，整套配色做补间过渡而不是硬切

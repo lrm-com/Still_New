@@ -139,10 +139,20 @@ class LibraryService extends ChangeNotifier {
   // ---------------------------------------------------------------------
   // 文件夹管理
   // ---------------------------------------------------------------------
-  Future<void> addFolder(String path) async {
-    final norm = p.normalize(path);
-    if (_folders.contains(norm)) return;
-    _folders.add(norm);
+  Future<void> addFolder(String path) => addFolders([path]);
+
+  /// Batch directory imports so a multi-file drop triggers one scan and one
+  /// title-bar progress capsule instead of rescanning each directory in turn.
+  Future<void> addFolders(Iterable<String> paths) async {
+    var changed = false;
+    for (final path in paths) {
+      final norm = p.normalize(path);
+      if (!_folders.contains(norm)) {
+        _folders.add(norm);
+        changed = true;
+      }
+    }
+    if (!changed) return;
     notifyListeners();
     await rescan();
   }
