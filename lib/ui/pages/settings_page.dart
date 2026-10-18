@@ -606,7 +606,17 @@ class _SettingsPageState extends State<SettingsPage> {
               _Section(title: '关于'),
               Card(
                 child: ListTile(
-                  leading: const Icon(Icons.info_outline_rounded),
+                  leading: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.asset(
+                      Theme.of(context).brightness == Brightness.dark
+                          ? 'assets/logo/still_logo_black.png'
+                          : 'assets/logo/still_logo_white.png',
+                      width: 40,
+                      height: 40,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
                   title: const Text('Still'),
                   subtitle: Text('版本 $kAppVersion · Flutter · Material Design 3'),
                 ),

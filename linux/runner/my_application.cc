@@ -190,6 +190,31 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
+
+// 任务栏 / 窗口管理器里的应用图标。
+// Flutter 的 Linux runner 默认不设图标，于是 GNOME/openbox 里显示的是一个灰方块。
+// 图标就打包在 bundle 里（assets/logo/app_icon.png），按可执行文件位置找过去。
+static void still_set_window_icon(GtkWindow* window) {
+  g_autofree gchar* exe = g_file_read_link("/proc/self/exe", nullptr);
+  if (exe == nullptr) return;
+  g_autofree gchar* dir = g_path_get_dirname(exe);
+  g_autofree gchar* icon_path = g_build_filename(
+      dir, "data", "flutter_assets", "assets", "logo", "app_icon.png", nullptr);
+  if (!g_file_test(icon_path, G_FILE_TEST_EXISTS)) {
+    g_warning("[Still] 图标不存在: %s", icon_path);
+    return;
+  }
+  g_autoptr(GError) error = nullptr;
+  g_autoptr(GdkPixbuf) icon =
+      gdk_pixbuf_new_from_file_at_size(icon_path, 256, 256, &error);
+  if (icon == nullptr) {
+    g_warning("[Still] 图标加载失败: %s", error != nullptr ? error->message : "?");
+    return;
+  }
+  gtk_window_set_icon(window, icon);
+  gtk_window_set_default_icon(icon);
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -216,14 +241,15 @@ static void my_application_activate(GApplication* application) {
   if (use_header_bar) {
     GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
     gtk_widget_show(GTK_WIDGET(header_bar));
-    gtk_header_bar_set_title(header_bar, "still");
+    gtk_header_bar_set_title(header_bar, "Still");
     gtk_header_bar_set_show_close_button(header_bar, TRUE);
     gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
   } else {
-    gtk_window_set_title(window, "still");
+    gtk_window_set_title(window, "Still");
   }
 
-  gtk_window_set_default_size(window, 1280, 720);
+  gtk_window_set_default_size(window, 1280, 820);
+  still_set_window_icon(window);
 
   const gboolean lyrics_window = is_lyrics_process();
   if (lyrics_window) {

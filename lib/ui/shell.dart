@@ -279,19 +279,19 @@ class _TitleBar extends StatelessWidget {
         child: Row(
           children: [
             const SizedBox(width: 14),
-            Container(
-              width: 26,
-              height: 26,
-              decoration: BoxDecoration(
-                color: scheme.primary,
-                borderRadius: BorderRadius.circular(8),
+            // 应用 logo（原项目 `h-7 w-7 rounded-md object-contain`，
+            // 深色模式用黑底版、浅色模式用白底版）
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: Image.asset(
+                Theme.of(context).brightness == Brightness.dark
+                    ? 'assets/logo/still_logo_black.png'
+                    : 'assets/logo/still_logo_white.png',
+                width: 28,
+                height: 28,
+                fit: BoxFit.contain,
+                filterQuality: FilterQuality.medium,
               ),
-              alignment: Alignment.center,
-              child: Text('S',
-                  style: TextStyle(
-                      color: scheme.onPrimary,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 16)),
             ),
             const SizedBox(width: 10),
             // 原项目标题栏：应用名大号黑体 + 紧跟的小号版本号
