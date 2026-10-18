@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:media_kit/media_kit.dart';
 
@@ -115,25 +114,10 @@ class MediaKitEngine implements AudioEngine {
       return;
     }
 
-    final filters = <String>[];
-    for (var i = 0; i < kEqBands.length && i < gains.length; i++) {
-      final g = gains[i];
-      if (g.abs() < 0.05) continue;
-      final f = kEqBands[i];
-      final w = math.max(f * 0.7, 30).toStringAsFixed(0);
-      // 立体声两个通道
-      filters.add('c0 f=${f.toStringAsFixed(0)} w=$w g=${g.toStringAsFixed(2)} t=0');
-      filters.add('c1 f=${f.toStringAsFixed(0)} w=$w g=${g.toStringAsFixed(2)} t=0');
-    }
-
-    final chain = <String>[];
-    if (filters.isNotEmpty) {
-      chain.add("lavfi=[anequalizer=${filters.join('|')}]");
-    }
-    if (preamp.abs() > 0.05) {
-      chain.add('lavfi=[volume=${preamp.toStringAsFixed(2)}dB]');
-    }
-    await platform.setProperty('af', chain.join(','));
+    await platform.setProperty(
+      'af',
+      buildMpvAudioFilterChain(enabled: true, gains: gains, preamp: preamp),
+    );
   }
 
   // ----------------------------------------------------------- 频谱 ----

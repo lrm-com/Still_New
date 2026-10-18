@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../../audio/player_service.dart';
 import '../../services/settings_service.dart';
 import '../nav.dart';
+import '../widgets/spectrum.dart';
 import '../widgets/popover.dart';
 import 'lyric_dialogs.dart';
 import 'lyrics_view.dart';
@@ -126,6 +127,30 @@ class FullscreenLyrics extends StatelessWidget {
                 ),
               ),
             ),
+
+            // ---------------- 底部实时频谱（设置-音频「显示频谱」开关控制）-------
+            if (settings.showSpectrum)
+              Positioned(
+                left: 48,
+                right: 48,
+                bottom: kFooterHeight + 8,
+                child: IgnorePointer(
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 220),
+                    opacity: hud ? 0.9 : 0.35,
+                    child: SpectrumView(
+                      engine: player.engine,
+                      playing: player.playing,
+                      bars: settings.spectrumBars,
+                      height: 54,
+                      style: settings.spectrumStyle,
+                      smoothing: settings.spectrumSmoothing,
+                      peakHold: settings.spectrumPeakHold,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
 
             // ---------------- 右侧竖排 HUD：歌词源 / 翻译 / 复制 / 偏移 / 设置 ----
             Positioned(

@@ -326,7 +326,14 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
                     child: AnimatedAlign(
                       duration: const Duration(milliseconds: 320),
                       curve: Curves.easeOutCubic,
-                      alignment: Alignment.topCenter,
+                      // 译文必须跟随「歌词位置」设置；以前写死 topCenter，
+                      // Align 会撑满父宽并把单行译文强行居中，父 Column 的
+                      // crossAxisAlignment 完全失效（居左设置看不出效果）。
+                      alignment: switch (widget.align) {
+                        CrossAxisAlignment.center => Alignment.topCenter,
+                        CrossAxisAlignment.end => Alignment.topRight,
+                        _ => Alignment.topLeft,
+                      },
                       heightFactor: show ? 1 : 0,
                       child: AnimatedOpacity(
                         duration: const Duration(milliseconds: 260),
