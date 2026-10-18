@@ -80,7 +80,9 @@ class PlayerService extends ChangeNotifier {
 
   double get progress {
     final d = duration.inMilliseconds;
-    return d <= 0 ? 0 : (_position.inMilliseconds / d).clamp(0.0, 1.0);
+    return d <= 0
+        ? 0.0
+        : (_position.inMilliseconds / d).clamp(0.0, 1.0).toDouble();
   }
 
   // ------------------------------------------------------------------ init

@@ -32,7 +32,11 @@ enum LyricWordAnimation { off('关闭'), auto('自动（有逐字数据时启用
   final String label;
 }
 
-enum AccentMode { manual('手动强调色'), cover('跟随封面取色');
+enum AccentMode {
+  // Keep the original indices stable: persisted settings use enum.index.
+  manual('手动'),
+  cover('跟随封面'),
+  system('跟随系统');
 
   const AccentMode(this.label);
   final String label;
@@ -89,8 +93,7 @@ class SettingsService extends ChangeNotifier {
       AccentMode.values[_prefs.getInt('accentMode') ?? AccentMode.cover.index];
   set accentMode(AccentMode v) => _set('accentMode', v.index);
 
-  /// 是否使用系统动态强调色（Windows/macOS 取系统主题色；accentMode=manual 时才有意义）
-
+  /// 用户手动指定的主题强调色（accentMode=manual 时使用）。
   Color get seedColor => Color(_prefs.getInt('seedColor') ?? 0xFF008B8B);
   set seedColor(Color v) => _set('seedColor', v.value);
 
@@ -109,8 +112,22 @@ class SettingsService extends ChangeNotifier {
     }
   }
 
-  Color get effectiveSeed =>
-      accentMode == AccentMode.cover ? (coverAccent ?? seedColor) : seedColor;
+  /// The resolved system accent is supplied by the platform bridge when available.
+  /// Unsupported desktops fall back to the user's saved manual color.
+  Color get systemAccent =>
+      Color(_prefs.getInt('systemAccent') ?? 0xFF008B8B);
+  set systemAccent(Color value) => _set('systemAccent', value.value);
+
+  Color get effectiveSeed => switch (accentMode) {
+        AccentMode.manual => seedColor,
+        AccentMode.cover => coverAccent ?? seedColor,
+        AccentMode.system =>
+          _prefs.getInt('systemAccent') == null ? seedColor : systemAccent,
+      };
+
+  bool get pureBlackDarkMode => _prefs.getBool('pureBlackDarkMode') ?? false;
+  set pureBlackDarkMode(bool value) => _set('pureBlackDarkMode', value);
+
 
   /// 标题栏是否提示「N 首无法读取」（音乐库页可关）
   bool get warnUnreadable => _prefs.getBool('warnUnreadable') ?? true;
@@ -236,6 +253,11 @@ class SettingsService extends ChangeNotifier {
   int get desktopLyricStrokeColor =>
       _prefs.getInt('desktopLyricStrokeColor') ?? 0xCC000000;
   set desktopLyricStrokeColor(int v) => _set('desktopLyricStrokeColor', v);
+
+  double get desktopLyricStrokeWidth =>
+      _prefs.getDouble('desktopLyricStrokeWidth') ?? 3;
+  set desktopLyricStrokeWidth(double v) =>
+      _set('desktopLyricStrokeWidth', v.clamp(0.0, 10.0).toDouble());
 
   // ------------------------------------------------------------ 排序
   SortSpec get songSort => SortSpec.decode(_prefs.getString('sort.songs'));

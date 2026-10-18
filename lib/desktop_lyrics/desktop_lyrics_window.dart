@@ -93,7 +93,7 @@ double _revealSeconds = 3;
 double _parseReveal(List<String> args) {
   for (final a in args) {
     if (a.startsWith('--reveal=')) {
-      return double.tryParse(a.substring(9))?.clamp(0, 30) ?? 3;
+      return double.tryParse(a.substring(9))?.clamp(0.0, 30.0).toDouble() ?? 3;
     }
   }
   return 3;
@@ -116,8 +116,8 @@ Future<Rect> _safeFrame(Rect rect) async {
     if (visible(rect)) return rect;
     final primary = await screenRetriever.getPrimaryDisplay();
     final area = (primary.visiblePosition ?? Offset.zero) & primary.size;
-    final w = rect.width.clamp(240.0, area.width);
-    final h = rect.height.clamp(80.0, area.height);
+    final w = rect.width.clamp(240.0, area.width).toDouble();
+    final h = rect.height.clamp(80.0, area.height).toDouble();
     return Rect.fromLTWH(
       area.left + (area.width - w) / 2,
       area.top + area.height * 0.08,
@@ -360,7 +360,7 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow> {
     () async {
       try {
         final size = await windowManager.getSize();
-        final want = desired.clamp(88.0, 420.0);
+        final want = desired.clamp(88.0, 420.0).toDouble();
         if (want <= size.height + 1) return;
         await windowManager.setSize(Size(size.width, want));
         await _reportGeometry();
@@ -384,16 +384,21 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow> {
   bool get _locked => _state['locked'] == true;
   bool get _opaque => _state['opaque'] == true;
   double get _panelOpacity =>
-      ((_state['panelOpacity'] as num?)?.toDouble() ?? 0.58).clamp(0.0, 1.0);
+      ((_state['panelOpacity'] as num?)?.toDouble() ?? 0.58)
+          .clamp(0.0, 1.0)
+          .toDouble();
   bool get _doubleLine => _state['doubleLine'] != false;
   bool get _wordByWord => _state['wordByWord'] != false;
   bool get _switchAnimation => _state['switchAnimation'] != false;
   bool get _showTranslation => _state['showTranslation'] != false;
   double get _fontSize =>
-      ((_state['fontSize'] as num?)?.toDouble() ?? 30).clamp(20, 72);
+      ((_state['fontSize'] as num?)?.toDouble() ?? 30)
+          .clamp(20.0, 72.0)
+          .toDouble();
   double get _secondSize =>
       (_fontSize * ((_state['secondLineScale'] as num?)?.toDouble() ?? 0.68))
-          .clamp(12, 64);
+          .clamp(12.0, 64.0)
+          .toDouble();
   FontWeight get _weight =>
       fontWeightOf((_state['fontWeight'] as num?)?.toInt() ?? 700);
   Color get _played =>
@@ -402,6 +407,10 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow> {
       Color((_state['pendingColor'] as num?)?.toInt() ?? 0xFFCCCCCC);
   Color get _stroke =>
       Color((_state['strokeColor'] as num?)?.toInt() ?? 0xB0000000);
+  double get _strokeWidth =>
+      ((_state['strokeWidth'] as num?)?.toDouble() ?? 3)
+          .clamp(0.0, 10.0)
+          .toDouble();
 
   List<LyricWord> get _words => [
         for (final w in (_state['words'] as List? ?? const []))
@@ -512,6 +521,8 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow> {
                                 cover: _state['cover'] as String?,
                                 playing: playing,
                                 locked: _locked,
+                                hasTranslation: _state['hasTranslation'] == true,
+                                showTranslation: _showTranslation,
                                 onHoverControls: () => _poke(onControls: true),
                                 onCommand: _send,
                               ),
@@ -529,6 +540,7 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow> {
                               played: _played,
                               pending: _pending,
                               stroke: _stroke,
+                              strokeWidth: _strokeWidth,
                               animated: _switchAnimation,
                               position: position,
                               lineProgress:
@@ -594,7 +606,7 @@ class _Panel extends StatelessWidget {
   }
 }
 
-/// 顶栏：左 = 封面 + 标题 / 艺术家·专辑，中 = 播放控制，右 = 锁定 / 设置 / 关闭
+/// 顶栏：左 = 封面 + 标题 / 艺术家·专辑，中 = 播放控制，右 = 锁定 / 翻译 / 设置 / 关闭
 class _TopBar extends StatelessWidget {
   const _TopBar({
     super.key,
@@ -603,6 +615,8 @@ class _TopBar extends StatelessWidget {
     required this.cover,
     required this.playing,
     required this.locked,
+    required this.hasTranslation,
+    required this.showTranslation,
     required this.onCommand,
     required this.onHoverControls,
   });
@@ -612,6 +626,8 @@ class _TopBar extends StatelessWidget {
   final String? cover;
   final bool playing;
   final bool locked;
+  final bool hasTranslation;
+  final bool showTranslation;
   final void Function(String method, [dynamic args]) onCommand;
   final VoidCallback onHoverControls;
 
@@ -717,6 +733,21 @@ class _TopBar extends StatelessWidget {
                 ),
                 const SizedBox(width: 6),
                 _RoundButton(
+                  icon: Icons.translate_rounded,
+                  tooltip: !hasTranslation
+                      ? '该歌曲没有翻译'
+                      : (showTranslation ? '关闭桌面歌词翻译' : '显示桌面歌词翻译'),
+                  color: !hasTranslation
+                      ? Colors.white.withOpacity(0.34)
+                      : showTranslation
+                          ? const Color(0xFF62E6D5)
+                          : Colors.white,
+                  onTap: hasTranslation
+                      ? () => onCommand('translation-toggle')
+                      : () {},
+                ),
+                const SizedBox(width: 6),
+                _RoundButton(
                   icon: Icons.settings_rounded,
                   tooltip: '桌面歌词设置',
                   onTap: () => onCommand('desktop-settings'),
@@ -745,6 +776,7 @@ class _RoundButton extends StatefulWidget {
     this.size = 28,
     this.iconSize = 16,
     this.fill = 0.08,
+    this.color = Colors.white,
   });
 
   final IconData icon;
@@ -753,6 +785,7 @@ class _RoundButton extends StatefulWidget {
   final double size;
   final double iconSize;
   final double fill;
+  final Color color;
 
   @override
   State<_RoundButton> createState() => _RoundButtonState();
@@ -779,7 +812,7 @@ class _RoundButtonState extends State<_RoundButton> {
               color: Colors.white.withOpacity(_hover ? 0.42 : 0.16),
             ),
           ),
-          child: Icon(widget.icon, size: widget.iconSize, color: Colors.white),
+          child: Icon(widget.icon, size: widget.iconSize, color: widget.color),
         ),
       ),
     );
@@ -822,6 +855,7 @@ class _LyricsViewport extends StatefulWidget {
     required this.played,
     required this.pending,
     required this.stroke,
+    required this.strokeWidth,
     required this.animated,
     required this.position,
     required this.lineProgress,
@@ -834,6 +868,7 @@ class _LyricsViewport extends StatefulWidget {
   final Color played;
   final Color pending;
   final Color stroke;
+  final double strokeWidth;
   final bool animated;
   final Duration position;
   final double lineProgress;
@@ -922,7 +957,9 @@ class _LyricsViewportState extends State<_LyricsViewport> {
         return AnimatedContainer(
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOut,
-          height: available.isFinite ? wanted.clamp(0.0, available) : wanted,
+          height: available.isFinite
+              ? wanted.clamp(0.0, available).toDouble()
+              : wanted,
           padding: const EdgeInsets.only(top: 5, bottom: 8),
           width: double.infinity,
           child: ClipRect(
@@ -968,6 +1005,7 @@ class _LyricsViewportState extends State<_LyricsViewport> {
           played: spec.active ? widget.played : widget.pending,
           pending: widget.pending,
           stroke: widget.stroke,
+          strokeWidth: widget.strokeWidth,
           position: widget.position,
           lineProgress: widget.lineProgress,
         ),
@@ -986,6 +1024,7 @@ class _ScrollingLine extends StatelessWidget {
     required this.played,
     required this.pending,
     required this.stroke,
+    required this.strokeWidth,
     required this.position,
     required this.lineProgress,
   });
@@ -996,6 +1035,7 @@ class _ScrollingLine extends StatelessWidget {
   final Color played;
   final Color pending;
   final Color stroke;
+  final double strokeWidth;
   final Duration position;
   final double lineProgress;
 
@@ -1005,8 +1045,10 @@ class _ScrollingLine extends StatelessWidget {
     final rawEnd = spec.endMs.toDouble();
     if (rawEnd <= start) return 0;
     final end = (start + 100).clamp(start + 100, rawEnd - 800).toDouble();
-    final span = (end - start).clamp(100, double.infinity);
-    final p = ((position.inMilliseconds - start) / span).clamp(0.0, 1.0);
+    final span = (end - start).clamp(100.0, double.infinity).toDouble();
+    final p = ((position.inMilliseconds - start) / span)
+        .clamp(0.0, 1.0)
+        .toDouble();
     if (p <= 0.3) return 0;
     return overflow * ((p - 0.3) / 0.7);
   }
@@ -1027,6 +1069,7 @@ class _ScrollingLine extends StatelessWidget {
         played: played,
         pending: pending,
         stroke: stroke,
+        strokeWidth: strokeWidth,
         height: 1.4,
         letterSpacing: 0,
         lift: spec.active ? 2 : 0,

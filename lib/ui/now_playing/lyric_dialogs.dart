@@ -6,6 +6,7 @@ import '../../audio/player_service.dart';
 import '../../models/models.dart';
 import '../../services/settings_service.dart';
 import '../widgets/slider_marks.dart';
+import '../widgets/still_slider.dart';
 
 /// 「复制歌词」对话框 —— 逐行勾选 + 复制内容选项（对齐原项目 lyricsCopyOpen）。
 Future<void> showLyricCopyDialog(BuildContext context) => showDialog(
@@ -316,21 +317,13 @@ class _OffsetDialog extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 10),
-              SliderTheme(
-                data: SliderTheme.of(context).copyWith(
-                  trackHeight: 4,
-                  overlayShape:
-                      const RoundSliderOverlayShape(overlayRadius: 14),
-                ),
-                child: Slider(
-                  min: -5,
-                  max: 5,
-                  divisions: 100,
-                  value: seconds.toDouble(),
-                  label: fmt(seconds.toDouble()),
-                  onChanged: (v) =>
-                      settings.lyricOffsetMs = (v * 1000).round(),
-                ),
+              StillSlider(
+                min: -5,
+                max: 5,
+                divisions: 100,
+                value: seconds.toDouble(),
+                label: fmt(seconds.toDouble()),
+                onChanged: (v) => settings.lyricOffsetMs = (v * 1000).round(),
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 10),

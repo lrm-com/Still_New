@@ -360,6 +360,7 @@ class DesktopLyricsController {
         'playedColor': s.desktopLyricPlayedColor,
         'pendingColor': s.desktopLyricPendingColor,
         'strokeColor': s.desktopLyricStrokeColor,
+        'strokeWidth': s.desktopLyricStrokeWidth,
       };
 
   Future<void> _push({bool force = false}) async {
@@ -435,7 +436,9 @@ class DesktopLyricsController {
         (idx + 1 < lines.length ? lines[idx + 1].time : player.duration);
     final total = (end - start).inMilliseconds;
     if (total <= 0) return 0;
-    return ((player.position - start).inMilliseconds / total).clamp(0.0, 1.0);
+    return ((player.position - start).inMilliseconds / total)
+        .clamp(0.0, 1.0)
+        .toDouble();
   }
 
   /// 来自歌词窗口的用户操作。
@@ -458,6 +461,13 @@ class DesktopLyricsController {
         final s = _settings;
         if (s != null) {
           s.desktopLyricLocked = !s.desktopLyricLocked;
+          await _push(force: true);
+        }
+      case 'translation-toggle':
+        final settings = _settings;
+        if (player.hasTranslation && settings != null) {
+          settings.desktopLyricShowTranslation =
+              !settings.desktopLyricShowTranslation;
           await _push(force: true);
         }
       case 'opaque':

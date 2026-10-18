@@ -45,7 +45,35 @@ class _QueuePanel extends StatefulWidget {
 class _QueuePanelState extends State<_QueuePanel> {
   bool _selectionMode = false;
   final Set<String> _selected = {};
+  final ScrollController _scrollController = ScrollController();
   int? _dropIndex;
+  int? _lastCurrentIndex;
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _scrollToCurrent({bool animate = true}) {
+    if (!mounted || !_scrollController.hasClients) return;
+    final player = context.read<PlayerService>();
+    final index = player.queueIndex;
+    if (index < 0 || index >= player.queue.length) return;
+    final position = _scrollController.position;
+    final target = (index * 60.0 - position.viewportDimension * 0.38)
+        .clamp(0.0, position.maxScrollExtent)
+        .toDouble();
+    if (animate) {
+      _scrollController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 420),
+        curve: Curves.easeOutCubic,
+      );
+    } else {
+      _scrollController.jumpTo(target);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -53,6 +81,10 @@ class _QueuePanelState extends State<_QueuePanel> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final queue = player.queue;
+    if (_lastCurrentIndex != player.queueIndex) {
+      _lastCurrentIndex = player.queueIndex;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToCurrent());
+    }
     final selectedSongs =
         queue.where((s) => _selected.contains(s.path)).toList();
 
@@ -131,6 +163,8 @@ class _QueuePanelState extends State<_QueuePanel> {
                           shrinkWrap: true,
                           buildDefaultDragHandles: false,
                           padding: const EdgeInsets.symmetric(vertical: 6),
+                          scrollController: _scrollController,
+                          itemExtent: 60,
                           itemCount: queue.length,
                           // 原项目拖拽时目标位置显示 accent 插入线，这里用
                           // proxyDecorator 给拖起的行加上 accent 描边 + 顶部指示线
