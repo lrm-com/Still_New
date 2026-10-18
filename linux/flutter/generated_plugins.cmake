@@ -5,7 +5,6 @@
 list(APPEND FLUTTER_PLUGIN_LIST
   desktop_drop
   desktop_multi_window
-  dynamic_color
   media_kit_libs_linux
   screen_retriever
   tray_manager

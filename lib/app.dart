@@ -1,13 +1,108 @@
-import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'main.dart' show kAppName, kAppVersion;
+import 'services/desktop_integration.dart';
 import 'services/settings_service.dart';
 import 'ui/shell.dart';
 
-class StillApp extends StatelessWidget {
+/// 全局 navigator —— 关闭确认对话框是由窗口事件（而不是某个按钮）触发的，
+/// 那时候手里没有 BuildContext。
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
+
+class StillApp extends StatefulWidget {
   const StillApp({super.key});
+
+  @override
+  State<StillApp> createState() => _StillAppState();
+}
+
+class _StillAppState extends State<StillApp> with WindowListener {
+  @override
+  void initState() {
+    super.initState();
+    windowManager.addListener(this);
+  }
+
+  @override
+  void dispose() {
+    windowManager.removeListener(this);
+    super.dispose();
+  }
+
+  /// 点窗口关闭按钮（或系统关闭）：按设置决定「最小化到托盘 / 直接退出 / 询问」。
+  /// 以前这里什么都没有，`windowManager.close()` 直接把进程带走了 ——
+  /// 托盘图标形同虚设。
+  @override
+  Future<void> onWindowClose() async {
+    final settings = context.read<SettingsService>();
+    final tray = DesktopIntegration.instance;
+    switch (settings.closeAction) {
+      case 'tray':
+        if (!await tray.hideToTray()) await tray.quit();
+      case 'exit':
+        await tray.quit();
+      default:
+        final choice = await _askCloseAction();
+        if (choice == null) return; // 取消：什么都不做
+        if (choice.remember) settings.closeAction = choice.action;
+        if (choice.action == 'exit' || !await tray.hideToTray()) {
+          await tray.quit();
+        }
+    }
+  }
+
+  Future<_CloseChoice?> _askCloseAction() async {
+    final ctx = appNavigatorKey.currentContext;
+    if (ctx == null) return const _CloseChoice('exit', false);
+    var remember = false;
+    return showDialog<_CloseChoice>(
+      context: ctx,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (dialogCtx, setLocal) => AlertDialog(
+          icon: const Icon(Icons.power_settings_new_rounded),
+          title: const Text('关闭 $kAppName'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('要最小化到托盘继续播放，还是直接退出？'),
+              const SizedBox(height: 8),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                dense: true,
+                value: remember,
+                onChanged: (v) => setLocal(() => remember = v ?? false),
+                title: const Text('记住我的选择（可在设置里改回）'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx)
+                  .pop(_CloseChoice('exit', remember)),
+              child: const Text('退出'),
+            ),
+            FilledButton(
+              onPressed: DesktopIntegration.instance.trayAvailable
+                  ? () => Navigator.of(dialogCtx)
+                      .pop(_CloseChoice('tray', remember))
+                  : null,
+              child: Text(DesktopIntegration.instance.trayAvailable
+                  ? '最小化到托盘'
+                  : '托盘不可用'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   /// 换歌后封面取色会改变种子色，主题切换时长（对齐原项目的 accent 过渡）
   static const accentTransition = Duration(milliseconds: 520);
@@ -16,43 +111,25 @@ class StillApp extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsService>();
 
-    return DynamicColorBuilder(
-      builder: (lightDynamic, darkDynamic) {
-        // 强调色来源：手动种子色 / 封面自动取色（AccentMode.cover）
-        final seed = settings.effectiveSeed;
-        final useDynamic = settings.useSystemAccent &&
-            settings.accentMode == AccentMode.manual &&
-            lightDynamic != null;
-        final light = useDynamic
-            ? lightDynamic.harmonized()
-            : ColorScheme.fromSeed(seedColor: seed);
-        final dark = (settings.useSystemAccent &&
-                settings.accentMode == AccentMode.manual &&
-                darkDynamic != null)
-            ? darkDynamic.harmonized()
-            : ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark);
+    // 配色来源严格对齐原项目：手动强调色 或 封面自动取色，没有系统动态取色。
+    final seed = settings.effectiveSeed;
+    final lightTheme = _buildTheme(ColorScheme.fromSeed(seedColor: seed), false);
+    final darkTheme = _buildTheme(
+      ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark),
+      true,
+    );
 
-        final lightTheme = _buildTheme(light, false);
-        final darkTheme = _buildTheme(
-          settings.amoledDark
-              ? dark.copyWith(
-                  surface: Colors.black, surfaceContainerLowest: Colors.black)
-              : dark,
-          true,
-        );
-
-        return MaterialApp(
-          title: '$kAppName $kAppVersion',
-          debugShowCheckedModeBanner: false,
-          themeMode: settings.themeMode,
-          theme: lightTheme,
-          darkTheme: darkTheme,
-          // 换歌 → 封面取色 → 种子色变化时，整套配色做补间过渡而不是硬切
-          themeAnimationDuration: accentTransition,
-          themeAnimationCurve: Curves.easeOutCubic,
-          home: const AppShell(),
-        );
-      },
+    return MaterialApp(
+      navigatorKey: appNavigatorKey,
+      title: '$kAppName $kAppVersion',
+      debugShowCheckedModeBanner: false,
+      themeMode: settings.themeMode,
+      theme: lightTheme,
+      darkTheme: darkTheme,
+      // 换歌 → 封面取色 → 种子色变化时，整套配色做补间过渡而不是硬切
+      themeAnimationDuration: accentTransition,
+      themeAnimationCurve: Curves.easeOutCubic,
+      home: const AppShell(),
     );
   }
 
@@ -262,4 +339,13 @@ class CupertinoPageTransitionsBuilderPatch extends PageTransitionsBuilder {
       ),
     );
   }
+}
+
+
+class _CloseChoice {
+  const _CloseChoice(this.action, this.remember);
+
+  /// 'tray' | 'exit'
+  final String action;
+  final bool remember;
 }

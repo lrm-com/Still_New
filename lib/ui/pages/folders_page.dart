@@ -1,4 +1,3 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -19,37 +18,12 @@ class FoldersPage extends StatelessWidget {
 
     return Column(
       children: [
-        PageHeader(
-          title: '文件夹',
-          actions: [
-            IconButton(
-              tooltip: '添加文件夹',
-              icon: const Icon(Icons.create_new_folder_outlined),
-              onPressed: () async {
-                final dir = await FilePicker.platform.getDirectoryPath();
-                if (dir != null) await library.addFolder(dir);
-              },
-            ),
-            IconButton(
-              tooltip: '重新扫描',
-              icon: const Icon(Icons.refresh_rounded),
-              onPressed: library.rescan,
-            ),
-          ],
-        ),
+        PageHeader(title: '文件夹', count: roots.length),
         Expanded(
           child: roots.isEmpty
-              ? EmptyHint(
+              ? const EmptyHint(
                   icon: Icons.folder_open_rounded,
-                  text: '还没有添加音乐文件夹',
-                  action: FilledButton.icon(
-                    icon: const Icon(Icons.add_rounded),
-                    label: const Text('添加文件夹'),
-                    onPressed: () async {
-                      final dir = await FilePicker.platform.getDirectoryPath();
-                      if (dir != null) await library.addFolder(dir);
-                    },
-                  ),
+                  text: '暂无文件夹',
                 )
               : Builder(builder: (ctx) {
                   // 原项目是整棵树递归展开（子目录按层级缩进），不是只列根目录
@@ -79,6 +53,10 @@ class FoldersPage extends StatelessWidget {
                       child: InkWell(
                         borderRadius: BorderRadius.circular(14),
                         onTap: () => AppNav.openFolder(node),
+                        onSecondaryTapDown: flat[i].depth != 0
+                            ? null
+                            : (d) => _folderMenu(
+                                ctx, d.globalPosition, library, node.path),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 20, vertical: 16),
@@ -106,13 +84,6 @@ class FoldersPage extends StatelessWidget {
                               Text('${flat[i].depth == 0 ? node.totalCount : node.songs.length} 首歌曲',
                                   style:
                                       TextStyle(color: scheme.onSurfaceVariant)),
-                              if (flat[i].depth == 0)
-                                IconButton(
-                                  tooltip: '移除',
-                                  icon: const Icon(Icons.close_rounded, size: 18),
-                                  onPressed: () =>
-                                      library.removeFolder(node.path),
-                                ),
                               const Icon(Icons.chevron_right_rounded),
                             ],
                           ),
@@ -127,4 +98,20 @@ class FoldersPage extends StatelessWidget {
       ],
     );
   }
+}
+
+/// 文件夹行右键菜单（原项目行内没有任何按钮，移除目录只能走右键）
+void _folderMenu(
+    BuildContext context, Offset pos, LibraryService library, String path) {
+  final overlay =
+      Overlay.of(context).context.findRenderObject() as RenderBox;
+  showMenu<String>(
+    context: context,
+    position: RelativeRect.fromRect(pos & const Size(1, 1), Offset.zero & overlay.size),
+    items: const [
+      PopupMenuItem(value: 'remove', child: Text('从音乐库中移除该文件夹')),
+    ],
+  ).then((v) {
+    if (v == 'remove') library.removeFolder(path);
+  });
 }

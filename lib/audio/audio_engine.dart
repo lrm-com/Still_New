@@ -4,6 +4,33 @@ import 'dart:typed_data';
 const kEqBands = <double>[31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 
 /// 预设
+/// 把 EQ 参数编译成 mpv `af` 属性字符串（纯函数，便于单测）。
+///
+/// * 关闭、或所有增益都在 ±0.05 dB 内且无前置增益 → 返回空串（等于拆掉滤镜链）
+/// * 每个频段挂一条 FFmpeg `anequalizer`，左右声道各一条；带宽取 0.7×中心频率（下限 30Hz）
+/// * 前置增益单独挂一条 `volume`
+String buildMpvAudioFilterChain({
+  required bool enabled,
+  required List<double> gains,
+  required double preamp,
+}) {
+  if (!enabled) return '';
+  final filters = <String>[];
+  for (var i = 0; i < kEqBands.length && i < gains.length; i++) {
+    final g = gains[i];
+    if (g.abs() < 0.05) continue;
+    final f = kEqBands[i];
+    final w = (f * 0.7 < 30 ? 30.0 : f * 0.7).toStringAsFixed(0);
+    for (final c in const ['c0', 'c1']) {
+      filters.add('$c f=${f.toStringAsFixed(0)} w=$w g=${g.toStringAsFixed(2)} t=0');
+    }
+  }
+  final chain = <String>[];
+  if (filters.isNotEmpty) chain.add('lavfi=[anequalizer=${filters.join('|')}]');
+  if (preamp.abs() > 0.05) chain.add('lavfi=[volume=${preamp.toStringAsFixed(2)}dB]');
+  return chain.join(',');
+}
+
 const kEqPresets = <String, List<double>>{
   '关闭': [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
   '流行': [-1, 0, 2, 4, 3, 1, -1, -1, 0, 1],

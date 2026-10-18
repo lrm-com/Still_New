@@ -102,7 +102,20 @@ class GroupedSongListState extends State<GroupedSongList> {
     if (oldWidget.songs != widget.songs ||
         oldWidget.sortField != widget.sortField ||
         oldWidget.enableGrouping != widget.enableGrouping) {
+      final oldCount = _items.length;
       _build();
+      // 搜索/筛选让列表变短时，旧的滚动位置可能已经越界
+      // （ScrollablePositionedList 记的是下标），会出现「有结果却一片空白」。
+      if (_items.length < oldCount) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_scroll.isAttached) return;
+          final positions = _positions.itemPositions.value;
+          final firstIndex = positions.isEmpty
+              ? 0
+              : positions.map((p) => p.index).reduce((a, b) => a < b ? a : b);
+          if (firstIndex >= _items.length) _scroll.jumpTo(index: 0);
+        });
+      }
     }
   }
 
@@ -187,8 +200,7 @@ class GroupedSongListState extends State<GroupedSongList> {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        Expanded(child: _buildList(context)),
-        // ---- 多选批量操作条（M3 bottom app bar 风格）----
+        // ---- 多选批量操作条：固定在列表上方（页头下方），不覆盖首行 ----
         AnimatedSize(
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
@@ -231,6 +243,7 @@ class GroupedSongListState extends State<GroupedSongList> {
                 )
               : const SizedBox(width: double.infinity),
         ),
+        Expanded(child: _buildList(context)),
       ],
     );
   }
@@ -269,7 +282,12 @@ class GroupedSongListState extends State<GroupedSongList> {
     return Row(
       children: [
         Expanded(
-          child: ScrollablePositionedList.builder(
+          // 桌面端 ScrollBehavior 会自动再套一条系统 Scrollbar，
+          // 和右侧自绘的那条并排显示成「两根滚动条」，这里关掉系统的。
+          child: ScrollConfiguration(
+            behavior:
+                ScrollConfiguration.of(context).copyWith(scrollbars: false),
+            child: ScrollablePositionedList.builder(
             itemScrollController: _scroll,
             itemPositionsListener: _positions,
             itemCount: _items.length,
@@ -306,26 +324,51 @@ class GroupedSongListState extends State<GroupedSongList> {
                 },
               );
             },
+            ),
           ),
         ),
         _PositionedScrollbar(
           itemCount: _items.length,
           positions: _positions,
           bubbleLabel: _activeLetter,
-          onDragTo: (fraction) {
-            final index =
-                (fraction * (_items.length - 1)).round().clamp(0, _items.length - 1);
-            if (_scroll.isAttached) _scroll.jumpTo(index: index, alignment: 0);
-          },
+          onDragTo: _scrollToFraction,
         ),
-        if (widget.showAlphaRail)
-          AlphaIndexRail(
-            letters: _letters,
-            activeLetter: _activeLetter,
-            onSelect: jumpToLetter,
-          ),
       ],
     );
+  }
+
+  /// 拖动滚动条：fraction ∈ [0,1] → 列表位置。
+  ///
+  /// 关键点是**不能**把最后一项对齐到视口顶部（老实现就是这样，拖到底时
+  /// 下面会空出一整屏）。这里按「一屏能放几条」算出最大起始下标，
+  /// 到底时改用 alignment 让末项贴着底边。
+  void _scrollToFraction(double fraction) {
+    if (!_scroll.isAttached || _items.isEmpty) return;
+    final visible = _visibleCount();
+    final maxStart = (_items.length - visible).clamp(0, _items.length - 1);
+    if (maxStart == 0) {
+      _scroll.jumpTo(index: 0, alignment: 0);
+      return;
+    }
+    final target = (fraction * maxStart).round().clamp(0, maxStart);
+    if (target >= maxStart) {
+      // 最后一屏：把最后一项贴到底部，列表底下不留空白
+      _scroll.jumpTo(
+        index: _items.length - 1,
+        alignment: 1 - (1 / visible.clamp(1, _items.length)),
+      );
+    } else {
+      _scroll.jumpTo(index: target, alignment: 0);
+    }
+  }
+
+  /// 由当前可见项估算「一屏条数」（至少 1）
+  int _visibleCount() {
+    final positions = _positions.itemPositions.value;
+    if (positions.isEmpty) return 1;
+    final first = positions.reduce((a, b) => a.index < b.index ? a : b);
+    final last = positions.reduce((a, b) => a.index > b.index ? a : b);
+    return (last.index - first.index + 1).clamp(1, _items.length);
   }
 }
 
@@ -368,13 +411,15 @@ class _PositionedScrollbarState extends State<_PositionedScrollbar> {
     return ValueListenableBuilder<Iterable<ItemPosition>>(
       valueListenable: widget.positions.itemPositions,
       builder: (context, positions, _) {
-        var start = 0.0, extent = 0.2;
+        // 滑块几何按「可滚动范围」归一化：滑块到底 == 内容到底
+        var fraction = 0.0, extent = 0.2;
         if (positions.isNotEmpty) {
           final first = positions.reduce((a, b) => a.index < b.index ? a : b);
           final last = positions.reduce((a, b) => a.index > b.index ? a : b);
-          final visible = (last.index - first.index + 1) / widget.itemCount;
-          start = first.index / widget.itemCount;
-          extent = visible.clamp(0.05, 1.0);
+          final visible = (last.index - first.index + 1).clamp(1, widget.itemCount);
+          final maxStart = (widget.itemCount - visible).clamp(1, widget.itemCount);
+          extent = (visible / widget.itemCount).clamp(0.06, 1.0);
+          fraction = (first.index / maxStart).clamp(0.0, 1.0);
         }
         return MouseRegion(
           onEnter: (_) => setState(() => _hover = true),
@@ -387,61 +432,66 @@ class _PositionedScrollbarState extends State<_PositionedScrollbar> {
             },
             onVerticalDragUpdate: (d) => _drag(d.globalPosition),
             onVerticalDragEnd: (_) => setState(() => _dragging = false),
+            onVerticalDragCancel: () => setState(() => _dragging = false),
             onTapDown: (d) => _drag(d.globalPosition),
             child: SizedBox(
               width: 14,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Padding(
-                    key: _trackKey,
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: LayoutBuilder(
-                      builder: (context, c) => Stack(
-                        children: [
+              child: Padding(
+                key: _trackKey,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: LayoutBuilder(
+                  builder: (context, c) {
+                    final trackH = c.maxHeight;
+                    final thumbH = (extent * trackH).clamp(28.0, trackH);
+                    final thumbTop = fraction * (trackH - thumbH);
+                    return Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned(
+                          top: thumbTop,
+                          right: 2,
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 120),
+                            width: (_dragging || _hover) ? 10 : 6,
+                            height: thumbH,
+                            decoration: BoxDecoration(
+                              color: _dragging
+                                  ? scheme.primary
+                                  : _hover
+                                      ? scheme.primary.withOpacity(0.7)
+                                      : scheme.outlineVariant,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                          ),
+                        ),
+                        // 拖动浮标：跟着滑块中心走（以前是 start*200+60 的魔法数，
+                        // 会飘到列表右下角）
+                        if (_dragging && widget.bubbleLabel != null)
                           Positioned(
-                            top: start * c.maxHeight,
-                            right: 2,
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 120),
-                              width: (_dragging || _hover) ? 10 : 6,
-                              height: (extent * c.maxHeight).clamp(28.0, c.maxHeight),
-                              decoration: BoxDecoration(
-                                color: _dragging
-                                    ? scheme.primary
-                                    : _hover
-                                        ? scheme.primary.withOpacity(0.7)
-                                        : scheme.outlineVariant,
-                                borderRadius: BorderRadius.circular(999),
+                            right: 22,
+                            top: (thumbTop + thumbH / 2 - 28)
+                                .clamp(0.0, (trackH - 56).clamp(0.0, trackH)),
+                            child: Material(
+                              color: scheme.primary,
+                              shape: const CircleBorder(),
+                              elevation: 6,
+                              child: SizedBox(
+                                width: 56,
+                                height: 56,
+                                child: Center(
+                                  child: Text(widget.bubbleLabel!,
+                                      style: TextStyle(
+                                          fontSize: 22,
+                                          fontWeight: FontWeight.w900,
+                                          color: scheme.onPrimary)),
+                                ),
                               ),
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (_dragging && widget.bubbleLabel != null)
-                    Positioned(
-                      right: 22,
-                      top: start * 200 + 60,
-                      child: Material(
-                        color: scheme.primary,
-                        shape: const CircleBorder(),
-                        elevation: 6,
-                        child: SizedBox(
-                          width: 56,
-                          height: 56,
-                          child: Center(
-                            child: Text(widget.bubbleLabel!,
-                                style: TextStyle(
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.w900,
-                                    color: scheme.onPrimary)),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
           ),

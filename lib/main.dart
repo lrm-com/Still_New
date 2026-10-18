@@ -1,5 +1,6 @@
 import 'dart:async';
-import 'dart:convert';
+import 'dart:io' show exit;
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
@@ -8,7 +9,10 @@ import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
 import 'audio/player_service.dart';
+import 'desktop_lyrics/lyrics_channel.dart';
+import 'desktop_lyrics/lyrics_ipc.dart';
 import 'desktop_lyrics/desktop_lyrics_window.dart';
+import 'services/app_log.dart';
 import 'services/desktop_integration.dart';
 import 'services/library_service.dart';
 import 'services/lyrics_service.dart';
@@ -23,27 +27,49 @@ const String kAppVersion = '1.0.2';
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // ---- 桌面歌词子窗口入口 ----
-  if (args.isNotEmpty && args.first == 'multi_window') {
-    final windowId = int.parse(args[1]);
-    final params = args.length > 2 && args[2].isNotEmpty
-        ? (jsonDecode(args[2]) as Map).cast<String, dynamic>()
-        : <String, dynamic>{};
-    debugPrint('[DesktopLyrics] child entry start id=$windowId');
+  // ---- 桌面歌词：独立进程入口（默认模式）----
+  if (args.contains('--desktop-lyrics')) {
+    await AppLog.init(name: 'still-lyrics');
+    AppLog.write('[lyrics] 子进程启动 args=$args');
+    // 子进程里任何未捕获异常都写进日志 —— GUI 子系统下 stderr 常常无人接收，
+    // 这正是 Windows 上「打开没反应」却查不到原因的根源。
+    FlutterError.onError = (details) {
+      AppLog.write('[lyrics] FlutterError: ${details.exceptionAsString()}');
+      FlutterError.presentError(details);
+    };
+    // 不用 runZonedGuarded：binding 已经在上面 ensureInitialized 过了，
+    // 换 zone 会触发 Flutter 的 zone mismatch 警告。
+    PlatformDispatcher.instance.onError = (e, st) {
+      AppLog.write('[lyrics] 未捕获异常：$e\n$st');
+      return true;
+    };
     try {
-      await windowManager.ensureInitialized().timeout(
-            const Duration(seconds: 3),
-          );
-    } catch (e) {
-      debugPrint('[DesktopLyrics] child windowManager init failed: $e');
+      await runDesktopLyricsProcess(args);
+    } catch (e, st) {
+      AppLog.write('[lyrics] 启动失败：$e\n$st');
+      await AppLog.dispose();
+      exit(LyricsExitCode.startupError);
     }
-    debugPrint('[DesktopLyrics] child runApp id=$windowId');
-    runApp(DesktopLyricsWindow(windowId: windowId, params: params));
+    return;
+  }
+
+  // ---- 桌面歌词：同进程多窗口入口（兼容模式）----
+  // 注意：这里**不能**调用 window_manager —— 它在子窗口里会操作到主窗口句柄，
+  // Windows 上会把主窗口弄成无边框/透明并连带崩溃。窗口位置与显示由主窗口侧
+  // 的 WindowController 负责。
+  if (args.isNotEmpty && args.first == 'multi_window') {
+    debugPrint('[DesktopLyrics] child entry (multi_window)');
+    runApp(DesktopLyricsWindow(channel: MultiWindowLyricsChannel()));
     return;
   }
 
   MediaKit.ensureInitialized();
+  await AppLog.init();
   await windowManager.ensureInitialized();
+
+  // 关闭按钮交给 Dart 处理（最小化到托盘 / 退出 / 询问），
+  // 否则窗口一关进程就没了，托盘等于摆设。
+  await windowManager.setPreventClose(true);
 
   await windowManager.waitUntilReadyToShow(
     const WindowOptions(
@@ -71,7 +97,7 @@ Future<void> main(List<String> args) async {
   await player.init();
 
   // 托盘 + Windows 任务栏缩略图按钮 / 进度
-  await DesktopIntegration.instance.init(player);
+  await DesktopIntegration.instance.init(player, settings);
   // 系统媒体传输控制（媒体键 / 系统「正在播放」卡片）
   await MediaControlService.instance.init(player);
 
