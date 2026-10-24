@@ -137,23 +137,26 @@ class MediaKitEngine implements AudioEngine {
     if (!_playing) return Float64List(bars);
     _spectrumTick++;
     final out = Float64List(bars);
-    // 以 position 为相位 + 随机扰动，模拟音乐起伏
-    final basePhase = _position.inMilliseconds / 400.0 + _spectrumTick * 0.12;
+    // 去规律化：basePhase 加 hash 扰动，wave 加随机相位，避免 sin 周期外露
+    final jitter = _rng.nextDouble() * 0.9;
+    final basePhase =
+        _position.inMilliseconds / 400.0 + _spectrumTick * 0.14 + jitter;
     for (var i = 0; i < bars; i++) {
       final f = i / bars;
-      // 低频能量高、高频衰减，符合常见音乐频谱
-      final falloff = math.pow(1 - f, 0.7).toDouble();
-      final wave = math.sin(basePhase * (0.6 + f * 2.2) + i * 0.9) * 0.35 +
-          math.sin(basePhase * 2.1 + i * 0.4) * 0.22 +
-          (_rng.nextDouble() - 0.5) * 0.12;
-      final v = (0.35 * falloff + wave * falloff * 0.6 + 0.08)
+      final falloff = math.pow(1 - f, 0.68).toDouble();
+      // 每柱独立随机偏移，打破同相 beat
+      final rnd = (_rng.nextDouble() - 0.5) * 0.22;
+      final wave = math.sin(basePhase * (0.55 + f * 2.4) + i * 1.17) * 0.30 +
+          math.sin(basePhase * 1.9 + i * 0.73) * 0.18 +
+          rnd;
+      final v = (0.38 * falloff + wave * falloff * 0.55 + 0.06)
           .clamp(0.04, 1.0)
           .toDouble();
       out[i] = v;
     }
-    // 加入节拍脉冲（基于 position 的低频起伏）
-    final beat = (math.sin(basePhase * 0.8) * 0.5 + 0.5) * 0.18;
+    // 低频去同相：每柱相位错开
     for (var i = 0; i < math.min(6, bars); i++) {
+      final beat = (math.sin(basePhase * 0.9 + i * 0.55) * 0.5 + 0.5) * 0.14;
       out[i] = (out[i] + beat).clamp(0.0, 1.0);
     }
     return out;

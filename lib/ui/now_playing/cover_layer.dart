@@ -22,6 +22,9 @@ class CoverLayer extends StatelessWidget {
     final placement = np.placement;
     final cover = player.current?.coverPath;
 
+    // 单驱动同步：位移与圆角同由 LayoutBuilder 的约束宽度 t 驱动，
+    // 避免 AnimatedPositioned(56→360) 与 AnimatedContainer(10→24) 双 ticker
+    // 不同步导致“先变圆再回方”。
     return AnimatedPositioned(
       duration: kCoverMoveDuration,
       curve: kCoverMoveCurve,
@@ -29,44 +32,49 @@ class CoverLayer extends StatelessWidget {
       top: placement.rect.top,
       width: placement.rect.width,
       height: placement.rect.height,
-      child: AnimatedOpacity(
-        duration: const Duration(milliseconds: 200),
-        // 全屏未打开且没有歌曲时隐藏
-        opacity: 1,
-        child: GestureDetector(
-          onTap: np.toggle,
-          child: MouseRegion(
-            cursor: SystemMouseCursors.click,
-            // 圆角/阴影与位移同驱动，避免之前 Tween(begin==end) 的不同步漂浮感
-            child: AnimatedContainer(
-              duration: kCoverMoveDuration,
-              curve: kCoverMoveCurve,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(placement.radius),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.32),
-                    blurRadius: placement.elevation * 3.2,
-                    offset: Offset(0, placement.elevation),
-                  ),
-                ],
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(placement.radius),
-                child: cover != null && File(cover).existsSync()
-                    ? Image.file(
-                        File(cover),
-                        fit: BoxFit.cover,
-                        filterQuality: FilterQuality.medium,
-                        gaplessPlayback: true,
-                        errorBuilder: (_, __, ___) => _Placeholder(scheme: scheme),
-                      )
-                    : _Placeholder(scheme: scheme),
+      child: LayoutBuilder(
+        builder: (_, constraints) {
+          final w = constraints.maxWidth;
+          // w 56→~360 时，圆角跟随宽度线性插值，保持 radius/width 比例平滑
+          const minW = 56.0;
+          const maxW = 360.0;
+          final t = ((w - minW) / (maxW - minW)).clamp(0.0, 1.0);
+          // 目标圆角由 placement.radius 决定（底栏 10 / cover 24 / mix 16）
+          final radius = 10.0 + (placement.radius - 10.0) * t;
+          final elevation = placement.elevation * (0.6 + 0.4 * t);
+          return GestureDetector(
+            onTap: np.toggle,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(radius),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.32),
+                      blurRadius: elevation * 3.2,
+                      offset: Offset(0, elevation),
+                    ),
+                  ],
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(radius),
+                  child: cover != null && File(cover).existsSync()
+                      ? Image.file(
+                          File(cover),
+                          fit: BoxFit.cover,
+                          filterQuality: FilterQuality.medium,
+                          gaplessPlayback: true,
+                          errorBuilder: (_, __, ___) =>
+                              _Placeholder(scheme: scheme),
+                        )
+                      : _Placeholder(scheme: scheme),
+                ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -112,7 +120,14 @@ class _FooterCoverSlotState extends State<FooterCoverSlot> {
     if (!mounted) return;
     final box = _key.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return;
-    final offset = box.localToGlobal(Offset.zero);
+    // 转为 Stack 局部坐标，避免窗口全屏/最大化时 global 坐标偏移
+    // 导致封面飞到 (24,0) 顶部。stackBox 为 AppShell 的 Stack。
+    final stackBox =
+        context.findAncestorRenderObjectOfType<RenderBox>();
+    final global = box.localToGlobal(Offset.zero);
+    final stackOrigin =
+        stackBox?.localToGlobal(Offset.zero) ?? Offset.zero;
+    final offset = global - stackOrigin;
     context.read<NowPlayingController>().updateFooterSlot(offset & box.size);
   }
 

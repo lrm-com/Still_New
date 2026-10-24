@@ -162,7 +162,9 @@ class PlayerService extends ChangeNotifier {
 
   Future<void> playSong(Song song, {List<Song>? context}) async {
     final list = context ?? [song];
-    final idx = list.indexWhere((e) => e.path == song.path);
+    final target = p.normalize(song.path).toLowerCase();
+    final idx = list.indexWhere(
+        (e) => p.normalize(e.path).toLowerCase() == target);
     await playQueue(list, startIndex: idx < 0 ? 0 : idx);
   }
 
@@ -183,7 +185,13 @@ class PlayerService extends ChangeNotifier {
     currentLine.value = null;
     notifyListeners();
 
-    await _engine!.open(_current!.path);
+    try {
+      await _engine!.open(_current!.path);
+    } catch (_) {
+      if (token != _playToken) return;
+      // 打开失败（文件占用/不支持编码）时保持可点，避免“点不动”假象
+      return;
+    }
     if (token != _playToken) return;
     await _engine!.setSpeed(_settings.playbackRate);
     if (token != _playToken) return;
@@ -403,6 +411,8 @@ class PlayerService extends ChangeNotifier {
   /// 真清空：包含正在播放的那首，停止播放并归零
   void clearQueue() {
     _queue.clear();
+    _shuffleOrder.clear();
+    _lastInsertIndex = -1;
     _index = -1;
     _current = null;
     _position = Duration.zero;

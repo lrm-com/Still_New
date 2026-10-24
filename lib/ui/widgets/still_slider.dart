@@ -86,7 +86,7 @@ class StillSlider extends StatelessWidget {
             : ShowValueIndicator.onlyForDiscrete);
     return SliderTheme(
       data: SliderThemeData(
-        trackHeight: 3,
+        trackHeight: 4,
         thumbShape: const RoundSliderThumbShape(
           enabledThumbRadius: 10,
           pressedElevation: 1,
