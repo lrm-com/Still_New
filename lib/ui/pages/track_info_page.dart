@@ -139,7 +139,7 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                                   alignment: Alignment.centerLeft,
                                 ),
                                 onPressed: () => AppNav.openAlbum(s.albumKey),
-                                child: Text(
+                                label: Text(
                                   s.album.isEmpty ? '未知专辑' : s.album,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
