@@ -16,6 +16,7 @@ dependencies:
   # ---- 音频播放（默认引擎：libmpv，格式覆盖最广，EQ 走 af 滤镜链）----
   media_kit: ^1.1.11
   media_kit_libs_audio: ^1.0.5
+  mpv_audio_kit: ^0.5.3
 
   # ---- 元数据 / 封面 / 内嵌歌词 ----
   audio_metadata_reader: ^1.4.0

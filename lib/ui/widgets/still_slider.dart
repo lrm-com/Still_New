@@ -26,6 +26,7 @@ class StillSlider extends StatelessWidget {
     this.showThumb = true,
     this.onChangeStart,
     this.onChangeEnd,
+    this.showValueIndicator = true,
   });
 
   final double value;
@@ -38,6 +39,7 @@ class StillSlider extends StatelessWidget {
   final bool showThumb;
   final ValueChanged<double>? onChangeStart;
   final ValueChanged<double>? onChangeEnd;
+  final bool showValueIndicator;
 
   @override
   Widget build(BuildContext context) {
@@ -73,35 +75,37 @@ class StillSlider extends StatelessWidget {
       );
     }
 
-    // Normal — Material 3 (year2023:false) — rounded rect drop indicator.
-    // Previously used PaddleSliderValueIndicatorShape (M2 pear) which has a
-    // fixed gap + triangular tip and is rendered via Overlay; it produced
-    // the detached bubble in screenshot #2 and double interpolation jank.
-    // Replace with M3 Drop shape: rounded rect tightly attached to thumb.
+    // Normal — M3 Rectangular bubble, aligned to original Still's md-slider.
+    // Original: 3px track, 20px handle (radius 10), overlay 20. Track colors
+    // are accent / control-track. Bubble appears while dragging.
+    // Previous Paddle pear had tip+gap; previous 4/12/24 was too thick/big.
+    final effectiveIndicator = !showValueIndicator || label == null
+        ? ShowValueIndicator.never
+        : (divisions == null
+            ? ShowValueIndicator.onlyForContinuous
+            : ShowValueIndicator.onlyForDiscrete);
     return SliderTheme(
       data: SliderThemeData(
         trackHeight: 4,
         thumbShape: const RoundSliderThumbShape(
-          enabledThumbRadius: 12,
-          pressedElevation: 2,
-          elevation: 1,
-          disabledThumbRadius: 10,
+          enabledThumbRadius: 10,
+          pressedElevation: 1,
+          elevation: 0,
+          disabledThumbRadius: 9,
         ),
-        overlayShape: const RoundSliderOverlayShape(overlayRadius: 24),
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 20),
         activeTrackColor: scheme.primary,
-        inactiveTrackColor: scheme.outlineVariant.withOpacity(0.38),
+        inactiveTrackColor: scheme.outlineVariant.withOpacity(0.5),
         secondaryActiveTrackColor: scheme.primary,
         thumbColor: scheme.primary,
-        overlayColor: scheme.primary.withOpacity(0.16),
-        // M3: show only while dragging, avoids always-visible bubble + rebuild loop.
-        showValueIndicator: ShowValueIndicator.onlyForContinuous,
-        // Drop shape is the M3 default (rounded rect). Falls back to
-        // Rectangular shape on older SDKs where Drop is unavailable.
+        overlayColor: scheme.primary.withOpacity(0.12),
+        showValueIndicator: effectiveIndicator,
+        // M3 rectangular bubble — gap-free, attached to thumb (M2 pear had tip gap).
         valueIndicatorShape: _m3ValueIndicatorShape,
         valueIndicatorColor: scheme.primary,
         valueIndicatorTextStyle: TextStyle(
           color: scheme.onPrimary,
-          fontSize: 13,
+          fontSize: 12,
           fontWeight: FontWeight.w700,
           height: 1,
         ),

@@ -10,6 +10,7 @@ import '../services/lyrics_service.dart';
 import '../services/settings_service.dart';
 import 'audio_engine.dart';
 import 'media_kit_engine.dart';
+import 'mpv_kit_engine.dart';
 
 /// 播放模式（对齐原项目 PlayMode）
 enum PlayMode {
@@ -97,8 +98,19 @@ class PlayerService extends ChangeNotifier {
     _subs.clear();
     await _engine?.dispose();
 
-    _engine = MediaKitEngine();
-    await _engine!.init();
+    // 优先真 FFT 引擎，失败回落到 MediaKit（无原生库/低 Flutter 时）
+    AudioEngine? candidate;
+    try {
+      candidate = MpvKitEngine();
+      await candidate.init();
+    } catch (_) {
+      try {
+        await candidate?.dispose();
+      } catch (_) {}
+      candidate = null;
+    }
+    _engine = candidate ?? MediaKitEngine();
+    if (candidate == null) await _engine!.init();
     await _engine!.setVolume(_settings.muted ? 0 : _settings.volume);
     await _engine!.setSpeed(_settings.playbackRate);
     await applyEq();
@@ -162,7 +174,9 @@ class PlayerService extends ChangeNotifier {
 
   Future<void> playSong(Song song, {List<Song>? context}) async {
     final list = context ?? [song];
-    final idx = list.indexWhere((e) => e.path == song.path);
+    final target = p.normalize(song.path).toLowerCase();
+    final idx = list.indexWhere(
+        (e) => p.normalize(e.path).toLowerCase() == target);
     await playQueue(list, startIndex: idx < 0 ? 0 : idx);
   }
 
@@ -183,7 +197,13 @@ class PlayerService extends ChangeNotifier {
     currentLine.value = null;
     notifyListeners();
 
-    await _engine!.open(_current!.path);
+    try {
+      await _engine!.open(_current!.path);
+    } catch (_) {
+      if (token != _playToken) return;
+      // 打开失败（文件占用/不支持编码）时保持可点，避免“点不动”假象
+      return;
+    }
     if (token != _playToken) return;
     await _engine!.setSpeed(_settings.playbackRate);
     if (token != _playToken) return;
@@ -403,6 +423,8 @@ class PlayerService extends ChangeNotifier {
   /// 真清空：包含正在播放的那首，停止播放并归零
   void clearQueue() {
     _queue.clear();
+    _shuffleOrder.clear();
+    _lastInsertIndex = -1;
     _index = -1;
     _current = null;
     _position = Duration.zero;

@@ -207,18 +207,20 @@ class _AppShellState extends State<AppShell> {
               ),
             ),
 
-          // ---------- 3. 常驻底栏（唯一实例，始终可点）
-          // 之前随 HUD 一起设为 opacity 0 + IgnorePointer，导致 HUD 隐藏时
-          // 点底栏封面/标题无法收起全屏（用户反馈“有时候点不动”）。
-          // 现在保持底栏常驻可交互，仅在全屏且 HUD 隐藏时略作淡化提示。
+          // ---------- 3. 底栏：跟随 HUD 一起显隐（对齐原项目沉浸式）
+          // 之前为修“HUD 藏起时点不动”改成常驻 0.92，违背原项目沉浸语义。
+          // 现恢复全屏时底栏随 HUD 淡出，保持一致视觉。
           Positioned(
             left: 0,
             right: 0,
             bottom: 0,
             child: AnimatedOpacity(
               duration: const Duration(milliseconds: 240),
-              opacity: np.isOpen && !np.hudVisible ? 0.92 : 1,
-              child: const BottomBar(),
+              opacity: np.isOpen && !np.hudVisible ? 0 : 1,
+              child: IgnorePointer(
+                ignoring: np.isOpen && !np.hudVisible,
+                child: const BottomBar(),
+              ),
             ),
           ),
 
