@@ -122,6 +122,7 @@ class EqPage extends StatelessWidget {
                                     max: 12,
                                     divisions: 48,
                                     value: gains[i],
+                                    showValueIndicator: false,
                                     onChanged: (v) {
                                       final next = [...gains];
                                       next[i] = v;
@@ -156,6 +157,7 @@ class EqPage extends StatelessWidget {
                         value: settings.preamp,
                         label: '${settings.preamp.toStringAsFixed(1)} dB',
                         divisions: 48,
+                        showValueIndicator: false,
                         onChanged: (v) {
                           settings.preamp = v;
                           player.applyEq();
