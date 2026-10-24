@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:still/services/lyrics_service.dart';
+import 'package:still/ui/widgets/karaoke_text.dart';
 
 Duration ms(int v) => Duration(milliseconds: v);
 
@@ -173,6 +174,75 @@ void main() {
       final w = line.words.first;
       expect(w.time, Duration.zero);
       expect(w.endTime, ms(1000));
+    });
+  });
+
+  group('YRC / QRC 逐字歌词解析与 SPlayer 词间预热推进', () {
+    test('网易云 YRC 行与逐字时间戳及头部 JSON 跳过', () {
+      final lines = LyricsService.parseLrc('''
+{"t":0,"c":[{"tx":"作词 : 测试"}]}
+[10000,1500](10000,400,0)你(10400,500,0)好(10900,600,0)世界
+[10000.00]Hello World
+''');
+      expect(lines.length, 1);
+      final line = lines.single;
+      expect(line.time, ms(10000));
+      expect(line.endTime, ms(11500));
+      expect(line.text, '你好世界');
+      expect(line.words.map((w) => w.text).toList(), ['你', '好', '世界']);
+      expect(line.words[0].time, ms(10000));
+      expect(line.words[0].endTime, ms(10400));
+      expect(line.words[2].time, ms(10900));
+      expect(line.words[2].endTime, ms(11500));
+    });
+
+    test('QQ 音乐 QRC 行逐字解析', () {
+      final lines = LyricsService.parseLrc(
+        '[5000,1200]星(5000,300)光(5300,400)落(5700,500)\n',
+      );
+      expect(lines.length, 1);
+      final line = lines.single;
+      expect(line.time, ms(5000));
+      expect(line.endTime, ms(6200));
+      expect(line.text, '星光落');
+      expect(line.words.length, 3);
+      expect(line.words[1].text, '光');
+      expect(line.words[1].time, ms(5300));
+      expect(line.words[1].endTime, ms(5700));
+    });
+
+    test('computeWordSweepProgress 含 preRoll 词间预热与首词边界保护', () {
+      // 行内第 2 个词 [10500..11000]，preRoll = min(80, 500 * 0.3) = 80ms → 提前在 10420ms 起步
+      final beforePreRoll = computeWordSweepProgress(
+        wordStartMs: 10500,
+        wordEndMs: 11000,
+        lineStartMs: 10000,
+        currentMs: 10400,
+      );
+      final midPreRoll = computeWordSweepProgress(
+        wordStartMs: 10500,
+        wordEndMs: 11000,
+        lineStartMs: 10000,
+        currentMs: 10460,
+      );
+      final done = computeWordSweepProgress(
+        wordStartMs: 10500,
+        wordEndMs: 11000,
+        lineStartMs: 10000,
+        currentMs: 11000,
+      );
+      expect(beforePreRoll, 0.0);
+      expect(midPreRoll, greaterThan(0.0));
+      expect(done, 1.0);
+
+      // 首词不会跨出 lineStartMs 提前启动
+      final firstBeforeLine = computeWordSweepProgress(
+        wordStartMs: 10000,
+        wordEndMs: 10400,
+        lineStartMs: 10000,
+        currentMs: 9960,
+      );
+      expect(firstBeforeLine, 0.0);
     });
   });
 }

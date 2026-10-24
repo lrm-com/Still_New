@@ -34,16 +34,22 @@ class NowPlayingController extends ChangeNotifier {
 
   final SettingsService _settings;
 
+  /// 绑定在 [AppShell] 根 [Stack] 上，供 [FooterCoverSlot] 精确换算根局部坐标，
+  /// 避免误把底栏内部局部 Stack 当成坐标原点而将封面画到标题栏附近。
+  final GlobalKey rootStackKey = GlobalKey();
+
   bool _open = false;
   bool _hudVisible = true;
   Rect? _footerSlot;
   Rect _stage = Rect.zero;
+  Size _shellSize = Size.zero;
   Timer? _hudTimer;
 
   bool get isOpen => _open;
   bool get hudVisible => !_open || _hudVisible;
   Rect? get footerSlot => _footerSlot;
   Rect get stage => _stage;
+  Size get shellSize => _shellSize;
 
   LyricsLayout get layout => _settings.lyricsLayout;
 
@@ -87,7 +93,30 @@ class NowPlayingController extends ChangeNotifier {
     });
   }
 
+  /// 在 [AppShell] 根部布局阶段同步窗口尺寸（不触发 build 期 notify）。
+  /// 窗口缩放 / 最大化 / 还原的同一帧即可把底栏槽位同步到底部正确高度，消除滞后与错位。
+  void syncShellSize(Size size) {
+    if (size.isEmpty || size == _shellSize) return;
+    final prev = _shellSize;
+    _shellSize = size;
+    if (_footerSlot != null && prev.height > 0) {
+      final bottomOffset = prev.height - _footerSlot!.top;
+      if (bottomOffset > 0 && bottomOffset <= 160) {
+        _footerSlot = Rect.fromLTWH(
+          _footerSlot!.left,
+          (size.height - bottomOffset).clamp(0.0, size.height),
+          _footerSlot!.width,
+          _footerSlot!.height,
+        );
+      }
+    }
+  }
+
   void updateFooterSlot(Rect rect) {
+    // 防御异常坐标：底栏恒在窗口底部（高度 94），若换算结果落在顶部说明根 Stack 尚未就绪
+    if (_shellSize.height > 200 && rect.top < _shellSize.height - 160) {
+      return;
+    }
     if (_footerSlot == rect) return;
     // 防抖：<0.5px 的抖动不通知，避免每帧 rebuild 导致封面飞
     if (_footerSlot != null &&
@@ -110,25 +139,19 @@ class NowPlayingController extends ChangeNotifier {
   }
 
   // -------------------------------------------------------------- 几何
-  /// 封面当前应该在的位置（全局坐标）
-  /// 回退不再写死 (24,0)——那是窗口左上角，会导致“关全屏后封面飞到标题栏”。
-  /// 若脚槽还没上报，优先用 stage 底部中心（靠近底栏真实位置），stage 亦未就绪则复用上次 slot。
+  /// 封面当前应该在的位置（根 Stack 局部坐标）
   CoverPlacement get placement {
     Rect fallbackFooter() {
       if (_footerSlot != null) return _footerSlot!;
-      if (_stage != Rect.zero && _stage.width >= 20) {
-        // 底栏槽位常规在 stage 正下方 19px 左右（kFooterHeight 94 中 56 居中）
-        return Rect.fromLTWH(
-          _stage.left + 14,
-          _stage.bottom + 19,
-          56,
-          56,
-        );
+      if (_shellSize.height >= 120) {
+        // BottomBar 高 94：顶边 1px + 进度条 4px + 下边距 6px，83px 内 56px 封面垂直居中 → 距底 75.5px
+        return Rect.fromLTWH(14, _shellSize.height - 75.5, 56, 56);
       }
-      // 仍未度量：保持上次或给隐藏占位，避免跳到 (24,0)
-      return _stage != Rect.zero
-          ? Rect.fromLTWH(_stage.center.dx - 28, _stage.bottom + 19, 56, 56)
-          : (_footerSlot ?? const Rect.fromLTWH(16, 0, 56, 56));
+      if (_stage != Rect.zero && _stage.width >= 20) {
+        return Rect.fromLTWH(_stage.left + 14, _stage.bottom + 18.5, 56, 56);
+      }
+      // 兜底按主窗口默认尺寸 1280x820 推算底栏位置，绝不落到标题栏 (16, 0)
+      return const Rect.fromLTWH(14, 820 - 75.5, 56, 56);
     }
 
     final footer = _footerSlot ?? fallbackFooter();

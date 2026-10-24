@@ -128,9 +128,7 @@ class _SettingsPageState extends State<SettingsPage> {
     );
     if (ok != true || !context.mounted) return;
     if (desktop) {
-      if (settings.desktopLyricOpen) {
-        await DesktopLyricsController.instance.close();
-      }
+      await DesktopLyricsController.instance.close(terminate: true);
       settings.resetDesktopLyrics();
     } else {
       settings.resetFullscreenLyrics();
@@ -509,10 +507,22 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           _SettingsRow(
             title: '歌词切换动画',
-            desc: '换行时使用滑入滑出过渡；关闭后直接切换文本',
+            desc: '换行时使用 SPlayer 同款平滑上移与缩放过渡；关闭后直接切换文本',
             control: Switch(
               value: settings.desktopLyricSwitchAnimation,
               onChanged: (v) => settings.desktopLyricSwitchAnimation = v,
+            ),
+          ),
+          _SettingsRow(
+            title: '桌面歌词对齐方式',
+            desc: '两端对齐时奇偶句左右分布，下一句预显在原侧平滑上推且不发生横向跳动',
+            control: _MenuSelect<DesktopLyricAlign>(
+              value: settings.desktopLyricAlign,
+              options: [
+                for (final a in DesktopLyricAlign.values)
+                  _MenuOption(value: a, label: a.label),
+              ],
+              onChanged: (v) => settings.desktopLyricAlign = v,
             ),
           ),
           _SettingsRow(
@@ -651,7 +661,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
               onChanged: (v) async {
                 final wasOpen = settings.desktopLyricOpen;
-                if (wasOpen) await DesktopLyricsController.instance.close();
+                await DesktopLyricsController.instance.close(terminate: true);
                 settings.desktopLyricStandalone = v;
                 if (wasOpen && context.mounted) {
                   await DesktopLyricsController.instance.open(player, settings);

@@ -1,11 +1,12 @@
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
-import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 
 import '../models/models.dart';
+import 'audio_probe.dart';
 
 const kAudioExtensions = <String>{
   '.mp3', '.flac', '.wav', '.m4a', '.aac', '.ogg', '.opus',
@@ -21,21 +22,35 @@ class ScanProgress {
   double get value => total == 0 ? 0 : done / total;
 }
 
-/// 元数据读取 + 封面抽取。
+/// 元数据读取 + 音频流探测 + 封面抽取。
 ///
-/// - 封面以「专辑键」为单位去重，写入 <cacheDir>/covers/<md5>.jpg
-/// - 真正的标签解析放在 Isolate 中执行，避免卡 UI
+/// - 封面以「专辑键」为单位去重，写入 <cacheDir>/covers/<md5>.img
+/// - 真正的标签解析与二进制流头探测放在 Isolate 中执行，避免卡 UI
 class MediaScanner {
   MediaScanner({required this.coverCacheDir});
 
   final Directory coverCacheDir;
 
-  /// Force-read one file, bypassing the library's unchanged-file cache.
-  Future<Song?> readFile(String path) async {
+  /// 强制重新读取单个音频文件（绕过未修改缓存）。
+  Future<Song?> readFile(String path, {Song? previous}) async {
     final raw = await Isolate.run(() => _readBatch([path]));
     if (raw.isEmpty) return null;
-    return _materialize(raw.first);
+    return _materialize(
+      raw.first,
+      previous: previous,
+      overwriteCover: true,
+    );
   }
+
+  /// 判断旧缓存记录是否缺失音频技术参数（用于升级后无感回填位深/码率/声道/无损/创建时间）
+  static bool needsTechnicalBackfill(Song s) =>
+      s.channels <= 0 ||
+      s.lossless == null ||
+      s.sampleRate <= 0 ||
+      s.bitrate <= 0 ||
+      s.createdAt == null ||
+      (s.bitrate > 0 && s.bitrate < 5000) ||
+      (s.lossless == true && s.bitsPerSample <= 0);
 
   /// 递归列出目录下所有音频文件
   static Future<List<File>> listAudioFiles(String root) async {
@@ -76,14 +91,16 @@ class MediaScanner {
       final batch = files.sublist(
           i, (i + batchSize) > files.length ? files.length : i + batchSize);
 
-      // 增量扫描：文件未修改则复用旧记录
+      // 增量扫描：文件未修改且技术规格已完整时直接复用旧记录
       final toRead = <String>[];
       for (final f in batch) {
-        final old = previous[p.normalize(f.path)];
+        final norm = p.normalize(f.path);
+        final old = previous[norm];
         final stat = await f.stat();
         if (old != null &&
             old.dateModified.millisecondsSinceEpoch ==
-                stat.modified.millisecondsSinceEpoch) {
+                stat.modified.millisecondsSinceEpoch &&
+            !needsTechnicalBackfill(old)) {
           result.add(old);
         } else {
           toRead.add(f.path);
@@ -93,7 +110,8 @@ class MediaScanner {
       if (toRead.isNotEmpty) {
         final raws = await Isolate.run(() => _readBatch(toRead));
         for (final raw in raws) {
-          result.add(await _materialize(raw));
+          final old = previous[p.normalize(raw.path)];
+          result.add(await _materialize(raw, previous: old));
         }
       }
 
@@ -108,19 +126,31 @@ class MediaScanner {
   }
 
   /// 把 isolate 返回的原始数据落地（写封面文件 + 构造 Song）
-  Future<Song> _materialize(_RawTrack raw) async {
+  Future<Song> _materialize(
+    _RawTrack raw, {
+    Song? previous,
+    bool overwriteCover = false,
+  }) async {
     String? coverPath;
     if (raw.picture != null && raw.picture!.isNotEmpty) {
-      final key = Song.albumKeyOf(raw.album, raw.albumArtist.isEmpty ? raw.artist : raw.albumArtist);
+      final key = Song.albumKeyOf(
+          raw.album, raw.albumArtist.isEmpty ? raw.artist : raw.albumArtist);
       final name = md5.convert(key.codeUnits).toString();
       final file = File(p.join(coverCacheDir.path, '$name.img'));
-      if (!await file.exists()) {
+      if (overwriteCover || !await file.exists()) {
         await file.writeAsBytes(raw.picture!, flush: false);
       }
       coverPath = file.path;
     } else {
-      // 回退：同目录下的 cover.jpg / folder.jpg
-      for (final n in const ['cover.jpg', 'cover.png', 'folder.jpg', 'front.jpg']) {
+      // 回退：同目录下的封面图（对齐原项目 COVER_NAMES）
+      const coverNames = [
+        'cover.jpg', 'cover.jpeg', 'cover.png',
+        'folder.jpg', 'folder.jpeg', 'folder.png',
+        'front.jpg', 'front.jpeg', 'front.png',
+        'album.jpg', 'album.jpeg', 'album.png',
+        'artwork.jpg', 'artwork.jpeg', 'artwork.png',
+      ];
+      for (final n in coverNames) {
         final f = File(p.join(p.dirname(raw.path), n));
         if (await f.exists()) {
           coverPath = f.path;
@@ -128,6 +158,8 @@ class MediaScanner {
         }
       }
     }
+
+    final extUpper = p.extension(raw.path).replaceFirst('.', '').toUpperCase();
 
     return Song(
       path: p.normalize(raw.path),
@@ -142,19 +174,30 @@ class MediaScanner {
       sampleRate: raw.sampleRate,
       bitrate: raw.bitrate,
       fileSize: raw.fileSize,
-      container: raw.container.isEmpty ? p.extension(raw.path).replaceFirst('.', '').toUpperCase() : raw.container,
-      codec: raw.codec.isEmpty ? p.extension(raw.path).replaceFirst('.', '').toUpperCase() : raw.codec,
+      container: raw.container.isEmpty ? extUpper : raw.container,
+      codec: raw.codec.isEmpty ? extUpper : raw.codec,
       bitsPerSample: raw.bitsPerSample,
       channels: raw.channels,
       lossless: raw.lossless,
       tagTypes: raw.tagTypes,
       coverPath: coverPath,
-      dateAdded: DateTime.now(),
+      dateAdded: previous?.dateAdded ?? DateTime.now(),
       dateModified: DateTime.fromMillisecondsSinceEpoch(raw.modifiedMs),
+      createdAt: raw.createdMs != null && raw.createdMs! > 0
+          ? DateTime.fromMillisecondsSinceEpoch(raw.createdMs!)
+          : previous?.createdAt,
       embeddedLyrics: raw.lyrics,
       genre: raw.genre,
+      unreadable: previous?.unreadable ?? false,
     );
   }
+}
+
+/// 统一把码率归一到 bps（部分元数据解析器可能返回 kbps 如 320 / 1411）
+int _normalizeBitrateBps(int raw) {
+  if (raw <= 0) return 0;
+  if (raw < 5000) return raw * 1000;
+  return raw;
 }
 
 /// isolate 内执行：纯计算 + 文件读取
@@ -164,50 +207,114 @@ List<_RawTrack> _readBatch(List<String> paths) {
     try {
       final file = File(path);
       final stat = file.statSync();
-      final meta = readMetadata(file, getImage: true);
+      final probe = AudioProbe.probe(file);
 
+      Object? metaObj;
+      try {
+        metaObj = readMetadata(file, getImage: true);
+      } catch (_) {}
+
+      var title = '';
+      var artist = '';
+      var album = '';
+      var albumArtist = '';
+      var genre = '';
+      var track = 0;
+      var disc = 1;
+      int? year;
+      var metaDurationMs = 0;
+      var metaSampleRate = 0;
+      var metaBitrate = 0;
       List<int>? pic;
-      try {
-        final pics = meta.pictures;
-        if (pics.isNotEmpty) pic = pics.first.bytes;
-      } catch (_) {}
-
       String? lyrics;
-      try {
-        // 部分版本以 lyrics 字段暴露 USLT/©lyr
-        final dyn = meta as dynamic;
-        final l = dyn.lyrics;
-        if (l is String && l.trim().isNotEmpty) lyrics = l;
-      } catch (_) {}
+
+      if (metaObj is AudioMetadata) {
+        title = metaObj.title?.trim() ?? '';
+        artist = metaObj.artist?.trim() ?? '';
+        album = metaObj.album?.trim() ?? '';
+        albumArtist = _tryString(metaObj, 'albumArtist').trim();
+        genre = _tryStrings(metaObj, 'genre').join(', ');
+        track = metaObj.trackNumber ?? 0;
+        disc = _tryInt(metaObj, 'discNumber') ?? 1;
+        year = metaObj.year?.year;
+        metaDurationMs = (metaObj.duration ?? Duration.zero).inMilliseconds;
+        metaSampleRate = metaObj.sampleRate ?? 0;
+        metaBitrate = _normalizeBitrateBps(metaObj.bitrate ?? 0);
+
+        try {
+          final pics = metaObj.pictures;
+          if (pics.isNotEmpty) pic = pics.first.bytes;
+        } catch (_) {}
+
+        try {
+          final dyn = metaObj as dynamic;
+          final l = dyn.lyrics;
+          if (l is String && l.trim().isNotEmpty) lyrics = l;
+        } catch (_) {}
+      }
+
+      final durationMs = metaDurationMs > 0 ? metaDurationMs : probe.durationMs;
+      final sampleRate = probe.sampleRate > 0 ? probe.sampleRate : metaSampleRate;
+      var bitrate = probe.bitrate > 0 ? probe.bitrate : metaBitrate;
+      if (bitrate <= 0 && durationMs > 0 && stat.size > 0) {
+        bitrate = ((stat.size * 8 * 1000) / durationMs).round();
+      }
+
+      final metaTags = metaObj != null ? _tryStrings(metaObj, 'tagTypes') : const <String>[];
+      final mergedTags = <String>[
+        ...probe.tagTypes,
+        for (final t in metaTags)
+          if (!probe.tagTypes.contains(t)) t,
+      ];
+
+      final extUpper = p.extension(path).replaceFirst('.', '').toUpperCase();
+      final changedMs = stat.changed.millisecondsSinceEpoch;
+      final modifiedMs = stat.modified.millisecondsSinceEpoch;
 
       out.add(_RawTrack(
         path: path,
-        title: meta.title ?? '',
-        artist: meta.artist ?? '',
-        album: meta.album ?? '',
-        albumArtist: _tryString(meta, 'albumArtist'),
-        genre: _tryStrings(meta, 'genre').join(', '),
-        track: meta.trackNumber ?? 0,
-        disc: _tryInt(meta, 'discNumber') ?? 1,
-        year: meta.year?.year,
-        durationMs: (meta.duration ?? Duration.zero).inMilliseconds,
-        sampleRate: meta.sampleRate ?? 0,
-        bitrate: meta.bitrate ?? 0,
+        title: title,
+        artist: artist,
+        album: album,
+        albumArtist: albumArtist,
+        genre: genre,
+        track: track,
+        disc: disc,
+        year: year,
+        durationMs: durationMs,
+        sampleRate: sampleRate,
+        bitrate: bitrate,
         fileSize: stat.size,
-        container: _tryString(meta, 'container'),
-        codec: _tryString(meta, 'codec'),
-        bitsPerSample: _tryInt(meta, 'bitsPerSample') ?? 0,
-        channels: _tryInt(meta, 'channels') ?? 0,
-        lossless: _tryBool(meta, 'lossless'),
-        tagTypes: _tryStrings(meta, 'tagTypes'),
-        modifiedMs: stat.modified.millisecondsSinceEpoch,
+        container: probe.container.isNotEmpty
+            ? probe.container
+            : (metaObj != null && _tryString(metaObj, 'container').isNotEmpty
+                ? _tryString(metaObj, 'container')
+                : extUpper),
+        codec: probe.codec.isNotEmpty
+            ? probe.codec
+            : (metaObj != null && _tryString(metaObj, 'codec').isNotEmpty
+                ? _tryString(metaObj, 'codec')
+                : extUpper),
+        bitsPerSample: probe.bitsPerSample > 0
+            ? probe.bitsPerSample
+            : (metaObj != null ? (_tryInt(metaObj, 'bitsPerSample') ?? 0) : 0),
+        channels: probe.channels > 0
+            ? probe.channels
+            : (metaObj != null ? (_tryInt(metaObj, 'channels') ?? 0) : 0),
+        lossless: probe.lossless ?? (metaObj != null ? _tryBool(metaObj, 'lossless') : null),
+        tagTypes: mergedTags,
+        modifiedMs: modifiedMs,
+        createdMs: changedMs > 0 ? changedMs : modifiedMs,
         picture: pic,
         lyrics: lyrics,
       ));
     } catch (_) {
-      // 解析失败的文件也收录，只用文件名兜底
+      // 完全不可读时仍用文件名兜底收录
       try {
         final stat = File(path).statSync();
+        final extUpper = p.extension(path).replaceFirst('.', '').toUpperCase();
+        final changedMs = stat.changed.millisecondsSinceEpoch;
+        final modifiedMs = stat.modified.millisecondsSinceEpoch;
         out.add(_RawTrack(
           path: path,
           title: p.basenameWithoutExtension(path),
@@ -222,9 +329,14 @@ List<_RawTrack> _readBatch(List<String> paths) {
           sampleRate: 0,
           bitrate: 0,
           fileSize: stat.size,
-          container: p.extension(path).replaceFirst('.', '').toUpperCase(),
-          codec: '', bitsPerSample: 0, channels: 0, lossless: null, tagTypes: const [],
-          modifiedMs: stat.modified.millisecondsSinceEpoch,
+          container: extUpper,
+          codec: extUpper,
+          bitsPerSample: 0,
+          channels: 0,
+          lossless: null,
+          tagTypes: const [],
+          modifiedMs: modifiedMs,
+          createdMs: changedMs > 0 ? changedMs : modifiedMs,
           picture: null,
           lyrics: null,
         ));
@@ -277,7 +389,8 @@ bool? _tryBool(Object meta, String field) {
 List<String> _tryStrings(Object meta, String field) {
   try {
     final dynamic m = meta;
-    final Object? v = field == 'tagTypes' ? m.tagTypes : (field == 'genre' ? m.genres : null);
+    final Object? v =
+        field == 'tagTypes' ? m.tagTypes : (field == 'genre' ? m.genres : null);
     if (v is Iterable) return v.map((e) => e.toString()).toList();
   } catch (_) {}
   return const [];
@@ -305,6 +418,7 @@ class _RawTrack {
     required this.lossless,
     required this.tagTypes,
     required this.modifiedMs,
+    required this.createdMs,
     required this.picture,
     required this.lyrics,
   });
@@ -329,6 +443,7 @@ class _RawTrack {
   final bool? lossless;
   final List<String> tagTypes;
   final int modifiedMs;
+  final int? createdMs;
   final List<int>? picture;
   final String? lyrics;
 }
