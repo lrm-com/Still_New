@@ -13,7 +13,6 @@ import '../widgets/spectrum.dart';
 import '../widgets/popover.dart';
 import '../widgets/still_slider.dart';
 import 'lyric_dialogs.dart';
-import 'lyric_card_dialog.dart';
 import 'lyrics_view.dart';
 import 'now_playing_controller.dart';
 
@@ -50,31 +49,18 @@ class FullscreenLyrics extends StatelessWidget {
         disabled: !player.hasTranslation,
         onTap: player.toggleTranslation,
       ),
-      Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _HudButton(
-            icon: Icons.copy_rounded,
-            tooltip: '一键复制整首歌词',
-            disabled: !player.hasLyrics,
-            onTap: () => copyFullLyricsQuick(context),
-          ),
-          const SizedBox(width: 4),
-          _HudButton(
-            icon: Icons.more_horiz_rounded,
-            tooltip: '选择歌词行和复制内容',
-            disabled: !player.hasLyrics,
-            onTap: () => showLyricCopyDialog(context),
-          ),
-        ],
+      _HudButton(
+        icon: Icons.copy_rounded,
+        tooltip: '复制歌词',
+        disabled: !player.hasLyrics,
+        onTap: () => showLyricCopyDialog(context),
       ),
       _HudButton(
-        icon: Icons.image_outlined,
-        tooltip: '导出当前歌词卡片',
-        disabled: !player.hasLyrics,
-        onTap: () => showLyricCardDialog(context),
+        icon: Icons.schedule_rounded,
+        tooltip: '歌词偏移',
+        active: settings.lyricOffsetMs != 0,
+        onTap: () => showLyricOffsetDialog(context),
       ),
-      _LyricOffsetButton(context: context),
       _HudButton(
         icon: Icons.settings_rounded,
         tooltip: '歌词设置',
@@ -127,11 +113,7 @@ class FullscreenLyrics extends StatelessWidget {
                     duration: const Duration(milliseconds: 180),
                     child: LyricsView(
                       key: ValueKey(song?.path ?? 'no-song'),
-                      focus: settings.lyricsLayout == LyricsLayout.focus,
-                      maxWidth: settings.lyricsLayout == LyricsLayout.focus ? 1080 : 860,
-                      fontSize: settings.lyricsLayout == LyricsLayout.focus
-                          ? settings.lyricFontSize * 1.08
-                          : null,
+                      maxWidth: 860,
                     ),
                   ),
                 ),
@@ -187,7 +169,7 @@ class FullscreenLyrics extends StatelessWidget {
             ),
 
             // ---------------- 底部实时频谱（设置-音频「显示频谱」开关控制）-------
-            if (settings.showSpectrum)
+            if (settings.showSpectrum && player.engine.supportsSpectrum)
               Positioned(
                 left: 48,
                 right: 48,
@@ -535,8 +517,7 @@ class _TitleBlock extends StatelessWidget {
     if (song == null) return const SizedBox.shrink();
 
     final center = layout == LyricsLayout.cover ||
-        layout == LyricsLayout.mixVertical ||
-        layout == LyricsLayout.focus;
+        layout == LyricsLayout.mixVertical;
     final big = layout != LyricsLayout.lyrics;
 
     return Column(
@@ -556,7 +537,10 @@ class _TitleBlock extends StatelessWidget {
         Wrap(
           alignment: center ? WrapAlignment.center : WrapAlignment.start,
           spacing: 6,
+          runSpacing: 2,
           children: [
+            Icon(Icons.person_rounded, size: 16,
+                color: theme.colorScheme.onSurfaceVariant),
             for (final a in song.artists)
               _Link(
                 text: a,
@@ -565,7 +549,9 @@ class _TitleBlock extends StatelessWidget {
                   AppNav.openArtist(a);
                 },
               ),
-            const Text('·'),
+            const SizedBox(width: 4),
+            Icon(Icons.album_rounded, size: 16,
+                color: theme.colorScheme.onSurfaceVariant),
             _Link(
               text: song.album,
               onTap: () {
@@ -665,100 +651,6 @@ String _lyricSyncLabel(LyricSource source) {
   if (source.isEmpty || !source.synced) return '无时间戳';
   if (source.hasWords) return '逐字同步';
   return '逐行同步';
-}
-
-/// Compact lyric-offset controls. The existing full slider dialog remains one
-/// tap away; the +/- controls adjust the existing global offset in 100ms steps.
-class _LyricOffsetButton extends StatefulWidget {
-  const _LyricOffsetButton({required this.context});
-  final BuildContext context;
-
-  @override
-  State<_LyricOffsetButton> createState() => _LyricOffsetButtonState();
-}
-
-class _LyricOffsetButtonState extends State<_LyricOffsetButton> {
-  bool _open = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final settings = context.watch<SettingsService>();
-    final offsetMs = settings.lyricOffsetMs.clamp(-5000, 5000);
-    final value = '${offsetMs >= 0 ? '+' : ''}${(offsetMs / 1000).toDouble().toStringAsFixed(1)}s';
-    return Builder(builder: (buttonContext) => _HudButton(
-      label: value,
-      tooltip: '歌词偏移 $value；点击可提前/延后 0.1 秒微调',
-      active: _open || offsetMs != 0,
-      onTap: () async {
-        setState(() => _open = true);
-        await showPopover(
-          context: buttonContext,
-          width: 264,
-          toLeft: true,
-          builder: (_) => _LyricOffsetQuickPanel(
-            parentContext: widget.context,
-          ),
-        );
-        if (mounted) setState(() => _open = false);
-      },
-    ));
-  }
-}
-
-class _LyricOffsetQuickPanel extends StatelessWidget {
-  const _LyricOffsetQuickPanel({required this.parentContext});
-  final BuildContext parentContext;
-
-  @override
-  Widget build(BuildContext context) {
-    final settings = context.watch<SettingsService>();
-    final scheme = Theme.of(context).colorScheme;
-    final ms = settings.lyricOffsetMs.clamp(-5000, 5000);
-    final text = '${ms >= 0 ? '+' : ''}${(ms / 1000).toDouble().toStringAsFixed(1)}s';
-    void adjust(int delta) => settings.lyricOffsetMs =
-        (ms + delta).clamp(-5000, 5000).toInt();
-    return Padding(
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('歌词偏移', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 4),
-          Text('$text · 正数表示歌词提前', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(child: OutlinedButton.icon(
-                onPressed: () => adjust(-100),
-                icon: const Icon(Icons.remove_rounded, size: 16),
-                label: const Text('延后 0.1s'),
-              )),
-              const SizedBox(width: 8),
-              Expanded(child: OutlinedButton.icon(
-                onPressed: () => adjust(100),
-                icon: const Icon(Icons.add_rounded, size: 16),
-                label: const Text('提前 0.1s'),
-              )),
-            ],
-          ),
-          Row(
-            children: [
-              TextButton(onPressed: () => settings.lyricOffsetMs = 0, child: const Text('归零')),
-              const Spacer(),
-              TextButton(
-                onPressed: () {
-                  Navigator.of(context).pop();
-                  showLyricOffsetDialog(parentContext);
-                },
-                child: const Text('精细调整…'),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 /// 歌词源切换（本地 LRC / TLRC / TXT / 内嵌）：文字「源」按钮 + 左侧弹出菜单

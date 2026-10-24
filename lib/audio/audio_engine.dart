@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-/// 10 段均衡器中心频率（Hz）—— 与 mpv anequalizer / SoLoud EQ 对齐
+/// 10 段均衡器中心频率（Hz）—— 与 libmpv anequalizer 对齐
 const kEqBands = <double>[31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 
 /// 预设
@@ -46,10 +46,8 @@ const kEqPresets = <String, List<double>>{
 /// 频谱数据（0..1 的能量值）
 typedef Spectrum = Float64List;
 
-/// 统一的音频引擎抽象：
-/// * [MediaKitEngine]  —— libmpv，格式覆盖最广，EQ 通过 `af=anequalizer` 实现，
-///                        不提供 FFT（频谱降级为包络动画）
-/// * [SoLoudEngine]    —— 提供真实 FFT 频谱与内建 EQ 滤镜
+/// 音频引擎接口。当前唯一后端是 libmpv：格式覆盖广，EQ 通过
+/// `af=anequalizer` 实现。没有 FFT 数据时不得使用合成动画冒充频谱。
 abstract class AudioEngine {
   Future<void> init();
   Future<void> dispose();
@@ -84,7 +82,7 @@ abstract class AudioEngine {
     required double preamp,
   });
 
-  /// 频谱：返回 null 表示引擎不支持真实 FFT
+  /// 频谱：返回 null 表示当前没有可用的真实 FFT 数据
   bool get supportsSpectrum;
   Spectrum? readSpectrum(int bars);
 }

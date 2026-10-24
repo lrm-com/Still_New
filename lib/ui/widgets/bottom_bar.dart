@@ -227,8 +227,11 @@ class _TransportButtons extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final state = context.select<PlayerService, (PlayMode, bool, bool)>(
-      (p) => (p.mode, p.playing, p.current != null),
+    final state = context.select<PlayerService, (PlayMode, bool)>(
+      (p) => (p.mode, p.playing),
+    );
+    final canStop = context.select<PlayerService, bool>(
+      (p) => p.current != null && (p.playing || p.progress > 0),
     );
     final player = context.read<PlayerService>();
     final scheme = Theme.of(context).colorScheme;
@@ -260,7 +263,7 @@ class _TransportButtons extends StatelessWidget {
         IconButton(
           tooltip: '停止',
           icon: const Icon(Icons.stop_rounded),
-          onPressed: state.$3 ? player.stop : null,
+          onPressed: canStop ? player.stop : null,
         ),
       ],
     );
@@ -421,10 +424,10 @@ class _SpeedPanel extends StatelessWidget {
           Text('播放速度',
               style: Theme.of(context)
                   .textTheme
-                  .titleLarge
-                  ?.copyWith(fontWeight: FontWeight.w800)),
+                  .titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w700)),
           Text(formatRate(rate),
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                   fontWeight: FontWeight.w600)),
           const SizedBox(height: 10),
@@ -817,7 +820,7 @@ class _EqPanel extends StatelessWidget {
                 if (!player.engine.supportsSpectrum)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
-                    child: Text('当前音频引擎不提供 FFT 数据，显示为包络动画',
+                    child: Text('libmpv 尚未接入原生 PCM/FFT 数据；频谱静止显示',
                         style: theme.textTheme.labelSmall
                             ?.copyWith(color: scheme.onSurfaceVariant)),
                   ),

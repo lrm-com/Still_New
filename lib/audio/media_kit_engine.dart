@@ -121,8 +121,7 @@ class MediaKitEngine implements AudioEngine {
   }
 
   // ----------------------------------------------------------- 频谱 ----
-  /// libmpv 不向外暴露 PCM / FFT 数据，这里返回 null，
-  /// UI 会退化为「按音量包络驱动的律动条」。要真频谱请切换到 SoLoud 引擎。
+  /// 当前 media_kit/libmpv 绑定不公开解码 PCM/FFT 数据；原生 tap 接入前返回 null。
   @override
   bool get supportsSpectrum => false;
 

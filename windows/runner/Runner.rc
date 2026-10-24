@@ -90,7 +90,7 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.lrm" "\0"
-            VALUE "FileDescription", "Still 本地音乐播放器" "\0"
+            VALUE "FileDescription", "Still 静听" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "Still" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.lrm. All rights reserved." "\0"

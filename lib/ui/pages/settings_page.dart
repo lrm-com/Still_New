@@ -454,6 +454,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           _Section(title: '桌面歌词'),
+          const LyricStylePreview(desktop: true),
           Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(
@@ -718,38 +719,20 @@ class _SettingsPageState extends State<SettingsPage> {
         ];
       case 2:
         return [
-              _Section(title: '音频引擎'),
-              Card(
-                child: Column(
-                  children: [
-                    ListTile(
-                      leading: const Icon(Icons.memory_rounded),
-                      title: const Text('音频引擎'),
-                      subtitle: Text(settings.backend.desc),
-                      trailing: DropdownButton<AudioBackend>(
-                        value: settings.backend,
-                        underline: const SizedBox.shrink(),
-                        items: [
-                          for (final b in AudioBackend.values)
-                            DropdownMenuItem(value: b, child: Text(b.label)),
-                        ],
-                        onChanged: (v) => player.switchBackend(v!),
-                      ),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.tune_rounded),
-                      title: const Text('均衡器'),
-                      subtitle: Text(settings.eqEnabled
-                          ? '已启用 · ${settings.eqPreset}'
-                          : '未启用'),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () => Navigator.of(context).pushNamed('/eq'),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 18),
-              _Section(title: '频谱'),
+          _Section(title: 'libmpv 音频引擎'),
+          Card(
+            child: ListTile(
+                  leading: const Icon(Icons.tune_rounded),
+                  title: const Text('均衡器'),
+                  subtitle: Text(settings.eqEnabled
+                      ? '已启用 · ${settings.eqPreset}'
+                      : '未启用'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).pushNamed('/eq'),
+            ),
+          ),
+          const SizedBox(height: 18),
+          _Section(title: '频谱'),
               Card(
                 child: Column(
                   children: [
@@ -779,8 +762,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             Padding(
                               padding: const EdgeInsets.only(top: 8),
                               child: Text(
-                                '当前音频引擎不提供 FFT 数据，频谱显示为包络动画；'
-                                '切换到 SoLoud 引擎可获得真实频谱。',
+                                'libmpv 的 PCM/FFT 原生接入尚未完成；这里不会用模拟动画代替真实频谱。',
                                 style: theme.textTheme.labelSmall?.copyWith(
                                     color: theme.colorScheme.onSurfaceVariant),
                               ),
@@ -858,8 +840,8 @@ class _SettingsPageState extends State<SettingsPage> {
       case 3:
         return [
               _Section(title: '关于'),
-              Card(
-                child: ListTile(
+          Card(
+            child: ListTile(
                   leading: ClipRRect(
                     borderRadius: BorderRadius.circular(8),
                     child: Image.asset(

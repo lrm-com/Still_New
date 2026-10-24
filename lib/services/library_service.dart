@@ -166,7 +166,17 @@ class LibraryService extends ChangeNotifier {
     await _persist();
   }
 
-  Future<void> rescan() async {
+  Future<void> refreshSongFromFile(String path) async {
+    final scanner = MediaScanner(coverCacheDir: _coverDir);
+    final song = await scanner.readFile(path);
+    if (song == null) return;
+    _songsByPath[p.normalize(path)] = song;
+    _rebuildIndexes();
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> rescan({bool force = false}) async {
     if (_scanning) return;
     _scanning = true;
     _progress = const ScanProgress(done: 0, total: 0);
@@ -175,7 +185,7 @@ class LibraryService extends ChangeNotifier {
       final scanner = MediaScanner(coverCacheDir: _coverDir);
       final found = await scanner.scanFolders(
         _folders,
-        previous: Map.of(_songsByPath),
+        previous: force ? const {} : Map.of(_songsByPath),
         onProgress: (pr) {
           _progress = pr;
           notifyListeners();

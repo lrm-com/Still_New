@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Small, dependency-free color picker with editable HEX/RGB values and optional alpha.
 Future<Color?> showColorPickerDialog(
   BuildContext context, {
   required Color initialColor,
@@ -9,304 +8,236 @@ Future<Color?> showColorPickerDialog(
 }) =>
     showDialog<Color>(
       context: context,
-      builder: (_) => _ColorPickerDialog(
-        initialColor: initialColor,
-        allowAlpha: allowAlpha,
-      ),
+      builder: (_) => _ColorPickerDialog(initialColor: initialColor, allowAlpha: allowAlpha),
     );
 
 class _ColorPickerDialog extends StatefulWidget {
-  const _ColorPickerDialog({
-    required this.initialColor,
-    required this.allowAlpha,
-  });
-
+  const _ColorPickerDialog({required this.initialColor, required this.allowAlpha});
   final Color initialColor;
   final bool allowAlpha;
-
   @override
   State<_ColorPickerDialog> createState() => _ColorPickerDialogState();
 }
 
 class _ColorPickerDialogState extends State<_ColorPickerDialog> {
-  late Color _color;
   late HSVColor _hsv;
-  late final TextEditingController _hex;
-  late final TextEditingController _red;
-  late final TextEditingController _green;
-  late final TextEditingController _blue;
-  late final TextEditingController _alpha;
-  bool _invalidHex = false;
+  late int _alpha;
+  late final TextEditingController _hex, _red, _green, _blue, _alphaField;
+  bool _invalid = false;
+
+  Color get _color => _hsv.toColor().withAlpha(widget.allowAlpha ? _alpha : 255);
 
   @override
   void initState() {
     super.initState();
-    _color = widget.initialColor;
-    _hsv = HSVColor.fromColor(_color);
+    final color = widget.initialColor;
+    _hsv = HSVColor.fromColor(color);
+    _alpha = color.alpha;
     _hex = TextEditingController();
     _red = TextEditingController();
     _green = TextEditingController();
     _blue = TextEditingController();
-    _alpha = TextEditingController();
+    _alphaField = TextEditingController();
     _syncFields();
   }
 
   @override
   void dispose() {
-    _hex.dispose();
-    _red.dispose();
-    _green.dispose();
-    _blue.dispose();
-    _alpha.dispose();
+    _hex.dispose(); _red.dispose(); _green.dispose(); _blue.dispose(); _alphaField.dispose();
     super.dispose();
   }
 
-  String _hexValue(Color color) {
-    final rgb = color.value.toRadixString(16).padLeft(8, '0').toUpperCase();
-    return widget.allowAlpha ? '#$rgb' : '#${rgb.substring(2)}';
-  }
-
   void _syncFields() {
-    _hex.text = _hexValue(_color);
-    _red.text = '${_color.red}';
-    _green.text = '${_color.green}';
-    _blue.text = '${_color.blue}';
-    _alpha.text = '${_color.alpha}';
+    final c = _color;
+    final value = c.value.toRadixString(16).padLeft(8, '0').toUpperCase();
+    _hex.text = widget.allowAlpha ? '#$value' : '#${value.substring(2)}';
+    _red.text = '${c.red}'; _green.text = '${c.green}'; _blue.text = '${c.blue}';
+    _alphaField.text = '$_alpha';
   }
 
-  void _setColor(Color color) {
-    final alpha = widget.allowAlpha ? color.alpha : 255;
-    final next = color.withAlpha(alpha);
+  void _update(HSVColor hsv, {int? alpha}) {
     setState(() {
-      _color = next;
-      _hsv = HSVColor.fromColor(next);
-      _invalidHex = false;
+      _hsv = hsv;
+      _alpha = (alpha ?? _alpha).clamp(0, 255).toInt();
+      _invalid = false;
       _syncFields();
     });
   }
 
-  Color? _parseHex(String raw) {
-    var value = raw.trim();
-    if (value.startsWith('#')) value = value.substring(1);
-    if (value.toLowerCase().startsWith('0x')) value = value.substring(2);
-    if (!RegExp(r'^[0-9a-fA-F]+$').hasMatch(value)) return null;
-    if (value.length == 6) return Color(0xFF000000 | int.parse(value, radix: 16));
-    if (widget.allowAlpha && value.length == 8) {
-      // Flutter persistence and the displayed alpha form use AARRGGBB.
-      return Color(int.parse(value, radix: 16));
-    }
-    return null;
-  }
+  void _setHue(double hue) => _update(_hsv.withHue(hue.clamp(0, 360).toDouble()));
+  void _setSquare(Offset p, Size size) => _update(_hsv
+      .withSaturation((p.dx / size.width).clamp(0.0, 1.0).toDouble())
+      .withValue((1 - p.dy / size.height).clamp(0.0, 1.0).toDouble()));
 
-  void _applyHex(String value) {
-    final parsed = _parseHex(value);
-    if (parsed == null) {
-      setState(() => _invalidHex = true);
+  void _applyHex(String input) {
+    var value = input.trim().replaceFirst('#', '');
+    if (value.toLowerCase().startsWith('0x')) value = value.substring(2);
+    if (!RegExp(r'^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$').hasMatch(value) ||
+        (value.length == 8 && !widget.allowAlpha)) {
+      setState(() => _invalid = true);
       return;
     }
-    _setColor(parsed);
+    final parsed = value.length == 8
+        ? Color(int.parse(value, radix: 16))
+        : Color(0xFF000000 | int.parse(value, radix: 16));
+    _update(HSVColor.fromColor(parsed), alpha: parsed.alpha);
   }
 
-  int _component(TextEditingController controller, int fallback) =>
-      (int.tryParse(controller.text) ?? fallback).clamp(0, 255).toInt();
+  int _read(TextEditingController c, int fallback) =>
+      (int.tryParse(c.text) ?? fallback).clamp(0, 255).toInt();
 
-  Color _rgbValue() => Color.fromARGB(
-        widget.allowAlpha ? _component(_alpha, _color.alpha) : 255,
-        _component(_red, _color.red),
-        _component(_green, _color.green),
-        _component(_blue, _color.blue),
-      );
+  void _applyRgb() {
+    final color = Color.fromARGB(
+      widget.allowAlpha ? _read(_alphaField, _alpha) : 255,
+      _read(_red, _color.red), _read(_green, _color.green), _read(_blue, _color.blue));
+    _update(HSVColor.fromColor(color), alpha: color.alpha);
+  }
 
-  void _applyRgb() => _setColor(_rgbValue());
-
-  void _confirm() {
-    final hexChanged = _hex.text.trim() != _hexValue(_color);
-    if (hexChanged) {
-      final parsed = _parseHex(_hex.text);
-      if (parsed == null) {
-        setState(() => _invalidHex = true);
+  void _finish() {
+    if (_hex.text.trim().toLowerCase() != _formatHex().toLowerCase()) {
+      final value = _hex.text.trim().replaceFirst('#', '');
+      if (!RegExp(r'^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$').hasMatch(value) ||
+          (value.length == 8 && !widget.allowAlpha)) {
+        setState(() => _invalid = true);
         return;
       }
-      Navigator.pop(context, parsed);
-      return;
+      _applyHex(value);
+    } else {
+      _applyRgb();
     }
-    final rgbChanged = _component(_red, _color.red) != _color.red ||
-        _component(_green, _color.green) != _color.green ||
-        _component(_blue, _color.blue) != _color.blue ||
-        (widget.allowAlpha && _component(_alpha, _color.alpha) != _color.alpha);
-    Navigator.pop(context, rgbChanged ? _rgbValue() : _color);
+    Navigator.pop(context, _color);
+  }
+
+  String _formatHex() {
+    final v = _color.value.toRadixString(16).padLeft(8, '0').toUpperCase();
+    return widget.allowAlpha ? '#$v' : '#${v.substring(2)}';
   }
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final opaque = _color.withAlpha(255);
+    final theme = Theme.of(context);
     final hueColor = HSVColor.fromAHSV(1, _hsv.hue, 1, 1).toColor();
     return AlertDialog(
       title: const Text('自定义颜色'),
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                height: 56,
-                decoration: BoxDecoration(
-                  color: _color,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: scheme.outlineVariant),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  _hexValue(_color),
-                  style: TextStyle(
-                    color: opaque.computeLuminance() > .48
-                        ? Colors.black
-                        : Colors.white,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: _hex,
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'[#0-9a-fA-FxX]')),
-                ],
-                decoration: InputDecoration(
-                  labelText: widget.allowAlpha ? 'HEX（#AARRGGBB）' : 'HEX（#RRGGBB）',
-                  errorText: _invalidHex ? '请输入 6 位颜色值或 8 位含透明度颜色值' : null,
-                  border: const OutlineInputBorder(),
-                ),
-                onSubmitted: _applyHex,
-              ),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: SizedBox(
+                height: 144,
+                child: _SaturationValueField(hsv: _hsv, onChanged: _setSquare),
+              )),
+              const SizedBox(width: 14),
+              SizedBox(width: 28, height: 144, child: LayoutBuilder(builder: (context, box) {
+                void setFrom(Offset local) => _setHue((1 - local.dy / box.maxHeight).clamp(0.0, 1.0).toDouble() * 360);
+                return GestureDetector(
+                  onTapDown: (d) => setFrom(d.localPosition),
+                  onVerticalDragUpdate: (d) => setFrom(d.localPosition),
+                  child: Stack(clipBehavior: Clip.none, children: [
+                    Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(8),
+                      gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                        colors: [Colors.red, Colors.yellow, Colors.lime, Colors.cyan, Colors.blue, Colors.magenta, Colors.red]),
+                    ))),
+                    Positioned(top: ((1 - _hsv.hue / 360) * box.maxHeight - 4).clamp(0.0, box.maxHeight - 8).toDouble(), left: -3, right: -3,
+                      child: IgnorePointer(child: Container(height: 8, decoration: BoxDecoration(color: hueColor, border: Border.all(color: Colors.white, width: 2), borderRadius: BorderRadius.circular(6))))),
+                  ]),
+                );
+              })),
+            ]),
+            const SizedBox(height: 14),
+            Container(height: 38, decoration: BoxDecoration(color: _color, borderRadius: BorderRadius.circular(8), border: Border.all(color: theme.colorScheme.outlineVariant)), alignment: Alignment.center,
+              child: Text(_formatHex(), style: TextStyle(color: _color.computeLuminance() > .48 ? Colors.black : Colors.white, fontWeight: FontWeight.w700))),
+            const SizedBox(height: 12),
+            TextField(controller: _hex, inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[#0-9a-fA-FxX]'))],
+              decoration: InputDecoration(labelText: widget.allowAlpha ? 'HEX（#AARRGGBB）' : 'HEX（#RRGGBB）', errorText: _invalid ? '颜色值格式无效' : null, border: const OutlineInputBorder(), isDense: true), onSubmitted: _applyHex),
+            const SizedBox(height: 10),
+            Row(children: [
+              _ChannelField(label: 'R', controller: _red, onSubmitted: _applyRgb), const SizedBox(width: 7),
+              _ChannelField(label: 'G', controller: _green, onSubmitted: _applyRgb), const SizedBox(width: 7),
+              _ChannelField(label: 'B', controller: _blue, onSubmitted: _applyRgb),
+              if (widget.allowAlpha) ...[const SizedBox(width: 7), _ChannelField(label: 'A', controller: _alphaField, onSubmitted: _applyRgb)],
+            ]),
+            if (widget.allowAlpha) ...[
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  _ChannelField(label: 'R', controller: _red, onChanged: _applyRgb),
-                  const SizedBox(width: 8),
-                  _ChannelField(label: 'G', controller: _green, onChanged: _applyRgb),
-                  const SizedBox(width: 8),
-                  _ChannelField(label: 'B', controller: _blue, onChanged: _applyRgb),
-                  if (widget.allowAlpha) ...[
-                    const SizedBox(width: 8),
-                    _ChannelField(label: 'A', controller: _alpha, onChanged: _applyRgb),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  const SizedBox(width: 42, child: Text('色相')),
-                  Expanded(
-                    child: SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        activeTrackColor: hueColor,
-                        thumbColor: hueColor,
-                      ),
-                      child: Slider(
-                        min: 0,
-                        max: 360,
-                        value: _hsv.hue.clamp(0.0, 360.0).toDouble(),
-                        onChanged: (v) => _setColor(
-                          _hsv.withHue(v).toColor().withAlpha(_color.alpha),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              Row(
-                children: [
-                  const SizedBox(width: 42, child: Text('饱和')),
-                  Expanded(
-                    child: Slider(
-                      value: _hsv.saturation.clamp(0.0, 1.0).toDouble(),
-                      onChanged: (v) => _setColor(
-                        _hsv.withSaturation(v).toColor().withAlpha(_color.alpha),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              Row(
-                children: [
-                  const SizedBox(width: 42, child: Text('明度')),
-                  Expanded(
-                    child: Slider(
-                      value: _hsv.value.clamp(0.0, 1.0).toDouble(),
-                      onChanged: (v) => _setColor(
-                        _hsv.withValue(v).toColor().withAlpha(_color.alpha),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              if (widget.allowAlpha)
-                Row(
-                  children: [
-                    const SizedBox(width: 42, child: Text('透明')),
-                    Expanded(
-                      child: Slider(
-                        value: _color.alpha.toDouble(),
-                        min: 0,
-                        max: 255,
-                        divisions: 255,
-                        label: '${(_color.alpha / 255 * 100).round()}%',
-                        onChanged: (v) => _setColor(
-                          _color.withAlpha(v.round()),
-                        ),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 42,
-                      child: Text('${(_color.alpha / 255 * 100).round()}%'),
-                    ),
-                  ],
-                ),
+              const Text('透明度'),
+              const SizedBox(height: 6),
+              SizedBox(height: 24, child: LayoutBuilder(builder: (context, box) {
+                void setAlpha(Offset p) => _update(_hsv, alpha: (p.dx / box.maxWidth * 255).round());
+                return GestureDetector(onTapDown: (d) => setAlpha(d.localPosition), onHorizontalDragUpdate: (d) => setAlpha(d.localPosition), child: Stack(clipBehavior: Clip.none, children: [
+                  Positioned.fill(child: CustomPaint(painter: _AlphaPainter(color: _hsv.toColor()))),
+                  Positioned(left: (_alpha / 255 * box.maxWidth - 7).clamp(0.0, box.maxWidth - 14).toDouble(), top: 2, child: IgnorePointer(child: Container(width: 14, height: 20, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(4), border: Border.all(color: Colors.black54), boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 2)])))),
+                ]));
+              })),
             ],
-          ),
+          ]),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: _confirm,
-          child: const Text('应用'),
-        ),
-      ],
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')), FilledButton(onPressed: _finish, child: const Text('应用'))],
     );
   }
 }
 
-class _ChannelField extends StatelessWidget {
-  const _ChannelField({
-    required this.label,
-    required this.controller,
-    required this.onChanged,
+class _SaturationValueField extends StatelessWidget {
+  const _SaturationValueField({required this.hsv, required this.onChanged});
+  final HSVColor hsv;
+  final void Function(Offset, Size) onChanged;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+    final size = Size(box.maxWidth, box.maxHeight);
+    void update(Offset p) => onChanged(Offset(p.dx.clamp(0.0, size.width).toDouble(), p.dy.clamp(0.0, size.height).toDouble()), size);
+    return GestureDetector(onTapDown: (d) => update(d.localPosition), onPanUpdate: (d) => update(d.localPosition), child: CustomPaint(size: Size.infinite, painter: _SvPainter(hsv)));
   });
+}
 
+class _SvPainter extends CustomPainter {
+  _SvPainter(this.hsv);
+  final HSVColor hsv;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final hueColor = HSVColor.fromAHSV(1, hsv.hue, 1, 1).toColor();
+    canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(8)), Paint()..shader = LinearGradient(colors: [Colors.white, hueColor]).createShader(rect));
+    canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(8)), Paint()..shader = const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black]).createShader(rect));
+    final point = Offset(hsv.saturation * size.width, (1 - hsv.value) * size.height);
+    canvas.drawCircle(point, 8, Paint()..color = Colors.white..style = PaintingStyle.stroke..strokeWidth = 2);
+    canvas.drawCircle(point, 9.5, Paint()..color = Colors.black54..style = PaintingStyle.stroke..strokeWidth = 1);
+  }
+  @override
+  bool shouldRepaint(_SvPainter old) => hsv != old.hsv;
+}
+
+class _AlphaPainter extends CustomPainter {
+  _AlphaPainter({required this.color});
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    const cell = 6.0;
+    for (var y = 0.0; y < size.height; y += cell) {
+      for (var x = 0.0; x < size.width; x += cell) {
+        final dark = ((x / cell).floor() + (y / cell).floor()).isOdd;
+        canvas.drawRect(Rect.fromLTWH(x, y, cell, cell), Paint()..color = dark ? const Color(0xFF999999) : Colors.white);
+      }
+    }
+    final rect = Offset.zero & size;
+    canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(6)), Paint()..shader = LinearGradient(colors: [color.withAlpha(0), color]).createShader(rect));
+    canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(6)), Paint()..color = Colors.transparent..style = PaintingStyle.stroke..strokeWidth = 1..color = const Color(0x55888888));
+  }
+  @override
+  bool shouldRepaint(_AlphaPainter old) => old.color != color;
+}
+
+class _ChannelField extends StatelessWidget {
+  const _ChannelField({required this.label, required this.controller, required this.onSubmitted});
   final String label;
   final TextEditingController controller;
-  final VoidCallback onChanged;
-
+  final VoidCallback onSubmitted;
   @override
-  Widget build(BuildContext context) => Expanded(
-        child: TextField(
-          controller: controller,
-          keyboardType: TextInputType.number,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          decoration: InputDecoration(
-            labelText: label,
-            border: const OutlineInputBorder(),
-            isDense: true,
-          ),
-          onSubmitted: (_) => onChanged(),
-        ),
-      );
+  Widget build(BuildContext context) => Expanded(child: TextField(
+    controller: controller, keyboardType: TextInputType.number,
+    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+    decoration: InputDecoration(labelText: label, border: const OutlineInputBorder(), isDense: true),
+    onSubmitted: (_) => onSubmitted(),
+  ));
 }

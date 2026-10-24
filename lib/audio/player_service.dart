@@ -10,7 +10,6 @@ import '../services/lyrics_service.dart';
 import '../services/settings_service.dart';
 import 'audio_engine.dart';
 import 'media_kit_engine.dart';
-import 'soloud_engine.dart';
 
 /// 播放模式（对齐原项目 PlayMode）
 enum PlayMode {
@@ -86,30 +85,16 @@ class PlayerService extends ChangeNotifier {
   }
 
   // ------------------------------------------------------------------ init
-  Future<void> init() async => _bindEngine(_settings.backend);
+  Future<void> init() async => _bindEngine();
 
-  Future<void> switchBackend(AudioBackend backend) async {
-    final wasPlaying = _playing;
-    final song = _current;
-    final pos = _position;
-    _settings.backend = backend;
-    await _bindEngine(backend);
-    if (song != null) {
-      await _engine!.open(song.path, autoPlay: false);
-      await _engine!.seek(pos);
-      if (wasPlaying) await _engine!.play();
-    }
-    notifyListeners();
-  }
-
-  Future<void> _bindEngine(AudioBackend backend) async {
+  Future<void> _bindEngine() async {
     for (final s in _subs) {
       await s.cancel();
     }
     _subs.clear();
     await _engine?.dispose();
 
-    _engine = backend == AudioBackend.soloud ? SoLoudEngine() : MediaKitEngine();
+    _engine = MediaKitEngine();
     await _engine!.init();
     await _engine!.setVolume(_settings.muted ? 0 : _settings.volume);
     await _engine!.setSpeed(_settings.playbackRate);

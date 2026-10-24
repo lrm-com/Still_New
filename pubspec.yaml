@@ -17,9 +17,6 @@ dependencies:
   media_kit: ^1.1.11
   media_kit_libs_audio: ^1.0.5
 
-  # ---- 可选音频引擎：真实 FFT 频谱 + 8 段 EQ ----
-  flutter_soloud: ^2.1.7
-
   # ---- 元数据 / 封面 / 内嵌歌词 ----
   audio_metadata_reader: ^1.4.0
 

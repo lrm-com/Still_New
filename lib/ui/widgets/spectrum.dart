@@ -7,12 +7,8 @@ import 'package:flutter/scheduler.dart';
 import '../../audio/audio_engine.dart';
 import '../../services/settings_service.dart';
 
-/// 频谱可视化。
-/// * 引擎支持 FFT（SoLoud）时读取真实数据；
-/// * 否则退化为一条随播放状态律动的包络动画（调用方应在 UI 上标注）。
-///
-/// 样式 / 柱数 / 下落平滑 / 峰值保持均由设置页控制，调用方直接把
-/// [SettingsService] 中的值传进来即可。
+/// 频谱可视化。只绘制引擎返回的真实 FFT 数据；不支持／数据不可用时
+/// 保持静止，不用包络或随机值伪造频谱。
 class SpectrumView extends StatefulWidget {
   const SpectrumView({
     super.key,
@@ -48,13 +44,12 @@ class _SpectrumViewState extends State<SpectrumView>
   late final Ticker _ticker;
   late Float64List _values = Float64List(widget.bars);
   late Float64List _peaks = Float64List(widget.bars);
-  final math.Random _rng = math.Random();
-  double _t = 0;
 
   @override
   void initState() {
     super.initState();
-    _ticker = createTicker(_onTick)..start();
+    _ticker = createTicker(_onTick);
+    if (widget.engine.supportsSpectrum) _ticker.start();
   }
 
   @override
@@ -64,34 +59,33 @@ class _SpectrumViewState extends State<SpectrumView>
       _values = Float64List(widget.bars);
       _peaks = Float64List(widget.bars);
     }
+    if (old.engine.supportsSpectrum != widget.engine.supportsSpectrum) {
+      if (widget.engine.supportsSpectrum) {
+        _ticker.start();
+      } else {
+        _ticker.stop();
+        _values = Float64List(widget.bars);
+        _peaks = Float64List(widget.bars);
+      }
+    }
   }
 
   void _onTick(Duration elapsed) {
-    _t = elapsed.inMilliseconds / 1000;
-    final real = widget.engine.supportsSpectrum
-        ? widget.engine.readSpectrum(widget.bars)
-        : null;
+    final real = widget.engine.readSpectrum(widget.bars);
     final next = Float64List(widget.bars);
-    for (var i = 0; i < widget.bars; i++) {
-      double target;
-      if (real != null && real.length == widget.bars) {
-        target = real[i];
-      } else if (widget.playing) {
-        // 包络模拟：低频高、高频低，叠加噪声与正弦律动
-        final base = math.pow(1 - i / widget.bars, 1.6).toDouble();
-        final wave = 0.5 + 0.5 * math.sin(_t * 3 + i * 0.35);
-        target = (base * (0.45 + 0.55 * wave) + _rng.nextDouble() * 0.12)
-            .clamp(0.0, 1.0);
-      } else {
-        target = 0.03;
+    if (real != null && real.length == widget.bars) {
+      for (var i = 0; i < widget.bars; i++) {
+        final target = real[i].clamp(0.0, 1.0).toDouble();
+        final prev = _values[i];
+        next[i] = target > prev
+            ? prev + (target - prev) * 0.5
+            : prev + (target - prev) * widget.smoothing;
+        _peaks[i] = math.max(next[i], _peaks[i] - 0.012);
       }
-      // 上升快、下降按平滑系数慢慢落
-      final prev = _values[i];
-      next[i] = target > prev
-          ? prev + (target - prev) * 0.5
-          : prev + (target - prev) * widget.smoothing;
-      // 峰值小帽：跟随上冲，之后匀速下落
-      _peaks[i] = math.max(next[i], _peaks[i] - 0.012);
+    } else {
+      // No FFT sample means no spectrum animation. Clear stale bars rather than
+      // substituting a synthetic waveform.
+      _peaks = Float64List(widget.bars);
     }
     _values = next;
     if (mounted) setState(() {});
