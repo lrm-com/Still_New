@@ -48,6 +48,10 @@ class BottomBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    // 分层 HUD：进度/中部控制/右侧工具随 HUD 淡出，信息区常驻可点（无歌也能开全屏）
+    final hudVisible = context.select<NowPlayingController, bool>((c) => c.hudVisible);
+    final isOpen = context.select<NowPlayingController, bool>((c) => c.isOpen);
+    final hudActive = !isOpen || hudVisible;
     return Container(
       height: kBottomBarHeight,
       decoration: BoxDecoration(
@@ -58,15 +62,38 @@ class BottomBar extends StatelessWidget {
       ),
       child: Column(
         children: [
-          const _FooterProgress(),
+          AnimatedOpacity(
+            duration: const Duration(milliseconds: 220),
+            opacity: hudActive ? 1 : 0,
+            child: IgnorePointer(
+              ignoring: !hudActive,
+              child: const _FooterProgress(),
+            ),
+          ),
           Expanded(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
               child: Row(
                 children: [
                   const _FooterInfoArea(),
-                  const Expanded(child: _TransportCluster()),
-                  const _FooterTools(),
+                  Expanded(
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 220),
+                      opacity: hudActive ? 1 : 0,
+                      child: IgnorePointer(
+                        ignoring: !hudActive,
+                        child: const _TransportCluster(),
+                      ),
+                    ),
+                  ),
+                  AnimatedOpacity(
+                    duration: const Duration(milliseconds: 220),
+                    opacity: hudActive ? 1 : 0,
+                    child: IgnorePointer(
+                      ignoring: !hudActive,
+                      child: const _FooterTools(),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -127,8 +154,11 @@ class _FooterInfoArea extends StatelessWidget {
     final flags = context.select<NowPlayingController, (bool, bool)>(
       (controller) => (controller.footerSlotTakenOver, controller.isOpen),
     );
+    final np = context.read<NowPlayingController>();
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    // 封面槽始终占位（CoverLayer 画真封面）；信息区无论有无歌曲都可点“开”全屏，
+    // 关仅由标题/艺术家承担，封面点击从不关闭（CoverLayer 已改 open-only）。
     return SizedBox(
       width: 310,
       child: Stack(
@@ -146,21 +176,16 @@ class _FooterInfoArea extends StatelessWidget {
             top: 0,
             bottom: 0,
             child: song == null
-                ? Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('静听',
-                          style: theme.textTheme.bodyMedium
-                              ?.copyWith(fontWeight: FontWeight.w600)),
-                      Text('此刻有声',
-                          style: theme.textTheme.bodySmall
-                              ?.copyWith(color: scheme.onSurfaceVariant)),
-                    ],
-                  )
+                ? _IdleInfoButton(theme: theme, scheme: scheme, onOpen: np.open)
                 : _FooterInfoButton(
                     song: song,
-                    onTap: context.read<NowPlayingController>().toggle,
+                    onTap: () {
+                      if (np.isOpen) {
+                        np.close();
+                      } else {
+                        np.open();
+                      }
+                    },
                     open: flags.$2,
                   ),
           ),
@@ -168,6 +193,30 @@ class _FooterInfoArea extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 无歌曲时的占位：同样可点开全屏（空状态歌词页）
+class _IdleInfoButton extends StatelessWidget {
+  const _IdleInfoButton({required this.theme, required this.scheme, required this.onOpen});
+  final ThemeData theme;
+  final ColorScheme scheme;
+  final VoidCallback onOpen;
+  @override
+  Widget build(BuildContext context) => InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('静听', style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+              Text('此刻有声', style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+            ],
+          ),
+        ),
+      );
 }
 
 class _TransportCluster extends StatelessWidget {

@@ -42,33 +42,68 @@ class _CoverLayerState extends State<CoverLayer>
     super.dispose();
   }
 
+  CoverPlacement? _pending;
+  bool _scheduled = false;
+
   void _maybeAnimate(CoverPlacement next) {
     if (_to == null) {
+      // 首帧直接到位，不做 0→fallback→slot 的二段动画
       _from = next;
       _to = next;
+      _ctrl.value = 1;
       return;
     }
-    // 同一落点不重开动画（防抖后的 0.5px 噪声已在 controller 层过滤）
+    // 同一落点不重开动画（0.5px 噪声已在 controller 过滤）
     if (_to!.rect == next.rect &&
         _to!.radius == next.radius &&
         _to!.elevation == next.elevation) return;
+
+    // 若上一段仍在跑，从当前插值处截断重启，避免跳变
     _from = CoverPlacement(
-      rect: _lerpRect(_from!.rect, _to!.rect, _ctrl.value),
-      radius: ui.lerpDouble(_from!.radius, _to!.radius, _ctrl.value)!,
-      elevation: ui.lerpDouble(_from!.elevation, _to!.elevation, _ctrl.value)!,
+      rect: _ctrl.isAnimating
+          ? _lerpRect(_from!.rect, _to!.rect, _ctrl.value)
+          : _to!.rect,
+      radius: _ctrl.isAnimating
+          ? ui.lerpDouble(_from!.radius, _to!.radius, _ctrl.value)!
+          : _to!.radius,
+      elevation: _ctrl.isAnimating
+          ? ui.lerpDouble(_from!.elevation, _to!.elevation, _ctrl.value)!
+          : _to!.elevation,
     );
-    // 若上一段仍在跑，从当前插值处重启，避免跳变
-    if (_from!.rect == next.rect) {
+    _pending = next;
+    _scheduleForward();
+  }
+
+  void _scheduleForward() {
+    if (_scheduled) return;
+    _scheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scheduled = false;
+      final next = _pending;
+      if (next == null || !mounted) return;
+      _pending = null;
+      // 若中间又被同一 rect 覆盖，直接到位
+      if (_from!.rect == next.rect &&
+          _from!.radius == next.radius &&
+          _from!.elevation == next.elevation) {
+        _to = next;
+        return;
+      }
       _to = next;
-      return;
-    }
-    _to = next;
-    _ctrl
-      ..value = 0
-      ..forward();
+      _ctrl
+        ..value = 0
+        ..forward();
+    });
   }
 
   static Rect _lerpRect(Rect a, Rect b, double t) => Rect.lerp(a, b, t)!;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // placement 变化放到 didChangeDependencies + postFrame，避免在 build 内 forward()
+    _maybeAnimate(context.read<NowPlayingController>().placement);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -78,7 +113,7 @@ class _CoverLayerState extends State<CoverLayer>
     final placement = np.placement;
     final cover = player.current?.coverPath;
 
-    // 驱动：placement 变化即开启动画
+    // placement 可能在这帧已变（stage/footer 更新），补调度一次
     _maybeAnimate(placement);
 
     // 首帧无 from/to 时直接用 placement，避免 0 尺寸飞走
@@ -107,7 +142,10 @@ class _CoverLayerState extends State<CoverLayer>
           width: curRect.width,
           height: curRect.height,
           child: GestureDetector(
-            onTap: np.toggle,
+            // 底栏封面只负责“开”，不负责“关”（关由标题/艺术家承担）
+            onTap: () {
+              if (!np.isOpen) np.open();
+            },
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
               child: Container(
@@ -183,7 +221,12 @@ class _FooterCoverSlotState extends State<FooterCoverSlot> {
   void _report() {
     if (!mounted) return;
     final box = _key.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize) return;
+    if (box == null) return;
+    if (!box.hasSize) {
+      // 首帧 0 尺寸时不报 (24,0) 回退，下一帧再试
+      WidgetsBinding.instance.addPostFrameCallback((_) => _report());
+      return;
+    }
     // 转为 Stack 局部坐标：遍历 Render 树找到 RenderStack（AppShell 的 Stack），
     // 用 stack 全局偏移相减，避免窗口全屏/最大化时 global 坐标漂移导致封面飞到 (24,0)。
     RenderBox? stackBox;

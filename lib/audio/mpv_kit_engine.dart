@@ -153,7 +153,7 @@ class MpvKitEngine implements AudioEngine {
   Spectrum? readSpectrum(int bars) {
     final frame = _lastFft;
     if (frame == null) return null;
-    if (!_playing) return Float64List(bars);
+    if (!_playing) return null;
     final src = frame.bands;
     if (src.isEmpty) return null;
     if (src.length == bars) {
