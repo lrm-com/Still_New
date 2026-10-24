@@ -1,8 +1,11 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:provider/provider.dart';
 
+import '../../desktop_lyrics/desktop_lyrics_window.dart';
+import '../../models/models.dart';
 import '../../services/settings_service.dart';
 
 /// Static settings previews aligned with Still's original fixed sample lyrics.
@@ -125,30 +128,97 @@ class _FullscreenPreview extends StatelessWidget {
   }
 }
 
-class _DesktopPreview extends StatelessWidget {
+class _DesktopPreview extends StatefulWidget {
   const _DesktopPreview({required this.settings});
   final SettingsService settings;
 
   @override
+  State<_DesktopPreview> createState() => _DesktopPreviewState();
+}
+
+class _DesktopPreviewState extends State<_DesktopPreview>
+    with SingleTickerProviderStateMixin {
+  static const int _kLoopDurationMs = 9600;
+  static final List<LyricLine> _kSampleLines = [
+    LyricLine(
+      time: const Duration(milliseconds: 0),
+      endTime: const Duration(milliseconds: 3200),
+      text: 'Romeo, take me somewhere we can be alone',
+      translation: '罗密欧，带我去一个我们可以独处的地方',
+      words: const [
+        LyricWord(time: Duration(milliseconds: 0), endTime: Duration(milliseconds: 520), text: 'Romeo, '),
+        LyricWord(time: Duration(milliseconds: 520), endTime: Duration(milliseconds: 900), text: 'take '),
+        LyricWord(time: Duration(milliseconds: 900), endTime: Duration(milliseconds: 1200), text: 'me '),
+        LyricWord(time: Duration(milliseconds: 1200), endTime: Duration(milliseconds: 1850), text: 'somewhere '),
+        LyricWord(time: Duration(milliseconds: 1850), endTime: Duration(milliseconds: 2150), text: 'we '),
+        LyricWord(time: Duration(milliseconds: 2150), endTime: Duration(milliseconds: 2450), text: 'can '),
+        LyricWord(time: Duration(milliseconds: 2450), endTime: Duration(milliseconds: 2720), text: 'be '),
+        LyricWord(time: Duration(milliseconds: 2720), endTime: Duration(milliseconds: 3150), text: 'alone'),
+      ],
+    ),
+    LyricLine(
+      time: const Duration(milliseconds: 3200),
+      endTime: const Duration(milliseconds: 6400),
+      text: "I'll be waiting, all there's left to do is run",
+      translation: '我会一直等待，剩下的唯有奔向远方',
+      words: const [
+        LyricWord(time: Duration(milliseconds: 3200), endTime: Duration(milliseconds: 3600), text: "I'll "),
+        LyricWord(time: Duration(milliseconds: 3600), endTime: Duration(milliseconds: 3880), text: 'be '),
+        LyricWord(time: Duration(milliseconds: 3880), endTime: Duration(milliseconds: 4480), text: 'waiting, '),
+        LyricWord(time: Duration(milliseconds: 4480), endTime: Duration(milliseconds: 4820), text: 'all '),
+        LyricWord(time: Duration(milliseconds: 4820), endTime: Duration(milliseconds: 5220), text: "there's "),
+        LyricWord(time: Duration(milliseconds: 5220), endTime: Duration(milliseconds: 5560), text: 'left '),
+        LyricWord(time: Duration(milliseconds: 5560), endTime: Duration(milliseconds: 5820), text: 'to '),
+        LyricWord(time: Duration(milliseconds: 5820), endTime: Duration(milliseconds: 6080), text: 'do '),
+        LyricWord(time: Duration(milliseconds: 6080), endTime: Duration(milliseconds: 6350), text: 'is run'),
+      ],
+    ),
+    LyricLine(
+      time: const Duration(milliseconds: 6400),
+      endTime: const Duration(milliseconds: 9600),
+      text: "You'll be the prince and I'll be the princess",
+      translation: '你会成为王子，而我也将会是公主',
+      words: const [
+        LyricWord(time: Duration(milliseconds: 6400), endTime: Duration(milliseconds: 6880), text: "You'll "),
+        LyricWord(time: Duration(milliseconds: 6880), endTime: Duration(milliseconds: 7180), text: 'be '),
+        LyricWord(time: Duration(milliseconds: 7180), endTime: Duration(milliseconds: 7480), text: 'the '),
+        LyricWord(time: Duration(milliseconds: 7480), endTime: Duration(milliseconds: 8000), text: 'prince '),
+        LyricWord(time: Duration(milliseconds: 8000), endTime: Duration(milliseconds: 8320), text: 'and '),
+        LyricWord(time: Duration(milliseconds: 8320), endTime: Duration(milliseconds: 8680), text: "I'll "),
+        LyricWord(time: Duration(milliseconds: 8680), endTime: Duration(milliseconds: 8960), text: 'be '),
+        LyricWord(time: Duration(milliseconds: 8960), endTime: Duration(milliseconds: 9520), text: 'the princess'),
+      ],
+    ),
+  ];
+
+  late final Ticker _ticker;
+  final ValueNotifier<Duration> _clock = ValueNotifier(Duration.zero);
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = createTicker((elapsed) {
+      final ms = elapsed.inMilliseconds % _kLoopDurationMs;
+      _clock.value = Duration(milliseconds: ms);
+    })..start();
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _clock.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final played = Color(settings.desktopLyricPlayedColor);
-    final pending = Color(settings.desktopLyricPendingColor);
-    final stroke = Color(settings.desktopLyricStrokeColor);
-    final strokeWidth = settings.desktopLyricStrokeWidth.clamp(0.0, 4.0).toDouble();
-    final strokeShadows = strokeWidth <= 0
-        ? const <Shadow>[]
-        : [
-            Shadow(color: stroke, offset: Offset(strokeWidth, 0)),
-            Shadow(color: stroke, offset: Offset(-strokeWidth, 0)),
-            Shadow(color: stroke, offset: Offset(0, strokeWidth)),
-            Shadow(color: stroke, offset: Offset(0, -strokeWidth)),
-          ];
-    final textStyle = TextStyle(
-      fontSize: settings.desktopLyricFontSize,
-      fontWeight: FontWeight.values[(settings.desktopLyricFontWeight ~/ 100 - 1).clamp(0, 8).toInt()],
-      height: 1.4,
-      shadows: strokeShadows,
-    );
+    final settings = widget.settings;
+    final previewFont = math.min(settings.desktopLyricFontSize, 42.0);
+    final stageHeight = settings.desktopLyricDoubleLine
+        ? previewFont * 1.42 +
+            previewFont * settings.desktopLyricSecondLineScale * 1.42 +
+            20
+        : previewFont * 1.50 + 18;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -163,34 +233,32 @@ class _DesktopPreview extends StatelessWidget {
         children: [
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            height: stageHeight.clamp(92.0, 176.0),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
             decoration: BoxDecoration(
               color: const Color(0x99080A12),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: Colors.white.withOpacity(.15)),
             ),
-            child: Column(
-              children: [
-                Text('Romeo, take me somewhere we can be alone',
-                    maxLines: 1, overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: textStyle.copyWith(color: played)),
-                if (settings.desktopLyricDoubleLine) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    settings.desktopLyricShowTranslation
-                        ? '罗密欧，带我去一个我们可以独处的地方'
-                        : "I'll be waiting, all there's left to do is run",
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: textStyle.copyWith(
-                      fontSize: settings.desktopLyricFontSize * settings.desktopLyricSecondLineScale,
-                      color: pending,
-                    ),
-                  ),
-                ],
-              ],
+            child: DesktopLyricsStage(
+              title: 'Love Story',
+              artist: 'Taylor Swift',
+              pureMusic: false,
+              synced: true,
+              lines: _kSampleLines,
+              clock: _clock,
+              doubleLine: settings.desktopLyricDoubleLine,
+              showTranslation: settings.desktopLyricShowTranslation,
+              wordByWord: settings.desktopLyricWordByWord,
+              switchAnimation: settings.desktopLyricSwitchAnimation,
+              align: settings.desktopLyricAlign,
+              fontSize: previewFont,
+              secondLineScale: settings.desktopLyricSecondLineScale,
+              fontWeight: settings.desktopLyricFontWeight,
+              playedColor: Color(settings.desktopLyricPlayedColor),
+              pendingColor: Color(settings.desktopLyricPendingColor),
+              strokeColor: Color(settings.desktopLyricStrokeColor),
+              strokeWidth: settings.desktopLyricStrokeWidth,
             ),
           ),
           const SizedBox(height: 8),

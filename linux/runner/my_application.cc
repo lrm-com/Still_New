@@ -10,6 +10,11 @@
 // Linux 上子窗口引擎不会自动注册插件，必须在这里挂回调，
 // 否则子窗口收不到 mixin.one/flutter_multi_window_channel 的调用（黑屏 + MissingPluginException）。
 #include <desktop_multi_window/desktop_multi_window_plugin.h>
+#include <screen_retriever/screen_retriever_plugin.h>
+#include <window_manager/window_manager_plugin.h>
+
+#include <cstdlib>
+#include <cstring>
 
 // ---------------------------------------------------------------------------
 // 桌面歌词窗口（`still --desktop-lyrics`，环境变量 STILL_DESKTOP_LYRICS=1）
@@ -21,9 +26,62 @@
 //     realize / 尺寸·状态变化时用 gtk_widget_update_input_shape 覆盖掉，
 //     必须改用 widget 级 gtk_widget_input_shape_combine_region。
 // ---------------------------------------------------------------------------
-static gboolean is_lyrics_process() {
+static gboolean is_lyrics_process(char** args) {
   const gchar* flag = g_getenv("STILL_DESKTOP_LYRICS");
-  return flag != nullptr && g_strcmp0(flag, "1") == 0;
+  if (flag != nullptr && g_strcmp0(flag, "1") == 0) {
+    return TRUE;
+  }
+  if (args != nullptr) {
+    for (int i = 0; args[i] != nullptr; ++i) {
+      if (g_strcmp0(args[i], "--desktop-lyrics") == 0) {
+        return TRUE;
+      }
+    }
+  }
+  return FALSE;
+}
+
+static void parse_lyrics_size(char** args, int* out_w, int* out_h) {
+  if (args == nullptr) return;
+  const char* prefix = "--frame=";
+  const size_t prefix_len = std::strlen(prefix);
+  for (int idx = 0; args[idx] != nullptr; ++idx) {
+    if (std::strncmp(args[idx], prefix, prefix_len) != 0) continue;
+    const char* cur = args[idx] + prefix_len;
+    double vals[4] = {0.0, 0.0, 0.0, 0.0};
+    bool ok = true;
+    for (int i = 0; i < 4; ++i) {
+      char* end = nullptr;
+      vals[i] = std::strtod(cur, &end);
+      if (end == cur) {
+        ok = false;
+        break;
+      }
+      if (i < 3) {
+        if (*end != ',') {
+          ok = false;
+          break;
+        }
+        cur = end + 1;
+      }
+    }
+    if (ok && vals[2] >= 240.0 && vals[3] >= 80.0) {
+      *out_w = static_cast<int>(vals[2]);
+      *out_h = static_cast<int>(vals[3]);
+    }
+    return;
+  }
+}
+
+static void register_lyrics_plugins(FlPluginRegistry* registry) {
+  g_autoptr(FlPluginRegistrar) screen_retriever_registrar =
+      fl_plugin_registry_get_registrar_for_plugin(registry,
+                                                  "ScreenRetrieverPlugin");
+  screen_retriever_plugin_register_with_registrar(screen_retriever_registrar);
+  g_autoptr(FlPluginRegistrar) window_manager_registrar =
+      fl_plugin_registry_get_registrar_for_plugin(registry,
+                                                  "WindowManagerPlugin");
+  window_manager_plugin_register_with_registrar(window_manager_registrar);
 }
 
 // ---------------------------------------------------------------------------
@@ -221,40 +279,41 @@ static void my_application_activate(GApplication* application) {
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
 
-  // Use a header bar when running in GNOME as this is the common style used
-  // by applications and is the setup most users will be using (e.g. Ubuntu
-  // desktop).
-  // If running on X and not using GNOME then just use a traditional title bar
-  // in case the window manager does more exotic layout, e.g. tiling.
-  // If running on Wayland assume the header bar will work (may need changing
-  // if future cases occur).
-  gboolean use_header_bar = TRUE;
+  const gboolean lyrics_window = is_lyrics_process(self->dart_entrypoint_arguments);
+
+  if (!lyrics_window) {
+    gboolean use_header_bar = TRUE;
 #ifdef GDK_WINDOWING_X11
-  GdkScreen* screen = gtk_window_get_screen(window);
-  if (GDK_IS_X11_SCREEN(screen)) {
-    const gchar* wm_name = gdk_x11_screen_get_window_manager_name(screen);
-    if (g_strcmp0(wm_name, "GNOME Shell") != 0) {
-      use_header_bar = FALSE;
+    GdkScreen* screen = gtk_window_get_screen(window);
+    if (GDK_IS_X11_SCREEN(screen)) {
+      const gchar* wm_name = gdk_x11_screen_get_window_manager_name(screen);
+      if (g_strcmp0(wm_name, "GNOME Shell") != 0) {
+        use_header_bar = FALSE;
+      }
     }
-  }
 #endif
-  if (use_header_bar) {
-    GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
-    gtk_widget_show(GTK_WIDGET(header_bar));
-    gtk_header_bar_set_title(header_bar, "Still");
-    gtk_header_bar_set_show_close_button(header_bar, TRUE);
-    gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
+    if (use_header_bar) {
+      GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
+      gtk_widget_show(GTK_WIDGET(header_bar));
+      gtk_header_bar_set_title(header_bar, "Still");
+      gtk_header_bar_set_show_close_button(header_bar, TRUE);
+      gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
+    } else {
+      gtk_window_set_title(window, "Still");
+    }
+
+    gtk_window_set_default_size(window, 1280, 820);
+    still_set_window_icon(window);
   } else {
-    gtk_window_set_title(window, "Still");
-  }
+    int lw = 960;
+    int lh = 180;
+    parse_lyrics_size(self->dart_entrypoint_arguments, &lw, &lh);
+    gtk_window_set_title(window, "Still 桌面歌词");
+    gtk_window_set_default_size(window, lw, lh);
 
-  gtk_window_set_default_size(window, 1280, 820);
-  still_set_window_icon(window);
-
-  const gboolean lyrics_window = is_lyrics_process();
-  if (lyrics_window) {
     GdkScreen* screen = gtk_widget_get_screen(GTK_WIDGET(window));
-    GdkVisual* rgba = screen != nullptr ? gdk_screen_get_rgba_visual(screen) : nullptr;
+    GdkVisual* rgba =
+        screen != nullptr ? gdk_screen_get_rgba_visual(screen) : nullptr;
     if (rgba != nullptr) gtk_widget_set_visual(GTK_WIDGET(window), rgba);
     gtk_widget_set_app_paintable(GTK_WIDGET(window), TRUE);
     gtk_window_set_decorated(window, FALSE);
@@ -275,13 +334,18 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
 
-  // Show the window when Flutter renders.
-  // Requires the view to be realized so we can start rendering.
-  g_signal_connect_swapped(view, "first-frame", G_CALLBACK(first_frame_cb),
-                           self);
+  if (!lyrics_window) {
+    // 主窗口在首帧就绪后直接展示；桌面歌词窗口由 Dart 侧完成越界校验后主动 show
+    g_signal_connect_swapped(view, "first-frame", G_CALLBACK(first_frame_cb),
+                             self);
+  }
   gtk_widget_realize(GTK_WIDGET(view));
 
-  fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+  if (lyrics_window) {
+    register_lyrics_plugins(FL_PLUGIN_REGISTRY(view));
+  } else {
+    fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+  }
 
   if (lyrics_window) {
     // GTK 会在这些时机重算 input shape，必须重新贴一次我们的 region
@@ -301,12 +365,11 @@ static void my_application_activate(GApplication* application) {
     fl_method_channel_set_method_call_handler(
         lyrics_channel, lyrics_method_call_cb, g_object_ref(window),
         g_object_unref);
+  } else {
+    desktop_multi_window_plugin_set_window_created_callback(
+        [](FlPluginRegistry* registry) { fl_register_plugins(registry); });
+    gtk_widget_grab_focus(GTK_WIDGET(view));
   }
-
-  desktop_multi_window_plugin_set_window_created_callback(
-      [](FlPluginRegistry* registry) { fl_register_plugins(registry); });
-
-  gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 
 // Implements GApplication::local_command_line.

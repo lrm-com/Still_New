@@ -104,8 +104,12 @@ class _AppShellState extends State<AppShell> {
         child: Scaffold(
       // 整个应用只有一个 Stack：主内容 / 全屏歌词覆盖层 / 常驻底栏 / 共享封面。
       // 底栏与封面在「展开 - 收起」之间都不会被重建，因此封面是真正的位移动画。
-      body: Stack(
-        children: [
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          np.syncShellSize(constraints.biggest);
+          return Stack(
+            key: np.rootStackKey,
+            children: [
           // ---------- 1. 主内容（侧栏 + 内容区，支持拖拽导入） ----------
           Positioned.fill(
             bottom: kBottomBarHeight,
@@ -218,7 +222,9 @@ class _AppShellState extends State<AppShell> {
 
           // ---------- 4. 共享封面（四个落点之间位移） ----------
           const CoverLayer(),
-        ],
+            ],
+          );
+        },
       ),
         ),
       ),

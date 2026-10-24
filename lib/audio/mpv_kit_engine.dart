@@ -78,7 +78,7 @@ class MpvKitEngine implements AudioEngine {
 
   @override
   Future<void> open(String path, {bool autoPlay = true}) =>
-      _player.open(Media('file://${Uri.file(path).path}'), play: autoPlay);
+      _player.open(Media(Uri.file(path).toString()), play: autoPlay);
 
   @override
   Future<void> play() => _player.play();

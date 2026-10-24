@@ -167,10 +167,11 @@ class LibraryService extends ChangeNotifier {
   }
 
   Future<void> refreshSongFromFile(String path) async {
+    final norm = p.normalize(path);
     final scanner = MediaScanner(coverCacheDir: _coverDir);
-    final song = await scanner.readFile(path);
+    final song = await scanner.readFile(norm, previous: _songsByPath[norm]);
     if (song == null) return;
-    _songsByPath[p.normalize(path)] = song;
+    _songsByPath[norm] = song;
     _rebuildIndexes();
     await _persist();
     notifyListeners();

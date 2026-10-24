@@ -1,35 +1,13 @@
-/// 桌面歌词主进程 ⇄ 子进程的控制通道。
+/// 桌面歌词主进程 ⇄ 子进程的控制通道（127.0.0.1 回环 TCP，换行分隔 JSON）。
 ///
-/// ## 为什么不用 stdin / stdout
-///
-/// 旧实现把 JSON 行塞在子进程的标准输入输出里，在 Windows 上会稳定失败：
-/// Flutter 的 Windows runner 是 GUI 子系统程序，`wWinMain` 一开始就会
-/// `AttachConsole(ATTACH_PARENT_PROCESS)`（父进程带控制台时成功），Debug + 调试器
-/// 在场时还会 `AllocConsole()`。两条路径都会重绑进程的标准句柄，
-/// `Process.start` 通过 `STARTF_USESTDHANDLES` 传进去的管道读端当场作废，
-/// 子进程的 `stdin` 立刻 EOF。再加上 runner 自己会往 stdout 打日志，
-/// 标准流从来就不是一条干净的通道。
-///
-/// 现在改成：父进程在 **127.0.0.1 的随机端口**（`port 0` 由内核分配）起一个
-/// 只接受一条连接的 TCP 服务端，把 `--ipc=127.0.0.1:<port> --token=<一次性令牌>`
-/// 传给子进程。令牌防的是同机其它进程抢连（回环端口谁都能连）。
-///
-/// ## 协议
-///
-/// 换行分隔的 JSON，每条消息都有 `t`（类型）和 `v`（协议版本）：
-///
-/// | 方向 | 消息 | 说明 |
-/// |---|---|---|
-/// | 子 → 父 | `{"t":"hello","v":2,"token":…,"pid":…}` | 连上后第一条，必须在 3 秒内 |
-/// | 父 → 子 | `{"t":"welcome","v":2}` / `{"t":"reject","reason":…}` | 校验结果 |
-/// | 子 → 父 | `{"t":"ready"}` | 窗口已经画出第一帧 |
-/// | 父 → 子 | `{"t":"state","d":{…}}` | 歌词 / 样式快照 |
-/// | 子 → 父 | `{"t":"cmd","m":"next","a":…}` | 用户在歌词窗口上的操作 |
-/// | 父 → 子 | `{"t":"ping"}` → 子 → 父 `{"t":"pong"}` | 心跳，互相确认对方还活着 |
-/// | 父 → 子 | `{"t":"bye"}` | 正常关闭 |
-///
-/// 两侧都只在「连接断开」或「心跳超时」时才收尾 —— 再也没有
-/// 「某个标准流 EOF 就 `exit(0)`」这种一碰就碎的规则。
+/// 协议在 v2 基础上支持：
+/// * 握手：`hello(token)` → `welcome` / `reject`
+/// * 就绪：`ready`（服务端内置状态位记忆，彻底消除广播流订阅晚于消息到达的丢包竞态）
+/// * 数据推送：
+///   - `state`（兼容单帧状态及复合消息下发）
+///   - `visibility`（常驻热进程显隐切换，实现 `<10ms` 秒开）
+/// * 反向指令：`cmd(m, a)`
+/// * 保活与收尾：`ping` / `pong` / `bye`
 library;
 
 import 'dart:async';
@@ -46,13 +24,14 @@ abstract final class LyricsMsg {
   static const String reject = 'reject';
   static const String ready = 'ready';
   static const String state = 'state';
+  static const String visibility = 'visibility';
   static const String cmd = 'cmd';
   static const String ping = 'ping';
   static const String pong = 'pong';
   static const String bye = 'bye';
 }
 
-/// 子进程退出码 —— 父进程据此给出人话错误，而不是笼统的「启动失败」。
+/// 子进程退出码 —— 父进程据此给出可读错误诊断。
 abstract final class LyricsExitCode {
   /// 收到 `bye`，正常收尾
   static const int ok = 0;
@@ -60,13 +39,13 @@ abstract final class LyricsExitCode {
   /// 命令行里没有 `--ipc=` / `--token=`
   static const int badArgs = 10;
 
-  /// 连不上父进程的回环端口（防火墙 / 安全软件拦了本机回环）
+  /// 连不上父进程的回环端口
   static const int connectFailed = 11;
 
-  /// 令牌或协议版本不匹配（多半是新旧版本混跑）
+  /// 令牌或协议版本不匹配
   static const int rejected = 12;
 
-  /// 连接断了或心跳超时 —— 父进程多半已经没了
+  /// 连接断了或心跳超时 —— 父进程已退出
   static const int linkLost = 13;
 
   /// 窗口初始化本身抛了异常
@@ -99,9 +78,21 @@ abstract final class LyricsWire {
     }
   }
 
+  /// CLI `--init=<base64Url>` 首帧快照编解码
+  static String encodeInitArg(Map<String, Object?> payload) =>
+      base64Url.encode(utf8.encode(jsonEncode(payload)));
+
+  static Map<String, dynamic>? decodeInitArg(String raw) {
+    try {
+      final normalized = base64Url.normalize(raw);
+      final decoded = jsonDecode(utf8.decode(base64Url.decode(normalized)));
+      if (decoded is Map) return decoded.cast<String, dynamic>();
+    } catch (_) {}
+    return null;
+  }
+
   /// 把 socket 的字节流切成一条条 JSON 消息（容忍半包 / 粘包）
   static Stream<Map<String, dynamic>> frames(Stream<List<int>> raw) => raw
-      // socket 实际是 Stream<Uint8List>，不 cast 的话 utf8.decoder 会类型错
       .cast<List<int>>()
       .transform(utf8.decoder)
       .transform(const LineSplitter())
@@ -129,14 +120,16 @@ class LyricsIpcServer {
 
   final _messages = StreamController<Map<String, dynamic>>.broadcast();
   final _handshake = Completer<void>();
+  final _ready = Completer<void>();
 
   /// 子进程挂了 / 连接断了（只会触发一次）
   void Function()? onDisconnect;
   bool _disconnectFired = false;
 
   bool get connected => _client != null;
+  bool get isReady => _ready.isCompleted;
 
-  /// 来自子进程的消息（已剔除握手与心跳）
+  /// 来自子进程的消息（已剔除心跳）
   Stream<Map<String, dynamic>> get messages => _messages.stream;
 
   /// 心跳间隔（测试里可调小）
@@ -172,7 +165,6 @@ class LyricsIpcServer {
       (msg) {
         final type = msg['t'];
         if (!greeted) {
-          // 第一条必须是合法 hello，否则直接断开
           if (type != LyricsMsg.hello ||
               msg['token'] != token ||
               msg['v'] != kLyricsProtocolVersion) {
@@ -194,6 +186,9 @@ class LyricsIpcServer {
           return;
         }
         if (type == LyricsMsg.pong) return;
+        if (type == LyricsMsg.ready && !_ready.isCompleted) {
+          _ready.complete();
+        }
         _messages.add(msg);
       },
       onError: (_) => _dropped(),
@@ -226,6 +221,16 @@ class LyricsIpcServer {
     return _handshake.isCompleted;
   }
 
+  /// 等子进程上报首帧 `ready`（即使 `ready` 在调用本方法前已到达也会立即返回 `true`）
+  Future<bool> waitForReady(Duration timeout) async {
+    if (_ready.isCompleted) return true;
+    await Future.any([
+      _ready.future,
+      Future<void>.delayed(timeout),
+    ]);
+    return _ready.isCompleted;
+  }
+
   void send(Map<String, Object?> msg) {
     final socket = _client;
     if (socket == null) return;
@@ -236,16 +241,19 @@ class LyricsIpcServer {
     }
   }
 
-  /// 推一帧歌词状态
+  /// 推送状态数据帧
   void sendState(Map<String, Object?> payload) =>
       send({'t': LyricsMsg.state, 'd': payload});
+
+  /// 控制热驻留子进程显隐（无需销毁重建进程）
+  void sendVisibility(bool visible) =>
+      send({'t': LyricsMsg.visibility, 'visible': visible});
 
   /// 请求子进程自行退出
   void sendBye() => send({'t': LyricsMsg.bye});
 
   Future<void> dispose() async {
     final socket = _client;
-    // 自己收摊也算「连接没了」，让看护方拿到一致的通知
     _dropped();
     await _sub?.cancel();
     _sub = null;
@@ -275,7 +283,7 @@ class LyricsIpcClient {
   Timer? _watchdog;
   StreamSubscription<Map<String, dynamic>>? _sub;
 
-  /// 父进程推过来的状态快照
+  /// 父进程推过来的状态快照（含 `visibility` 控制帧）
   Stream<Map<String, dynamic>> get states => _states.stream;
 
   /// 通道结束：值是建议的退出码（[LyricsExitCode]）
@@ -288,7 +296,7 @@ class LyricsIpcClient {
     required String token,
     Duration linkTimeout = const Duration(seconds: 12),
     Duration connectTimeout = const Duration(seconds: 3),
-    int attempts = 5,
+    int attempts = 8,
     void Function(String stage)? onStage,
   }) async {
     Object? lastError;
@@ -301,10 +309,10 @@ class LyricsIpcClient {
         await client._handshake(token, onStage);
         return client;
       } on LyricsIpcException {
-        rethrow; // 握手被拒不重试：重试也没用
+        rethrow; // 握手被拒不重试
       } catch (e) {
         lastError = e;
-        await Future<void>.delayed(const Duration(milliseconds: 220));
+        await Future<void>.delayed(const Duration(milliseconds: 160));
       }
     }
     throw LyricsIpcException(
@@ -328,6 +336,11 @@ class LyricsIpcClient {
           case LyricsMsg.state:
             final d = msg['d'];
             if (d is Map) _states.add(d.cast<String, dynamic>());
+          case LyricsMsg.visibility:
+            _states.add({
+              '_kind': 'visibility',
+              'visible': msg['visible'] == true,
+            });
           case LyricsMsg.bye:
             _finish(LyricsExitCode.ok);
         }
@@ -343,7 +356,7 @@ class LyricsIpcClient {
     final reply = await Future.any([
       welcome.future,
       Future<Map<String, dynamic>>.delayed(
-          const Duration(seconds: 3), () => const {'t': 'timeout'}),
+          const Duration(seconds: 4), () => const {'t': 'timeout'}),
     ]);
     if (reply['t'] == LyricsMsg.welcome) {
       _petWatchdog();
@@ -351,7 +364,7 @@ class LyricsIpcClient {
       return;
     }
     final reason = reply['t'] == 'timeout'
-        ? '3 秒内没等到 welcome'
+        ? '4 秒内没等到 welcome'
         : '被拒绝：${reply['reason']}';
     await _dispose();
     throw LyricsIpcException(LyricsExitCode.rejected, reason);
@@ -409,20 +422,30 @@ class LyricsIpcException implements Exception {
   String toString() => 'LyricsIpcException($exitCode): $message';
 }
 
-/// 解析 `--ipc=host:port` / `--token=…`
+/// 解析 `--ipc=host:port` / `--token=…` / `--init=…`
 class LyricsIpcArgs {
-  const LyricsIpcArgs({required this.host, required this.port, required this.token});
+  const LyricsIpcArgs({
+    required this.host,
+    required this.port,
+    required this.token,
+    this.initPayload,
+  });
 
   final String host;
   final int port;
   final String token;
+  final Map<String, dynamic>? initPayload;
 
   static LyricsIpcArgs? parse(List<String> args) {
     String? endpoint;
     String? token;
+    Map<String, dynamic>? initPayload;
     for (final a in args) {
       if (a.startsWith('--ipc=')) endpoint = a.substring(6);
       if (a.startsWith('--token=')) token = a.substring(8);
+      if (a.startsWith('--init=')) {
+        initPayload = LyricsWire.decodeInitArg(a.substring(7));
+      }
     }
     if (endpoint == null || token == null) return null;
     final i = endpoint.lastIndexOf(':');
@@ -433,6 +456,7 @@ class LyricsIpcArgs {
       host: endpoint.substring(0, i),
       port: port,
       token: token,
+      initPayload: initPayload,
     );
   }
 }

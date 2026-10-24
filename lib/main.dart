@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert' show jsonDecode;
 import 'dart:io' show exit;
 import 'dart:ui' show PlatformDispatcher;
 
@@ -10,6 +11,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
 import 'audio/player_service.dart';
+import 'desktop_lyrics/desktop_lyrics_controller.dart';
 import 'desktop_lyrics/lyrics_channel.dart';
 import 'desktop_lyrics/lyrics_ipc.dart';
 import 'desktop_lyrics/desktop_lyrics_window.dart';
@@ -61,7 +63,17 @@ Future<void> main(List<String> args) async {
   // 的 WindowController 负责。
   if (args.isNotEmpty && args.first == 'multi_window') {
     debugPrint('[DesktopLyrics] child entry (multi_window)');
-    runApp(DesktopLyricsWindow(channel: MultiWindowLyricsChannel()));
+    Map<String, dynamic>? multiInit;
+    if (args.length >= 3) {
+      try {
+        final raw = jsonDecode(args[2]);
+        if (raw is Map) multiInit = raw.cast<String, dynamic>();
+      } catch (_) {}
+    }
+    runApp(DesktopLyricsWindow(
+      channel: MultiWindowLyricsChannel(),
+      initialState: multiInit,
+    ));
     return;
   }
 
@@ -130,4 +142,9 @@ Future<void> main(List<String> args) async {
       child: const StillApp(),
     ),
   );
+
+  // 若上次会话或设置项开启了「默认开启桌面歌词」，在主界面挂载后自动拉起桌面歌词窗口
+  if (settings.desktopLyricOpen) {
+    unawaited(DesktopLyricsController.instance.open(player, settings));
+  }
 }

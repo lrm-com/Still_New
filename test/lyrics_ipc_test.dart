@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:still/desktop_lyrics/lyrics_channel.dart';
 import 'package:still/desktop_lyrics/lyrics_ipc.dart';
+import 'package:still/models/models.dart';
 
 /// 桌面歌词控制通道（回环 TCP）的协议测试。
 ///
@@ -175,6 +177,71 @@ void main() {
       for (final code in [0, 10, 11, 12, 13, 14, 255]) {
         expect(LyricsExitCode.describe(code), isNotEmpty);
       }
+    });
+
+    test('waitForReady 记忆先到达的 ready 信号，且支持 visibility 热显隐与 --init 快照', () async {
+      final server = await LyricsIpcServer.bind();
+      addTearDown(server.dispose);
+
+      final client = await LyricsIpcClient.connect(
+        host: '127.0.0.1',
+        port: server.port,
+        token: server.token,
+      );
+      addTearDown(client.close);
+
+      // 模拟子进程在父进程调用 waitForReady 之前就发出了 ready
+      client.sendReady();
+      await _settle();
+      expect(server.isReady, isTrue);
+      expect(await server.waitForReady(const Duration(milliseconds: 50)), isTrue);
+
+      // 热驻留显隐切换帧
+      final incoming = <Map<String, dynamic>>[];
+      client.states.listen(incoming.add);
+      server.sendVisibility(false);
+      server.sendVisibility(true);
+      await _settle();
+      expect(
+        incoming.where((e) => e['_kind'] == 'visibility').map((e) => e['visible']),
+        [false, true],
+      );
+
+      // `--init=` CLI 快照与逐字行编解码往返一致
+      final line = LyricLine(
+        time: const Duration(milliseconds: 1200),
+        endTime: const Duration(milliseconds: 3600),
+        text: 'Hello Still',
+        translation: '你好',
+        words: const [
+          LyricWord(
+            time: Duration(milliseconds: 1200),
+            endTime: Duration(milliseconds: 2100),
+            text: 'Hello ',
+          ),
+          LyricWord(
+            time: Duration(milliseconds: 2100),
+            endTime: Duration(milliseconds: 3600),
+            text: 'Still',
+          ),
+        ],
+      );
+      final encodedLine = LyricsPayloadCodec.encodeLine(line);
+      final initArg = LyricsWire.encodeInitArg({'line': encodedLine});
+      final parsed = LyricsIpcArgs.parse([
+        '--desktop-lyrics',
+        '--ipc=127.0.0.1:54321',
+        '--token=abc',
+        '--init=$initArg',
+      ]);
+      expect(parsed?.initPayload, isNotNull);
+      final decodedLine = LyricsPayloadCodec.decodeLine(
+        (parsed!.initPayload!['line'] as Map).cast<String, dynamic>(),
+      );
+      expect(decodedLine.text, 'Hello Still');
+      expect(decodedLine.translation, '你好');
+      expect(decodedLine.words.length, 2);
+      expect(decodedLine.words.last.endTime, const Duration(milliseconds: 3600));
     });
   });
 }

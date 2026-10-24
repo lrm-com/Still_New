@@ -122,7 +122,8 @@ Win32Window::~Win32Window() {
 
 bool Win32Window::Create(const std::wstring& title,
                          const Point& origin,
-                         const Size& size) {
+                         const Size& size,
+                         bool is_popup_tool) {
   Destroy();
 
   const wchar_t* window_class =
@@ -134,17 +135,27 @@ bool Win32Window::Create(const std::wstring& title,
   UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
   double scale_factor = dpi / 96.0;
 
-  HWND window = CreateWindow(
-      window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
+  const DWORD style = is_popup_tool ? WS_POPUP : WS_OVERLAPPEDWINDOW;
+  const DWORD ex_style =
+      is_popup_tool ? (WS_EX_TOOLWINDOW | WS_EX_TOPMOST) : 0;
+
+  HWND window = CreateWindowEx(
+      ex_style, window_class, title.c_str(), style,
       Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
-      Scale(size.width, scale_factor), Scale(size.height, scale_factor),
+      Scale(static_cast<int>(size.width), scale_factor),
+      Scale(static_cast<int>(size.height), scale_factor),
       nullptr, nullptr, GetModuleHandle(nullptr), this);
 
   if (!window) {
     return false;
   }
 
-  UpdateTheme(window);
+  if (is_popup_tool) {
+    const MARGINS margins = {-1, -1, -1, -1};
+    DwmExtendFrameIntoClientArea(window, &margins);
+  } else {
+    UpdateTheme(window);
+  }
 
   return OnCreate();
 }

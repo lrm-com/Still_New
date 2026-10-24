@@ -41,6 +41,17 @@ enum LyricWordAnimation { off('关闭'), auto('自动（有逐字数据时启用
   final String label;
 }
 
+/// 桌面歌词对齐方式（对齐 SPlayer：`left` / `center` / `right` / `both` 两端交替）
+enum DesktopLyricAlign {
+  left('左对齐'),
+  center('居中对齐'),
+  right('右对齐'),
+  both('两端对齐');
+
+  const DesktopLyricAlign(this.label);
+  final String label;
+}
+
 enum AccentMode {
   // Keep the original indices stable: persisted settings use enum.index.
   manual('手动'),
@@ -245,6 +256,15 @@ class SettingsService extends ChangeNotifier {
       _prefs.getBool('desktopLyricSwitchAnimation') ?? true;
   set desktopLyricSwitchAnimation(bool v) => _set('desktopLyricSwitchAnimation', v);
 
+  DesktopLyricAlign get desktopLyricAlign {
+    final idx = _prefs.getInt('desktopLyricAlign') ?? DesktopLyricAlign.both.index;
+    if (idx < 0 || idx >= DesktopLyricAlign.values.length) {
+      return DesktopLyricAlign.both;
+    }
+    return DesktopLyricAlign.values[idx];
+  }
+  set desktopLyricAlign(DesktopLyricAlign v) => _set('desktopLyricAlign', v.index);
+
   double get desktopLyricFontSize => _prefs.getDouble('desktopLyricFontSize') ?? 30;
   set desktopLyricFontSize(double v) => _set('desktopLyricFontSize', v);
 
@@ -326,6 +346,7 @@ class SettingsService extends ChangeNotifier {
       ..setBool('desktopLyricShowTranslation', true)
       ..setBool('desktopLyricWordByWord', true)
       ..setBool('desktopLyricSwitchAnimation', true)
+      ..setInt('desktopLyricAlign', DesktopLyricAlign.both.index)
       ..setDouble('desktopLyricFontSize', 30)
       ..setDouble('desktopLyricSecondLineScale', 0.8)
       ..setInt('desktopLyricFontWeight', 900)

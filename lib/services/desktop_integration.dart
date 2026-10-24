@@ -211,7 +211,7 @@ class DesktopIntegration with TrayListener {
   Future<void> quit() async {
     AppLog.write('[app] 退出：先关闭桌面歌词子进程');
     try {
-      await DesktopLyricsController.instance.close();
+      await DesktopLyricsController.instance.close(terminate: true);
     } catch (_) {}
     await AppLog.flush();
     dispose();
