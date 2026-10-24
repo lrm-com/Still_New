@@ -49,7 +49,7 @@ class _SpectrumViewState extends State<SpectrumView>
   void initState() {
     super.initState();
     _ticker = createTicker(_onTick);
-    if (widget.engine.supportsSpectrum) _ticker.start();
+    if (widget.engine.supportsSpectrum && widget.playing) _ticker.start();
   }
 
   @override
@@ -59,13 +59,16 @@ class _SpectrumViewState extends State<SpectrumView>
       _values = Float64List(widget.bars);
       _peaks = Float64List(widget.bars);
     }
-    if (old.engine.supportsSpectrum != widget.engine.supportsSpectrum) {
-      if (widget.engine.supportsSpectrum) {
-        _ticker.start();
+    final shouldTick = widget.engine.supportsSpectrum && widget.playing;
+    final wasTicking = old.engine.supportsSpectrum && old.playing;
+    if (shouldTick != wasTicking) {
+      if (shouldTick) {
+        if (!_ticker.isActive) _ticker.start();
       } else {
-        _ticker.stop();
+        if (_ticker.isActive) _ticker.stop();
         _values = Float64List(widget.bars);
         _peaks = Float64List(widget.bars);
+        if (mounted) setState(() {});
       }
     }
   }

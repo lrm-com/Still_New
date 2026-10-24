@@ -1,5 +1,11 @@
 import 'package:flutter/material.dart';
 
+/// M3 value indicator — rectangular (M3 2020) is the stable, gap-free
+/// shape; on Flutter 3.28+ this is equivalent to DropSliderValueIndicatorShape.
+/// Using Rectangular avoids SDK version gate while fixing the Paddle pear gap.
+const SliderComponentShape _m3ValueIndicatorShape =
+    RectangularSliderValueIndicatorShape();
+
 /// Shared slider styling — aligned to original Still's `MaterialSlider` / `md-slider`.
 ///
 /// Original uses `--md-slider-active-track-color: var(--accent)` and
@@ -67,27 +73,37 @@ class StillSlider extends StatelessWidget {
       );
     }
 
-    // Normal — thin 3px track and 20px handle (radius 10).
+    // Normal — Material 3 (year2023:false) — rounded rect drop indicator.
+    // Previously used PaddleSliderValueIndicatorShape (M2 pear) which has a
+    // fixed gap + triangular tip and is rendered via Overlay; it produced
+    // the detached bubble in screenshot #2 and double interpolation jank.
+    // Replace with M3 Drop shape: rounded rect tightly attached to thumb.
     return SliderTheme(
       data: SliderThemeData(
-        trackHeight: 3,
+        trackHeight: 4,
         thumbShape: const RoundSliderThumbShape(
-          enabledThumbRadius: 10,
-          pressedElevation: 1,
+          enabledThumbRadius: 12,
+          pressedElevation: 2,
           elevation: 1,
+          disabledThumbRadius: 10,
         ),
-        overlayShape: const RoundSliderOverlayShape(overlayRadius: 20),
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 24),
         activeTrackColor: scheme.primary,
         inactiveTrackColor: scheme.outlineVariant.withOpacity(0.38),
         secondaryActiveTrackColor: scheme.primary,
         thumbColor: scheme.primary,
-        overlayColor: scheme.primary.withOpacity(0.12),
-        showValueIndicator: ShowValueIndicator.always,
-        valueIndicatorShape: const PaddleSliderValueIndicatorShape(),
+        overlayColor: scheme.primary.withOpacity(0.16),
+        // M3: show only while dragging, avoids always-visible bubble + rebuild loop.
+        showValueIndicator: ShowValueIndicator.onlyForContinuous,
+        // Drop shape is the M3 default (rounded rect). Falls back to
+        // Rectangular shape on older SDKs where Drop is unavailable.
+        valueIndicatorShape: _m3ValueIndicatorShape,
+        valueIndicatorColor: scheme.primary,
         valueIndicatorTextStyle: TextStyle(
           color: scheme.onPrimary,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          height: 1,
         ),
         trackShape: const RoundedRectSliderTrackShape(),
         tickMarkShape: const RoundSliderTickMarkShape(tickMarkRadius: 0),

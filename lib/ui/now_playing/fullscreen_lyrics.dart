@@ -98,22 +98,24 @@ class FullscreenLyrics extends StatelessWidget {
 
             // ---------------- 歌词 ----------------
             AnimatedPositioned(
-              duration: const Duration(milliseconds: 420),
+              duration: const Duration(milliseconds: 360),
               curve: Curves.easeOutCubic,
               left: np.lyricsRect.left,
               top: np.lyricsRect.top,
               width: np.lyricsRect.width,
               height: np.lyricsRect.height,
-              child: AnimatedOpacity(
-                duration: const Duration(milliseconds: 260),
-                opacity: settings.lyricsLayout == LyricsLayout.cover ? 0 : 1,
-                child: IgnorePointer(
-                  ignoring: settings.lyricsLayout == LyricsLayout.cover,
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 180),
-                    child: LyricsView(
-                      key: ValueKey(song?.path ?? 'no-song'),
-                      maxWidth: 860,
+              child: RepaintBoundary(
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 260),
+                  opacity: settings.lyricsLayout == LyricsLayout.cover ? 0 : 1,
+                  child: IgnorePointer(
+                    ignoring: settings.lyricsLayout == LyricsLayout.cover,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 180),
+                      child: LyricsView(
+                        key: ValueKey(song?.path ?? 'no-song'),
+                        maxWidth: 860,
+                      ),
                     ),
                   ),
                 ),
@@ -146,11 +148,6 @@ class FullscreenLyrics extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
                     child: Row(
                       children: [
-                        _HudButton(
-                          icon: Icons.keyboard_arrow_down_rounded,
-                          tooltip: '收起全屏歌词',
-                          onTap: np.close,
-                        ),
                         const Spacer(),
                         for (final l in LyricsLayout.values) ...[
                           _HudButton(
@@ -483,13 +480,15 @@ class _Background extends StatelessWidget {
             ),
           ),
         if (style == LyricsBackgroundStyle.cover && hasCover)
-          ImageFiltered(
-            imageFilter: ImageFilter.blur(
-              sigmaX: blur ? 56 * blurStrength : 0,
-              sigmaY: blur ? 56 * blurStrength : 0,
-              tileMode: TileMode.decal,
+          RepaintBoundary(
+            child: ImageFiltered(
+              imageFilter: ImageFilter.blur(
+                sigmaX: blur ? 56 * blurStrength : 0,
+                sigmaY: blur ? 56 * blurStrength : 0,
+                tileMode: TileMode.decal,
+              ),
+              child: Image.file(File(cover!), fit: BoxFit.cover),
             ),
-            child: Image.file(File(cover!), fit: BoxFit.cover),
           ),
         if (style == LyricsBackgroundStyle.cover)
           DecoratedBox(

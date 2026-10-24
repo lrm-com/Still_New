@@ -289,16 +289,19 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
           );
 
     if (!active && widget.blur && intensity > 0) {
-      main = ImageFiltered(
-        imageFilter: ui.ImageFilter.blur(
-          sigmaX: 0.8 * intensity,
-          sigmaY: 0.8 * intensity,
+      main = RepaintBoundary(
+        child: ImageFiltered(
+          imageFilter: ui.ImageFilter.blur(
+            sigmaX: 0.8 * intensity,
+            sigmaY: 0.8 * intensity,
+          ),
+          child: main,
         ),
-        child: main,
       );
     }
 
-    return MouseRegion(
+    return RepaintBoundary(
+      child: MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
@@ -376,6 +379,6 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
           ),
         ),
       ),
-    );
+    ));
   }
 }

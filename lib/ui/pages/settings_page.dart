@@ -758,15 +758,14 @@ class _SettingsPageState extends State<SettingsPage> {
                               peakHold: settings.spectrumPeakHold,
                             ),
                           ),
-                          if (!player.engine.supportsSpectrum)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 8),
-                              child: Text(
-                                'libmpv 的 PCM/FFT 原生接入尚未完成；这里不会用模拟动画代替真实频谱。',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant),
-                              ),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(
+                              '试验性合成频谱已启用；mpv_audio_kit 接入后替换为真实 FFT。',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant),
                             ),
+                          ),
                         ],
                       ),
                     ),

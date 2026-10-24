@@ -89,12 +89,22 @@ class NowPlayingController extends ChangeNotifier {
 
   void updateFooterSlot(Rect rect) {
     if (_footerSlot == rect) return;
+    // 防抖：<0.5px 的抖动不通知，避免每帧 rebuild 导致封面飞
+    if (_footerSlot != null &&
+        (_footerSlot!.left - rect.left).abs() < 0.5 &&
+        (_footerSlot!.top - rect.top).abs() < 0.5 &&
+        (_footerSlot!.width - rect.width).abs() < 0.5 &&
+        (_footerSlot!.height - rect.height).abs() < 0.5) return;
     _footerSlot = rect;
     notifyListeners();
   }
 
   void updateStage(Rect rect) {
     if (_stage == rect) return;
+    if ((_stage.left - rect.left).abs() < 0.5 &&
+        (_stage.top - rect.top).abs() < 0.5 &&
+        (_stage.width - rect.width).abs() < 0.5 &&
+        (_stage.height - rect.height).abs() < 0.5) return;
     _stage = rect;
     notifyListeners();
   }
@@ -107,6 +117,10 @@ class NowPlayingController extends ChangeNotifier {
       return CoverPlacement(rect: footer, radius: 10, elevation: 2);
     }
     final s = _stage;
+    // stage 未测量完成（首帧）时保持在底栏，避免 0 尺寸飞走
+    if (s == Rect.zero || s.width < 20 || s.height < 20) {
+      return CoverPlacement(rect: footer, radius: 10, elevation: 2);
+    }
     final w = s.width, h = s.height;
 
     switch (layout) {

@@ -48,6 +48,9 @@ class PlayerService extends ChangeNotifier {
 
   final _subs = <StreamSubscription>[];
   final ValueNotifier<LyricLine?> currentLine = ValueNotifier(null);
+  /// 高频位置信号：进度条/频谱用它，不走 notifyListeners，避免全树重建
+  final ValueNotifier<Duration> positionNotifier = ValueNotifier(Duration.zero);
+  final ValueNotifier<double> progressNotifier = ValueNotifier(0.0);
 
   // ----------------------------------------------------------------- getter
   List<Song> get queue => List.unmodifiable(_queue);
@@ -115,13 +118,17 @@ class PlayerService extends ChangeNotifier {
 
   void _onPosition(Duration p) {
     _position = p;
+    positionNotifier.value = p;
+    final dMs = duration.inMilliseconds;
+    progressNotifier.value = dMs <= 0 ? 0.0 : (p.inMilliseconds / dMs).clamp(0.0, 1.0).toDouble();
     final idx = _lyrics.indexAt(lyricPosition);
     if (idx != _lyricIndex) {
       _lyricIndex = idx;
       currentLine.value =
           idx >= 0 && idx < _lyrics.lines.length ? _lyrics.lines[idx] : null;
+      notifyListeners();
     }
-    notifyListeners();
+    // 位置本身不 notify，进度条/频谱走 positionNotifier/progressNotifier，避免全屏歌词每 100ms 全重建
   }
 
   Future<void> _onCompleted() async {
@@ -169,6 +176,8 @@ class PlayerService extends ChangeNotifier {
     _index = index;
     _current = _queue[index];
     _position = Duration.zero;
+    positionNotifier.value = Duration.zero;
+    progressNotifier.value = 0.0;
     _duration = _current!.duration;
     _lyricIndex = -1;
     currentLine.value = null;
@@ -241,7 +250,10 @@ class PlayerService extends ChangeNotifier {
     await _engine!.pause();
     await _engine!.seek(Duration.zero);
     _position = Duration.zero;
+    positionNotifier.value = Duration.zero;
+    progressNotifier.value = 0.0;
     _lyricIndex = -1;
+    currentLine.value = null;
     notifyListeners();
   }
 
@@ -271,6 +283,9 @@ class PlayerService extends ChangeNotifier {
 
   Future<void> seek(Duration position) async {
     _position = position;
+    positionNotifier.value = position;
+    final dMs = duration.inMilliseconds;
+    progressNotifier.value = dMs <= 0 ? 0.0 : (position.inMilliseconds / dMs).clamp(0.0, 1.0).toDouble();
     _lyricIndex = _lyrics.indexAt(lyricPosition);
     notifyListeners();
     await _engine!.seek(position);
@@ -385,12 +400,21 @@ class PlayerService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 真清空：包含正在播放的那首，停止播放并归零
   void clearQueue() {
-    final cur = _current;
-    _queue
-      ..clear()
-      ..addAll([if (cur != null) cur]);
-    _index = cur == null ? -1 : 0;
+    _queue.clear();
+    _index = -1;
+    _current = null;
+    _position = Duration.zero;
+    positionNotifier.value = Duration.zero;
+    progressNotifier.value = 0.0;
+    _duration = Duration.zero;
+    _lyricIndex = -1;
+    currentLine.value = null;
+    _lyricSources = const [];
+    _lyrics = LyricSource.none;
+    _engine?.pause();
+    _engine?.seek(Duration.zero);
     notifyListeners();
   }
 
@@ -415,6 +439,8 @@ class PlayerService extends ChangeNotifier {
     }
     _engine?.dispose();
     currentLine.dispose();
+    positionNotifier.dispose();
+    progressNotifier.dispose();
     super.dispose();
   }
 }

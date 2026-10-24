@@ -6,7 +6,7 @@ import 'package:provider/provider.dart';
 import '../../audio/player_service.dart';
 import 'now_playing_controller.dart';
 
-const Duration kCoverMoveDuration = Duration(milliseconds: 420);
+const Duration kCoverMoveDuration = Duration(milliseconds: 360);
 const Curve kCoverMoveCurve = Curves.easeOutCubic;
 
 /// 唯一的「当前播放封面」。挂在根 Stack 上，在底栏槽位与全屏四种布局之间移动。
@@ -34,42 +34,35 @@ class CoverLayer extends StatelessWidget {
         // 全屏未打开且没有歌曲时隐藏
         opacity: 1,
         child: GestureDetector(
-          onTap: () {
-            if (!np.isOpen) {
-              np.open();
-            } else {
-              np.revealHud();
-            }
-          },
+          onTap: np.toggle,
           child: MouseRegion(
             cursor: SystemMouseCursors.click,
-            child: TweenAnimationBuilder<double>(
+            // 圆角/阴影与位移同驱动，避免之前 Tween(begin==end) 的不同步漂浮感
+            child: AnimatedContainer(
               duration: kCoverMoveDuration,
               curve: kCoverMoveCurve,
-              tween: Tween(begin: placement.radius, end: placement.radius),
-              builder: (context, radius, _) => DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(radius),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.32),
-                      blurRadius: placement.elevation * 3.2,
-                      offset: Offset(0, placement.elevation),
-                    ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(radius),
-                  child: cover != null && File(cover).existsSync()
-                      ? Image.file(
-                          File(cover),
-                          fit: BoxFit.cover,
-                          filterQuality: FilterQuality.medium,
-                          gaplessPlayback: true,
-                          errorBuilder: (_, __, ___) => _Placeholder(scheme: scheme),
-                        )
-                      : _Placeholder(scheme: scheme),
-                ),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(placement.radius),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.32),
+                    blurRadius: placement.elevation * 3.2,
+                    offset: Offset(0, placement.elevation),
+                  ),
+                ],
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(placement.radius),
+                child: cover != null && File(cover).existsSync()
+                    ? Image.file(
+                        File(cover),
+                        fit: BoxFit.cover,
+                        filterQuality: FilterQuality.medium,
+                        gaplessPlayback: true,
+                        errorBuilder: (_, __, ___) => _Placeholder(scheme: scheme),
+                      )
+                    : _Placeholder(scheme: scheme),
               ),
             ),
           ),
