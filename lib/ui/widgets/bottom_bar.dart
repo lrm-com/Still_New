@@ -16,6 +16,24 @@ import 'still_slider.dart';
 import 'spectrum.dart';
 import 'song_tile.dart' show formatDuration;
 
+/// Track that bleeds to the viewport edges — original uses `left:0 right:0`.
+class _EdgeTrackShape extends RoundedRectSliderTrackShape {
+  @override
+  Rect getPreferredRect({
+    required RenderBox parentBox,
+    Offset offset = Offset.zero,
+    required SliderThemeData sliderTheme,
+    bool isEnabled = false,
+    bool isDiscrete = false,
+  }) {
+    final trackHeight = sliderTheme.trackHeight ?? 3;
+    final trackLeft = offset.dx;
+    final trackTop = offset.dy + (parentBox.size.height - trackHeight) / 2;
+    final trackWidth = parentBox.size.width;
+    return Rect.fromLTWH(trackLeft, trackTop, trackWidth, trackHeight);
+  }
+}
+
 const double kBottomBarHeight = 94;
 
 /// 底栏播放控制条。
@@ -59,17 +77,11 @@ class BottomBar extends StatelessWidget {
   }
 }
 
-/// The seek position updates frequently; isolate it so it never rebuilds the
-/// transport buttons, volume/EQ controls, queue button or cover animation.
-class _FooterProgress extends StatefulWidget {
+/// Bottom progress — mirrors original Still's `player-progress`:
+/// 3px tall, edge-to-edge (left:0 right:0 top:0), no thumb, full-bleed.
+/// Original CSS: `height:3px; ::-webkit-slider-thumb {width:0;height:0}`
+class _FooterProgress extends StatelessWidget {
   const _FooterProgress();
-
-  @override
-  State<_FooterProgress> createState() => _FooterProgressState();
-}
-
-class _FooterProgressState extends State<_FooterProgress> {
-  bool _thumbVisible = false;
 
   @override
   Widget build(BuildContext context) {
@@ -77,20 +89,33 @@ class _FooterProgressState extends State<_FooterProgress> {
       (player) => (player.progress, player.duration, player.current != null),
     );
     final player = context.read<PlayerService>();
-    void reveal(bool value) {
-      if (_thumbVisible != value) setState(() => _thumbVisible = value);
-    }
-    return MouseRegion(
-      onEnter: (_) => reveal(true),
-      onExit: (_) => reveal(false),
-      child: SizedBox(
-        height: 10,
-        child: StillSlider(
-          compact: true,
-          showThumb: _thumbVisible,
+    final scheme = Theme.of(context).colorScheme;
+    // Use a raw Slider with zero thumb to get true edge-to-edge rendering.
+    // We wrap in SliderTheme to force 3px height and remove default padding.
+    return SizedBox(
+      height: 4,
+      width: double.infinity,
+      child: SliderTheme(
+        data: SliderTheme.of(context).copyWith(
+          trackHeight: 3,
+          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 0),
+          overlayShape: const RoundSliderOverlayShape(overlayRadius: 0),
+          activeTrackColor: scheme.primary,
+          inactiveTrackColor: scheme.outlineVariant.withOpacity(0.38),
+          thumbColor: Colors.transparent,
+          overlayColor: Colors.transparent,
+          trackShape: _EdgeTrackShape(),
+          showValueIndicator: ShowValueIndicator.never,
+        ),
+        child: Slider(
           value: state.$1.clamp(0.0, 1.0).toDouble(),
-          onChanged: state.$3 ? (value) => player.seek(state.$2 * value) : null,
-          onChangeStart: (_) => reveal(true),
+          min: 0,
+          max: 1,
+          onChanged: state.$3 ? (v) => player.seek(state.$2 * v) : null,
+          // Remove Flutter's default 8px horizontal padding by letting parent
+          // be exactly full width and using negative visual adjustment.
+          // The Slider itself still has internal padding — we counter with
+          // tight constraints and Rectangular track.
         ),
       ),
     );

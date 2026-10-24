@@ -10,8 +10,10 @@ import '../../desktop_lyrics/lyrics_native.dart';
 import '../../services/app_log.dart';
 import '../../services/settings_service.dart';
 import '../now_playing/lyric_preview.dart';
+import '../now_playing/now_playing_controller.dart';
 import '../widgets/spectrum.dart';
 import '../widgets/color_picker_dialog.dart';
+import '../widgets/still_slider.dart';
 import 'page_header.dart';
 
 /// 设置页：左侧 180px 标签栏 + 右侧内容（对齐原项目 settingsTab 布局）
@@ -106,381 +108,613 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  Future<void> _confirmReset(
+    BuildContext context,
+    SettingsService settings, {
+    required bool desktop,
+  }) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('恢复默认设置？'),
+        content: Text(desktop
+            ? '桌面歌词的选项、字号和颜色将恢复默认值。'
+            : '全屏歌词的布局、偏移、字号和效果将恢复默认值。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('恢复默认')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    if (desktop) {
+      if (settings.desktopLyricOpen) {
+        await DesktopLyricsController.instance.close();
+      }
+      settings.resetDesktopLyrics();
+    } else {
+      settings.resetFullscreenLyrics();
+      context.read<NowPlayingController>().setLayout(LyricsLayout.mixHorizontal);
+    }
+  }
+
   List<Widget> _content(BuildContext context, SettingsService settings,
       LibraryService library, PlayerService player, ThemeData theme) {
     switch (_tab) {
       case 1:
         return [
-          // 歌词样式实时预览（原项目 renderLyricStylePreview）
           const LyricStylePreview(),
-              _Section(title: '歌词'),
-              Card(
-                child: Column(
+          _Section(title: '全屏歌词'),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: () => _confirmReset(context, settings, desktop: false),
+              icon: const Icon(Icons.restart_alt_rounded, size: 18),
+              label: const Text('恢复全屏歌词默认设置'),
+            ),
+          ),
+          Text('歌词样式实时预览会在上方更新，调整下方控件即可看到变化。',
+              style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant)),
+          const SizedBox(height: 8),
+          _SettingsRow(
+            title: '默认歌词布局',
+            desc: '选择进入全屏歌词时使用的排版',
+            control: _MenuSelect<LyricsLayout>(
+              value: settings.lyricsLayout,
+              width: 180,
+              options: [
+                for (final layout in LyricsLayout.values)
+                  _MenuOption(value: layout, label: layout.label),
+              ],
+              onChanged: (v) {
+                settings.lyricsLayout = v;
+                context.read<NowPlayingController>().setLayout(v);
+              },
+            ),
+          ),
+          _SettingsRow(
+            title: '全屏歌词背景',
+            desc: '选择封面氛围、柔和渐变或纯色背景',
+            control: _MenuSelect<LyricsBackgroundStyle>(
+              value: settings.lyricsBackgroundStyle,
+              options: [
+                for (final style in LyricsBackgroundStyle.values)
+                  _MenuOption(value: style, label: style.label),
+              ],
+              onChanged: (v) => settings.lyricsBackgroundStyle = v,
+            ),
+          ),
+          if (settings.lyricsBackgroundStyle == LyricsBackgroundStyle.cover) ...[
+            _SettingsRow(
+              title: '封面背景模糊',
+              desc: '降低背景细节对歌词阅读的干扰',
+              control: Switch(
+                value: settings.lyricBackgroundBlur,
+                onChanged: (v) => settings.lyricBackgroundBlur = v,
+              ),
+            ),
+            _SettingsRow(
+              title: '背景模糊程度',
+              desc: '调整封面背景的柔化强度',
+              control: SizedBox(
+                width: 250,
+                child: Row(
                   children: [
-                    ListTile(
-                      leading: const Icon(Icons.view_quilt_outlined),
-                      title: const Text('默认歌词界面'),
-                      trailing: DropdownButton<LyricsLayout>(
-                        value: settings.lyricsLayout,
-                        underline: const SizedBox.shrink(),
-                        items: [
-                          for (final l in LyricsLayout.values)
-                            DropdownMenuItem(value: l, child: Text(l.label)),
-                        ],
-                        onChanged: (v) => settings.lyricsLayout = v!,
-                      ),
-                    ),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.translate_rounded),
-                      title: const Text('显示歌词翻译'),
-                      subtitle: const Text('没有翻译的歌曲，底栏翻译按钮会变灰'),
-                      value: settings.translationPreference,
-                      onChanged: (v) => settings.translationPreference = v,
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.format_size_rounded),
-                      title: const Text('歌词字号'),
-                      subtitle: Slider(
-                        min: 18,
-                        max: 56,
-                        divisions: 38,
-                        value: settings.lyricFontSize,
-                        label: settings.lyricFontSize.toStringAsFixed(0),
-                        onChanged: (v) => settings.lyricFontSize = v,
-                      ),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.text_fields_rounded),
-                      title: const Text('翻译歌词大小'),
-                      subtitle: Slider(
-                        min: 12,
-                        max: 40,
-                        divisions: 28,
-                        value: settings.lyricTranslationFontSize,
-                        label: settings.lyricTranslationFontSize
-                            .toStringAsFixed(0),
-                        onChanged: (v) =>
-                            settings.lyricTranslationFontSize = v,
-                      ),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.line_weight_rounded),
-                      title: const Text('歌词字重设置'),
-                      subtitle: Slider(
-                        min: 300,
-                        max: 900,
-                        divisions: 12,
-                        value: settings.lyricFontWeight.toDouble(),
-                        label: '${settings.lyricFontWeight}',
-                        onChanged: (v) =>
-                            settings.lyricFontWeight = (v / 50).round() * 50,
-                      ),
-                    ),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.fit_screen_rounded),
-                      title: const Text('自适应歌词大小'),
-                      subtitle: const Text('根据窗口高度自动缩放'),
-                      value: settings.lyricAutoScale,
-                      onChanged: (v) => settings.lyricAutoScale = v,
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.format_align_center_rounded),
-                      title: const Text('歌词位置'),
-                      subtitle: const Text('歌词的默认水平位置'),
-                      trailing: SegmentedButton<LyricPosition>(
-                        showSelectedIcon: false,
-                        segments: [
-                          for (final p in LyricPosition.values)
-                            ButtonSegment(value: p, label: Text(p.label)),
-                        ],
-                        selected: {settings.lyricPosition},
-                        onSelectionChanged: (v) =>
-                            settings.lyricPosition = v.first,
-                      ),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.space_bar_rounded),
-                      title: const Text('歌词左右边距'),
-                      subtitle: Slider(
+                    Expanded(
+                      child: StillSlider(
                         min: 0,
-                        max: 30,
-                        divisions: 30,
-                        value: settings.lyricSideOffset,
-                        label: '${settings.lyricSideOffset.round()}%',
-                        onChanged: (v) => settings.lyricSideOffset = v,
+                        max: 1,
+                        divisions: 10,
+                        value: settings.lyricBackgroundBlurStrength,
+                        label: '${(settings.lyricBackgroundBlurStrength * 100).round()}%',
+                        onChanged: (v) => settings.lyricBackgroundBlurStrength = v,
                       ),
                     ),
-                    ListTile(
-                      leading: const Icon(Icons.swap_vert_rounded),
-                      title: const Text('歌词滚动位置'),
-                      subtitle: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Slider(
-                            min: 0.15,
-                            max: 0.75,
-                            value: settings.lyricScrollPosition,
-                            label:
-                                settings.lyricScrollPosition.toStringAsFixed(2),
-                            onChanged: (v) =>
-                                settings.lyricScrollPosition = v,
-                          ),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: const [
-                              Text('靠上', style: TextStyle(fontSize: 11)),
-                              Text('靠下', style: TextStyle(fontSize: 11)),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.auto_awesome_rounded),
-                      title: const Text('逐字高亮'),
-                      subtitle: const Text('歌词包含逐字时间轴时，按播放进度填充文字'),
-                      value:
-                          settings.lyricWordAnimation == LyricWordAnimation.auto,
-                      onChanged: (v) => settings.lyricWordAnimation = v
-                          ? LyricWordAnimation.auto
-                          : LyricWordAnimation.off,
-                    ),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.blur_on_rounded),
-                      title: const Text('歌词界面模糊封面背景'),
-                      value: settings.lyricBackgroundBlur,
-                      onChanged: (v) => settings.lyricBackgroundBlur = v,
-                    ),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.gradient_rounded),
-                      title: const Text('非当前行模糊'),
-                      value: settings.lyricAutoBlur,
-                      onChanged: (v) => settings.lyricAutoBlur = v,
-                    ),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.filter_drama_rounded),
-                      title: const Text('淡出效果'),
-                      value: settings.lyricFadeEffect,
-                      onChanged: (v) => settings.lyricFadeEffect = v,
-                    ),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.zoom_out_map_rounded),
-                      title: const Text('远景（非当前行缩小后移）'),
-                      value: settings.lyricDistantView,
-                      onChanged: (v) => settings.lyricDistantView = v,
-                    ),
+                    SizedBox(width: 42, child: Text('${(settings.lyricBackgroundBlurStrength * 100).round()}%', textAlign: TextAlign.right)),
                   ],
                 ),
               ),
-              _Section(title: '桌面歌词'),
-              Card(
-                child: Column(
-                  children: [
-                    SwitchListTile(
-                      secondary: const Icon(Icons.subtitles_outlined),
-                      title: const Text('显示桌面歌词'),
-                      subtitle: const Text('独立置顶窗口，可拖动、可锁定穿透'),
-                      value: settings.desktopLyricOpen,
-                      onChanged: (v) =>
-                          DesktopLyricsController.instance.toggle(context),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.open_in_new_rounded),
-                      title: const Text('窗口模式'),
-                      subtitle: Text(settings.desktopLyricStandalone
-                          ? '独立进程（推荐）：歌词窗口是单独进程，不会连累主窗口'
-                          : '同进程多窗口：兼容模式，部分系统上会黑屏并导致崩溃'),
-                      trailing: SegmentedButton<bool>(
-                        showSelectedIcon: false,
-                        segments: const [
-                          ButtonSegment(value: true, label: Text('独立进程')),
-                          ButtonSegment(value: false, label: Text('多窗口')),
-                        ],
-                        selected: {settings.desktopLyricStandalone},
-                        onSelectionChanged: (v) async {
-                          final wasOpen = settings.desktopLyricOpen;
-                          if (wasOpen) {
-                            await DesktopLyricsController.instance.close();
-                          }
-                          settings.desktopLyricStandalone = v.first;
-                          if (wasOpen && context.mounted) {
-                            await DesktopLyricsController.instance
-                                .open(player, settings);
-                          }
-                        },
-                      ),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.gradient_rounded),
-                      title: const Text('悬停底板不透明度'),
-                      subtitle: Text(
-                          '鼠标离开歌词窗口时恒为全透明；悬停时底板深浅 '
-                          '${(settings.desktopLyricPanelOpacity * 100).round()}%'),
-                      trailing: SizedBox(
-                        width: 220,
-                        child: Slider(
-                          min: 0,
-                          max: 0.8,
-                          divisions: 16,
-                          value: settings.desktopLyricPanelOpacity
-                              .clamp(0.0, 0.8).toDouble(),
-                          label:
-                              '${(settings.desktopLyricPanelOpacity * 100).round()}%',
-                          onChanged: (v) =>
-                              settings.desktopLyricPanelOpacity = v,
-                        ),
-                      ),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.visibility_rounded),
-                      title: const Text('打开后先显形'),
-                      subtitle: Text(settings.desktopLyricRevealSeconds <= 0
-                          ? '关闭（打开后立刻全透明，可能会以为没打开）'
-                          : '打开后 ${settings.desktopLyricRevealSeconds.toStringAsFixed(0)} 秒内显示面板，之后鼠标移开即隐形'),
-                      trailing: SizedBox(
-                        width: 220,
-                        child: Slider(
-                          min: 0,
-                          max: 10,
-                          divisions: 10,
-                          value: settings.desktopLyricRevealSeconds
-                              .clamp(0.0, 10.0).toDouble(),
-                          label:
-                              '${settings.desktopLyricRevealSeconds.toStringAsFixed(0)}s',
-                          onChanged: (v) =>
-                              settings.desktopLyricRevealSeconds = v,
-                        ),
-                      ),
-                    ),
-                    if (LyricsNative.isWayland)
-                      const ListTile(
-                        leading: Icon(Icons.warning_amber_rounded),
-                        title: Text('当前是 Wayland 会话'),
-                        subtitle: Text(
-                            '置顶与鼠标穿透由合成器决定，锁定后可能无法穿透；解锁请用托盘菜单「桌面歌词 → 解锁」'),
-                      ),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.blur_on_rounded),
-                      title: const Text('不透明背景'),
-                      subtitle: const Text(
-                          '桌面没有合成器时透明窗口会变成黑块（Linux 会自动检测并回退），也可手动打开'),
-                      value: settings.desktopLyricOpaque,
-                      onChanged: (v) => settings.desktopLyricOpaque = v,
-                    ),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.lock_outline_rounded),
-                      title: const Text('锁定'),
-                      subtitle: const Text('隐藏背景与按钮，鼠标可穿透'),
-                      value: settings.desktopLyricLocked,
-                      onChanged: (v) => settings.desktopLyricLocked = v,
-                    ),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.table_rows_rounded),
-                      title: const Text('双行显示'),
-                      subtitle: const Text('第二行显示翻译，没有翻译时显示下一句'),
-                      value: settings.desktopLyricDoubleLine,
-                      onChanged: (v) => settings.desktopLyricDoubleLine = v,
-                    ),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.translate_rounded),
-                      title: const Text('第二行优先显示翻译'),
-                      value: settings.desktopLyricShowTranslation,
-                      onChanged: (v) => settings.desktopLyricShowTranslation = v,
-                    ),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.text_fields_rounded),
-                      title: const Text('逐字高亮'),
-                      subtitle: const Text('增强 LRC 才有逐字时间轴'),
-                      value: settings.desktopLyricWordByWord,
-                      onChanged: (v) => settings.desktopLyricWordByWord = v,
-                    ),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.animation_rounded),
-                      title: const Text('切换动画'),
-                      subtitle: const Text('换行时上移淡出 / 下移淡入'),
-                      value: settings.desktopLyricSwitchAnimation,
-                      onChanged: (v) => settings.desktopLyricSwitchAnimation = v,
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.format_size_rounded),
-                      title: const Text('桌面歌词字号'),
-                      subtitle: Slider(
-                        min: 16,
-                        max: 60,
-                        divisions: 44,
-                        value: settings.desktopLyricFontSize,
-                        label: settings.desktopLyricFontSize.toStringAsFixed(0),
-                        onChanged: (v) => settings.desktopLyricFontSize = v,
-                      ),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.vertical_align_bottom_rounded),
-                      title: const Text('第二行字号比例'),
-                      subtitle: Slider(
-                        min: 0.4,
-                        max: 1.0,
-                        divisions: 12,
-                        value: settings.desktopLyricSecondLineScale,
-                        label: settings.desktopLyricSecondLineScale
-                            .toStringAsFixed(2),
-                        onChanged: (v) =>
-                            settings.desktopLyricSecondLineScale = v,
-                      ),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.line_weight_rounded),
-                      title: const Text('字重'),
-                      subtitle: Slider(
-                        min: 400,
-                        max: 900,
-                        divisions: 5,
-                        value: settings.desktopLyricFontWeight.toDouble(),
-                        label: '${settings.desktopLyricFontWeight}',
-                        onChanged: (v) =>
-                            settings.desktopLyricFontWeight = v.round(),
-                      ),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.palette_outlined),
-                      title: const Text('颜色'),
-                      subtitle: const Text('已唱 / 未唱 / 描边'),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _ColorSwatch(
-                            tooltip: '已唱颜色',
-                            color: Color(settings.desktopLyricPlayedColor),
-                            onPick: (c) => settings.desktopLyricPlayedColor = c.value,
-                          ),
-                          _ColorSwatch(
-                            tooltip: '未唱颜色',
-                            color: Color(settings.desktopLyricPendingColor),
-                            onPick: (c) => settings.desktopLyricPendingColor = c.value,
-                          ),
-                          _ColorSwatch(
-                            tooltip: '描边颜色（含透明度）',
-                            color: Color(settings.desktopLyricStrokeColor),
-                            allowAlpha: true,
-                            onPick: (c) => settings.desktopLyricStrokeColor = c.value,
-                          ),
-                        ],
-                      ),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.border_color_rounded),
-                      title: const Text('描边粗细'),
-                      subtitle: Slider(
-                        min: 0,
-                        max: 10,
-                        divisions: 20,
-                        value: settings.desktopLyricStrokeWidth.clamp(0.0, 10.0).toDouble(),
-                        label: settings.desktopLyricStrokeWidth.toStringAsFixed(1),
-                        onChanged: (v) => settings.desktopLyricStrokeWidth = v,
-                      ),
-                    ),
-                  ],
+            ),
+          ],
+          _SettingsRow(
+            title: '自适应歌词大小',
+            desc: '根据窗口高度自动缩放，避免全屏过小或窗口过大',
+            control: Switch(
+              value: settings.lyricAutoScale,
+              onChanged: (v) => settings.lyricAutoScale = v,
+            ),
+          ),
+          _SettingsRow(
+            title: '歌词字体大小',
+            desc: '作为基准大小（以 1080p 高度为准）',
+            control: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FilledButton.tonal(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () => settings.lyricFontSize = 60,
+                  child: const Text('恢复默认', style: TextStyle(fontSize: 13)),
                 ),
+                const SizedBox(width: 8),
+                _NumberControl(
+                  value: settings.lyricFontSize.round(),
+                  min: 32,
+                  max: 96,
+                  suffix: 'px',
+                  resetValue: 60,
+                  onChanged: (v) => settings.lyricFontSize = v.toDouble(),
+                ),
+              ],
+            ),
+          ),
+          _SettingsRow(
+            title: '翻译歌词大小',
+            desc: '翻译行显示字号',
+            control: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FilledButton.tonal(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () => settings.lyricTranslationFontSize = 36,
+                  child: const Text('恢复默认', style: TextStyle(fontSize: 13)),
+                ),
+                const SizedBox(width: 8),
+                _NumberControl(
+                  value: settings.lyricTranslationFontSize.round(),
+                  min: 18,
+                  max: 72,
+                  suffix: 'px',
+                  resetValue: 36,
+                  onChanged: (v) => settings.lyricTranslationFontSize = v.toDouble(),
+                ),
+              ],
+            ),
+          ),
+          _SettingsRow(
+            title: '歌词字重设置',
+            desc: '设置歌词显示的字重',
+            control: _NumberControl(
+              value: settings.lyricFontWeight,
+              min: 300,
+              max: 900,
+              step: 50,
+              onChanged: (v) => settings.lyricFontWeight = v,
+            ),
+          ),
+          _SettingsRow(
+            title: '歌词位置',
+            desc: '歌词的默认水平位置',
+            control: _MenuSelect<LyricPosition>(
+              value: settings.lyricPosition,
+              options: const [
+                _MenuOption(value: LyricPosition.left, label: '居左'),
+                _MenuOption(value: LyricPosition.center, label: '居中'),
+                _MenuOption(value: LyricPosition.right, label: '居右'),
+              ],
+              onChanged: (v) => settings.lyricPosition = v,
+            ),
+          ),
+          _SettingsRow(
+            title: '歌词左侧边距',
+            desc: '调整全屏模式下歌词的起始位置',
+            control: SizedBox(
+              width: 288,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  StillSlider(
+                    min: 0,
+                    max: 36,
+                    divisions: 36,
+                    value: settings.lyricSideOffset.clamp(0, 36).toDouble(),
+                    label: '${settings.lyricSideOffset.round()}%',
+                    onChanged: (v) => settings.lyricSideOffset = v,
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 10, top: 2),
+                    child: Text(
+                      settings.lyricSideOffset == 0 ? '默认' : '${settings.lyricSideOffset.round()}%',
+                      style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant),
+                    ),
+                  ),
+                ],
               ),
+            ),
+          ),
+          _SettingsRow(
+            title: '歌词滚动位置',
+            desc: '歌词高亮时在屏幕中的垂直位置',
+            control: SizedBox(
+              width: 288,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  StillSlider(
+                    min: 8,
+                    max: 78,
+                    divisions: 70,
+                    // settings stores 0..1, original stores 8..78 %
+                    value: (settings.lyricScrollPosition * 100).clamp(8, 78).toDouble(),
+                    label: '${(settings.lyricScrollPosition * 100).round()}%',
+                    onChanged: (v) => settings.lyricScrollPosition = (v / 100).clamp(0.15, 0.78).toDouble(),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('靠上', style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant)),
+                        Text('靠下', style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          _SettingsRow(
+            title: '逐字高亮',
+            desc: '增强歌词存在逐字时间时，按播放进度高亮当前行文字',
+            control: _MenuSelect<LyricWordAnimation>(
+              value: settings.lyricWordAnimation,
+              options: const [
+                _MenuOption(value: LyricWordAnimation.auto, label: '自动'),
+                _MenuOption(value: LyricWordAnimation.off, label: '关闭'),
+              ],
+              onChanged: (v) => settings.lyricWordAnimation = v,
+            ),
+          ),
+          _EffectRow(
+            icon: Icons.blur_on_rounded,
+            title: '模糊效果',
+            desc: '对非当前行启用轻微模糊',
+            checked: settings.lyricAutoBlur,
+            onChanged: (v) => settings.lyricAutoBlur = v,
+          ),
+          _EffectRow(
+            icon: Icons.gradient_rounded,
+            title: '淡出效果',
+            desc: '让非当前行按距离逐渐淡出',
+            checked: settings.lyricFadeEffect,
+            onChanged: (v) => settings.lyricFadeEffect = v,
+          ),
+          _EffectRow(
+            icon: Icons.layers_outlined,
+            title: '远离视野',
+            desc: '使非当前行按距离轻微缩小并后退',
+            checked: settings.lyricDistantView,
+            onChanged: (v) => settings.lyricDistantView = v,
+          ),
+          _SettingsRow(
+            title: '歌词动效强度',
+            desc: '统一调节非当前行的模糊、淡出和远景幅度',
+            control: SizedBox(
+              width: 250,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: StillSlider(
+                      min: 0,
+                      max: 1,
+                      divisions: 10,
+                      value: settings.lyricMotionIntensity,
+                      label: '${(settings.lyricMotionIntensity * 100).round()}%',
+                      onChanged: (v) => settings.lyricMotionIntensity = v,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 42,
+                    child: Text('${(settings.lyricMotionIntensity * 100).round()}%', textAlign: TextAlign.right),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          _SettingsRow(
+            title: 'HUD 自动隐藏',
+            desc: '全屏歌词操作栏在无操作后隐藏；设为 0 则保持显示',
+            control: SizedBox(
+              width: 250,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: StillSlider(
+                      min: 0,
+                      max: 10000,
+                      divisions: 20,
+                      value: settings.lyricHudHideDelayMs.toDouble(),
+                      label: settings.lyricHudHideDelayMs == 0 ? '不隐藏' : '${(settings.lyricHudHideDelayMs / 1000).toStringAsFixed(1)}s',
+                      onChanged: (v) => settings.lyricHudHideDelayMs = (v / 500).round() * 500,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 42,
+                    child: Text(settings.lyricHudHideDelayMs == 0 ? '不隐藏' : '${(settings.lyricHudHideDelayMs / 1000).toStringAsFixed(1)}s', textAlign: TextAlign.right),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          _SettingsRow(
+            title: '默认显示翻译',
+            desc: '进入全屏歌词时优先显示已匹配的翻译行；没有翻译时自动只显示原文',
+            control: Switch(
+              value: settings.translationPreference,
+              onChanged: (v) => settings.translationPreference = v,
+            ),
+          ),
+          _Section(title: '桌面歌词'),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: () => _confirmReset(context, settings, desktop: true),
+              icon: const Icon(Icons.restart_alt_rounded, size: 18),
+              label: const Text('恢复桌面歌词默认设置'),
+            ),
+          ),
+          _SettingsRow(
+            title: '默认开启桌面歌词',
+            desc: '启动后自动显示独立桌面歌词窗口，可从托盘或歌词界面随时开关',
+            control: Switch(
+              value: settings.desktopLyricOpen,
+              onChanged: (v) => DesktopLyricsController.instance.toggle(context),
+            ),
+          ),
+          _SettingsRow(
+            title: '锁定桌面歌词位置',
+            desc: '锁定后不响应拖动和调整，避免播放时误触或遮挡内容',
+            control: Switch(
+              value: settings.desktopLyricLocked,
+              onChanged: (v) => settings.desktopLyricLocked = v,
+            ),
+          ),
+          _SettingsRow(
+            title: '双行歌词',
+            desc: '同时显示当前句和下一句；开启翻译时第二行可显示译文',
+            control: Switch(
+              value: settings.desktopLyricDoubleLine,
+              onChanged: (v) => settings.desktopLyricDoubleLine = v,
+            ),
+          ),
+          _SettingsRow(
+            title: '显示翻译',
+            desc: '歌曲带翻译歌词时第二行显示译文；关闭后双行模式显示下一句原文',
+            control: Switch(
+              value: settings.desktopLyricShowTranslation,
+              onChanged: (v) => settings.desktopLyricShowTranslation = v,
+            ),
+          ),
+          _SettingsRow(
+            title: '显示逐字歌词',
+            desc: '歌词包含逐字时间轴时，按播放进度填充文字高亮',
+            control: _MenuSelect<bool>(
+              value: settings.desktopLyricWordByWord,
+              options: const [
+                _MenuOption(value: true, label: '自动'),
+                _MenuOption(value: false, label: '关闭'),
+              ],
+              onChanged: (v) => settings.desktopLyricWordByWord = v,
+            ),
+          ),
+          _SettingsRow(
+            title: '歌词切换动画',
+            desc: '换行时使用滑入滑出过渡；关闭后直接切换文本',
+            control: Switch(
+              value: settings.desktopLyricSwitchAnimation,
+              onChanged: (v) => settings.desktopLyricSwitchAnimation = v,
+            ),
+          ),
+          _SettingsRow(
+            title: '桌面歌词字重',
+            desc: '设置桌面歌词主行文字字重',
+            control: _NumberControl(
+              value: settings.desktopLyricFontWeight,
+              min: 300,
+              max: 900,
+              step: 50,
+              onChanged: (v) => settings.desktopLyricFontWeight = v,
+            ),
+          ),
+          _SettingsRow(
+            title: '桌面歌词文字大小',
+            desc: '设置桌面歌词主行文字字号',
+            control: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FilledButton.tonal(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () => settings.desktopLyricFontSize = 30,
+                  child: const Text('恢复默认', style: TextStyle(fontSize: 13)),
+                ),
+                const SizedBox(width: 8),
+                _NumberControl(
+                  value: settings.desktopLyricFontSize.round(),
+                  min: 20,
+                  max: 72,
+                  suffix: 'px',
+                  resetValue: 30,
+                  onChanged: (v) => settings.desktopLyricFontSize = v.toDouble(),
+                ),
+              ],
+            ),
+          ),
+          _SettingsRow(
+            title: '桌面歌词第二行大小',
+            desc: '设置翻译或下一句的字号',
+            control: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FilledButton.tonal(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () => settings.desktopLyricSecondLineScale = 0.8,
+                  child: const Text('恢复默认', style: TextStyle(fontSize: 13)),
+                ),
+                const SizedBox(width: 8),
+                _NumberControl(
+                  value: ((settings.desktopLyricSecondLineScale * 100).round()).clamp(40, 100),
+                  min: 40,
+                  max: 100,
+                  suffix: '%',
+                  step: 5,
+                  onChanged: (v) => settings.desktopLyricSecondLineScale = (v / 100).clamp(0.4, 1.0).toDouble(),
+                ),
+              ],
+            ),
+          ),
+          // Legacy Flutter-specific desktop options — kept but styled as original rows
+          _SettingsRow(
+            title: '桌面歌词已播放文字',
+            desc: '桌面歌词已播放文字颜色',
+            control: _ColorFieldButton(
+              color: Color(settings.desktopLyricPlayedColor),
+              onPick: (c) => settings.desktopLyricPlayedColor = c.value,
+            ),
+          ),
+          _SettingsRow(
+            title: '桌面歌词未播放文字',
+            desc: '桌面歌词未播放文字颜色',
+            control: _ColorFieldButton(
+              color: Color(settings.desktopLyricPendingColor),
+              onPick: (c) => settings.desktopLyricPendingColor = c.value,
+            ),
+          ),
+          _SettingsRow(
+            title: '桌面歌词描边色',
+            desc: '使用 RGBA；A 表示不透明度',
+            control: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FilledButton.tonal(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () => settings.desktopLyricStrokeColor = 0xB3000000,
+                  child: const Text('恢复默认', style: TextStyle(fontSize: 13)),
+                ),
+                const SizedBox(width: 8),
+                _ColorFieldButton(
+                  color: Color(settings.desktopLyricStrokeColor),
+                  allowAlpha: true,
+                  onPick: (c) => settings.desktopLyricStrokeColor = c.value,
+                ),
+              ],
+            ),
+          ),
+          // Optional: keep strokeWidth & panel options in collapsible section if needed,
+          // but styled as settings rows to stay aligned.
+          _SettingsRow(
+            title: '描边粗细',
+            desc: '桌面歌词文字描边宽度',
+            control: SizedBox(
+              width: 220,
+              child: StillSlider(
+                min: 0,
+                max: 10,
+                divisions: 20,
+                value: settings.desktopLyricStrokeWidth.clamp(0.0, 10.0).toDouble(),
+                label: settings.desktopLyricStrokeWidth.toStringAsFixed(1),
+                onChanged: (v) => settings.desktopLyricStrokeWidth = v,
+              ),
+            ),
+          ),
+          _SettingsRow(
+            title: '窗口模式',
+            desc: settings.desktopLyricStandalone
+                ? '独立进程（推荐）：歌词窗口是单独进程，不会连累主窗口'
+                : '同进程多窗口：兼容模式',
+            control: _MenuSelect<bool>(
+              value: settings.desktopLyricStandalone,
+              options: const [
+                _MenuOption(value: true, label: '独立进程'),
+                _MenuOption(value: false, label: '多窗口'),
+              ],
+              onChanged: (v) async {
+                final wasOpen = settings.desktopLyricOpen;
+                if (wasOpen) await DesktopLyricsController.instance.close();
+                settings.desktopLyricStandalone = v;
+                if (wasOpen && context.mounted) {
+                  await DesktopLyricsController.instance.open(player, settings);
+                }
+              },
+            ),
+          ),
+          _SettingsRow(
+            title: '悬停底板不透明度',
+            desc: '鼠标离开恒为全透明；悬停时底板深浅',
+            control: SizedBox(
+              width: 220,
+              child: StillSlider(
+                min: 0,
+                max: 0.8,
+                divisions: 16,
+                value: settings.desktopLyricPanelOpacity.clamp(0.0, 0.8).toDouble(),
+                label: '${(settings.desktopLyricPanelOpacity * 100).round()}%',
+                onChanged: (v) => settings.desktopLyricPanelOpacity = v,
+              ),
+            ),
+          ),
+          _SettingsRow(
+            title: '打开后先显形',
+            desc: settings.desktopLyricRevealSeconds <= 0
+                ? '关闭（打开后立刻全透明）'
+                : '打开后 ${settings.desktopLyricRevealSeconds.toStringAsFixed(0)} 秒内显示面板',
+            control: SizedBox(
+              width: 220,
+              child: StillSlider(
+                min: 0,
+                max: 10,
+                divisions: 10,
+                value: settings.desktopLyricRevealSeconds.clamp(0.0, 10.0).toDouble(),
+                label: '${settings.desktopLyricRevealSeconds.toStringAsFixed(0)}s',
+                onChanged: (v) => settings.desktopLyricRevealSeconds = v,
+              ),
+            ),
+          ),
+          if (LyricsNative.isWayland)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHigh.withOpacity(0.5),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.warning_amber_rounded, size: 18, color: theme.colorScheme.error),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text('当前是 Wayland 会话：置顶与鼠标穿透由合成器决定，锁定后可能无法穿透；解锁请用托盘菜单「桌面歌词 → 解锁」',
+                        style: TextStyle(fontSize: 13, color: theme.colorScheme.onSurfaceVariant)),
+                  ),
+                ],
+              ),
+            ),
+          SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+            title: const Text('不透明背景'),
+            subtitle: const Text('桌面没有合成器时透明窗口会变成黑块（Linux 会自动检测并回退）'),
+            value: settings.desktopLyricOpaque,
+            onChanged: (v) => settings.desktopLyricOpaque = v,
+          ),
         ];
       case 2:
         return [
@@ -554,17 +788,18 @@ class _SettingsPageState extends State<SettingsPage> {
                         ],
                       ),
                     ),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.graphic_eq_rounded),
-                      title: const Text('在全屏歌词中显示频谱'),
-                      subtitle: const Text('底栏的频谱按钮里始终可以查看'),
-                      value: settings.showSpectrum,
-                      onChanged: (v) => settings.showSpectrum = v,
+                    _SettingsRow(
+                      title: '在全屏歌词中显示频谱',
+                      desc: '底栏的频谱按钮里始终可以查看',
+                      control: Switch(
+                        value: settings.showSpectrum,
+                        onChanged: (v) => settings.showSpectrum = v,
+                      ),
                     ),
-                    ListTile(
-                      leading: const Icon(Icons.bar_chart_rounded),
-                      title: const Text('频谱样式'),
-                      trailing: SegmentedButton<SpectrumStyle>(
+                    _SettingsRow(
+                      title: '频谱样式',
+                      desc: '柱状 / 折线 / 镜像',
+                      control: SegmentedButton<SpectrumStyle>(
                         showSelectedIcon: false,
                         segments: [
                           for (final st in SpectrumStyle.values)
@@ -578,38 +813,43 @@ class _SettingsPageState extends State<SettingsPage> {
                             settings.spectrumStyle = v.first,
                       ),
                     ),
-                    ListTile(
-                      leading: const Icon(Icons.view_column_rounded),
-                      title: const Text('频段数量'),
-                      subtitle: Slider(
-                        min: 16,
-                        max: 96,
-                        divisions: 20,
-                        value: settings.spectrumBars.toDouble(),
-                        label: '${settings.spectrumBars}',
-                        onChanged: (v) => settings.spectrumBars = v.round(),
+                    _SettingsRow(
+                      title: '频段数量',
+                      desc: '${settings.spectrumBars} 段',
+                      control: SizedBox(
+                        width: 220,
+                        child: StillSlider(
+                          min: 16,
+                          max: 96,
+                          divisions: 20,
+                          value: settings.spectrumBars.toDouble(),
+                          label: '${settings.spectrumBars}',
+                          onChanged: (v) => settings.spectrumBars = v.round(),
+                        ),
                       ),
-                      trailing: Text('${settings.spectrumBars}'),
                     ),
-                    ListTile(
-                      leading: const Icon(Icons.speed_rounded),
-                      title: const Text('下落平滑'),
-                      subtitle: Slider(
-                        min: 0.04,
-                        max: 0.6,
-                        divisions: 28,
-                        value: settings.spectrumSmoothing,
-                        label: settings.spectrumSmoothing.toStringAsFixed(2),
-                        onChanged: (v) => settings.spectrumSmoothing = v,
+                    _SettingsRow(
+                      title: '下落平滑',
+                      desc: settings.spectrumSmoothing.toStringAsFixed(2),
+                      control: SizedBox(
+                        width: 220,
+                        child: StillSlider(
+                          min: 0.04,
+                          max: 0.6,
+                          divisions: 28,
+                          value: settings.spectrumSmoothing,
+                          label: settings.spectrumSmoothing.toStringAsFixed(2),
+                          onChanged: (v) => settings.spectrumSmoothing = v,
+                        ),
                       ),
-                      trailing:
-                          Text(settings.spectrumSmoothing.toStringAsFixed(2)),
                     ),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.vertical_align_top_rounded),
-                      title: const Text('峰值保持'),
-                      value: settings.spectrumPeakHold,
-                      onChanged: (v) => settings.spectrumPeakHold = v,
+                    _SettingsRow(
+                      title: '峰值保持',
+                      desc: '在柱顶显示峰值小帽',
+                      control: Switch(
+                        value: settings.spectrumPeakHold,
+                        onChanged: (v) => settings.spectrumPeakHold = v,
+                      ),
                     ),
                   ],
                 ),
@@ -841,45 +1081,295 @@ class _PaletteDot extends StatelessWidget {
   }
 }
 
-class _ColorSwatch extends StatelessWidget {
-  const _ColorSwatch({
-    required this.tooltip,
-    required this.color,
-    required this.onPick,
-    this.allowAlpha = false,
-  });
+/// Matches original `renderSettingsRow`: `flex items-center justify-between gap-4 rounded-xl bg-[var(--surface)]/65 px-4 py-3`
+class _SettingsRow extends StatelessWidget {
+  const _SettingsRow({required this.title, required this.desc, required this.control});
+  final String title;
+  final String desc;
+  final Widget control;
 
-  final String tooltip;
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer.withOpacity(0.65),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: scheme.outlineVariant.withOpacity(0.28)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                const SizedBox(height: 4),
+                Text(desc, style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 16),
+          Flexible(child: Align(alignment: Alignment.centerRight, child: control)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Matches original `renderLyricEffectRow`: `bg-[var(--surface)]/45 px-4 py-4`
+class _EffectRow extends StatelessWidget {
+  const _EffectRow({required this.icon, required this.title, required this.desc, required this.checked, required this.onChanged});
+  final IconData icon;
+  final String title;
+  final String desc;
+  final bool checked;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer.withOpacity(0.45),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: scheme.outlineVariant.withOpacity(0.18)),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: scheme.onSurfaceVariant),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                const SizedBox(height: 2),
+                Text(desc, style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Switch(value: checked, onChanged: onChanged),
+        ],
+      ),
+    );
+  }
+}
+
+/// Matches original `NumberControl`: `overflow-hidden rounded-lg border bg-[var(--bg-soft)]` with -/+/input
+class _NumberControl extends StatefulWidget {
+  const _NumberControl({required this.value, required this.min, required this.max, this.step = 1, this.suffix = '', this.resetValue, required this.onChanged});
+  final int value;
+  final int min;
+  final int max;
+  final int step;
+  final String suffix;
+  final int? resetValue;
+  final ValueChanged<int> onChanged;
+
+  @override
+  State<_NumberControl> createState() => _NumberControlState();
+}
+
+class _NumberControlState extends State<_NumberControl> {
+  late TextEditingController _ctl;
+  late String _draft;
+
+  @override
+  void initState() {
+    super.initState();
+    _draft = widget.value.toString();
+    _ctl = TextEditingController(text: _draft);
+  }
+
+  @override
+  void didUpdateWidget(covariant _NumberControl old) {
+    super.didUpdateWidget(old);
+    if (old.value != widget.value) {
+      _draft = widget.value.toString();
+      _ctl.text = _draft;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  void _commit() {
+    final parsed = int.tryParse(_ctl.text.trim());
+    if (parsed == null) {
+      _ctl.text = widget.value.toString();
+      return;
+    }
+    final next = parsed.clamp(widget.min, widget.max);
+    widget.onChanged(next);
+    _ctl.text = next.toString();
+  }
+
+  void _nudge(int delta) {
+    final next = (widget.value + delta).clamp(widget.min, widget.max);
+    widget.onChanged(next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      height: 40,
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withOpacity(0.9),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            onTap: () => _nudge(-widget.step),
+            borderRadius: const BorderRadius.horizontal(left: Radius.circular(8)),
+            child: SizedBox(width: 36, height: 40, child: Icon(Icons.remove_rounded, size: 16, color: scheme.onSurfaceVariant)),
+          ),
+          SizedBox(
+            width: 64,
+            child: TextField(
+              controller: _ctl,
+              textAlign: TextAlign.center,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              decoration: const InputDecoration(border: InputBorder.none, isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 8)),
+              onSubmitted: (_) => _commit(),
+              onTapOutside: (_) => _commit(),
+            ),
+          ),
+          if (widget.suffix.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: Text(widget.suffix, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+            ),
+          InkWell(
+            onTap: () => _nudge(widget.step),
+            borderRadius: const BorderRadius.horizontal(right: Radius.circular(8)),
+            child: SizedBox(width: 36, height: 40, child: Icon(Icons.add_rounded, size: 16, color: scheme.onSurfaceVariant)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MenuOption<T> {
+  const _MenuOption({required this.value, required this.label});
+  final T value;
+  final String label;
+}
+
+/// Matches original `MenuSelect`: `h-10 w-full flex items-center justify-between rounded-lg border px-3`
+class _MenuSelect<T> extends StatelessWidget {
+  const _MenuSelect({required this.value, required this.options, required this.onChanged, this.width = 160});
+  final T value;
+  final List<_MenuOption<T>> options;
+  final ValueChanged<T> onChanged;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final selected = options.firstWhere((o) => o.value == value, orElse: () => options.first);
+    return PopupMenuButton<T>(
+      offset: const Offset(0, 44),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      color: scheme.surfaceContainerHigh,
+      onSelected: onChanged,
+      itemBuilder: (ctx) => [
+        for (final o in options)
+          PopupMenuItem<T>(
+            value: o.value,
+            child: Row(
+              children: [
+                if (o.value == value) Icon(Icons.check_rounded, size: 16, color: scheme.primary) else const SizedBox(width: 16),
+                const SizedBox(width: 8),
+                Text(o.label),
+              ],
+            ),
+          ),
+      ],
+      child: Container(
+        width: width,
+        height: 40,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: scheme.outlineVariant),
+          color: scheme.surfaceContainerLow,
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(selected.label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+            Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: scheme.onSurfaceVariant),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ColorFieldButton extends StatelessWidget {
+  const _ColorFieldButton({required this.color, required this.onPick, this.allowAlpha = false});
   final Color color;
   final ValueChanged<Color> onPick;
   final bool allowAlpha;
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 3),
-        child: Tooltip(
-          message: '$tooltip · ${_colorHex(color)}',
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: () async {
-              final picked = await showColorPickerDialog(
-                context,
-                initialColor: color,
-                allowAlpha: allowAlpha,
-              );
-              if (picked != null) onPick(picked);
-            },
-            child: Container(
-              width: 26,
-              height: 26,
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final hex = '#${color.value.toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}';
+    final display = allowAlpha
+        ? 'RGBA(${color.red},${color.green},${color.blue},${(color.alpha / 255 * 100).round()}%)'
+        : hex;
+    return InkWell(
+      onTap: () async {
+        final picked = await showColorPickerDialog(context, initialColor: color, allowAlpha: allowAlpha);
+        if (picked != null) onPick(picked);
+      },
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        height: 40,
+        constraints: const BoxConstraints(minWidth: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: scheme.outlineVariant),
+          color: scheme.surfaceContainerLow,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 22,
+              height: 22,
               decoration: BoxDecoration(
                 color: color,
-                shape: BoxShape.circle,
-                border: Border.all(color: Theme.of(context).dividerColor),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: scheme.outlineVariant),
               ),
-              child: const Icon(Icons.colorize_rounded, size: 14),
             ),
-          ),
+            const SizedBox(width: 10),
+            Text(display, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          ],
         ),
-      );
+      ),
+    );
+  }
 }
