@@ -6,7 +6,7 @@ import 'package:provider/provider.dart';
 import '../../audio/player_service.dart';
 import 'now_playing_controller.dart';
 
-const Duration kCoverMoveDuration = Duration(milliseconds: 420);
+const Duration kCoverMoveDuration = Duration(milliseconds: 360);
 const Curve kCoverMoveCurve = Curves.easeOutCubic;
 
 /// 唯一的「当前播放封面」。挂在根 Stack 上，在底栏槽位与全屏四种布局之间移动。

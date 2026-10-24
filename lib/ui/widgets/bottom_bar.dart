@@ -85,37 +85,33 @@ class _FooterProgress extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final state = context.select<PlayerService, (double, Duration, bool)>(
-      (player) => (player.progress, player.duration, player.current != null),
-    );
     final player = context.read<PlayerService>();
     final scheme = Theme.of(context).colorScheme;
-    // Use a raw Slider with zero thumb to get true edge-to-edge rendering.
-    // We wrap in SliderTheme to force 3px height and remove default padding.
+    final hasSong = context.select<PlayerService, bool>((p) => p.current != null);
+    final duration = context.select<PlayerService, Duration>((p) => p.duration);
     return SizedBox(
       height: 4,
       width: double.infinity,
-      child: SliderTheme(
-        data: SliderTheme.of(context).copyWith(
-          trackHeight: 3,
-          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 0),
-          overlayShape: const RoundSliderOverlayShape(overlayRadius: 0),
-          activeTrackColor: scheme.primary,
-          inactiveTrackColor: scheme.outlineVariant.withOpacity(0.38),
-          thumbColor: Colors.transparent,
-          overlayColor: Colors.transparent,
-          trackShape: _EdgeTrackShape(),
-          showValueIndicator: ShowValueIndicator.never,
-        ),
-        child: Slider(
-          value: state.$1.clamp(0.0, 1.0).toDouble(),
-          min: 0,
-          max: 1,
-          onChanged: state.$3 ? (v) => player.seek(state.$2 * v) : null,
-          // Remove Flutter's default 8px horizontal padding by letting parent
-          // be exactly full width and using negative visual adjustment.
-          // The Slider itself still has internal padding — we counter with
-          // tight constraints and Rectangular track.
+      child: ValueListenableBuilder<double>(
+        valueListenable: player.progressNotifier,
+        builder: (_, progress, __) => SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackHeight: 3,
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 0),
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 0),
+            activeTrackColor: scheme.primary,
+            inactiveTrackColor: scheme.outlineVariant.withOpacity(0.38),
+            thumbColor: Colors.transparent,
+            overlayColor: Colors.transparent,
+            trackShape: _EdgeTrackShape(),
+            showValueIndicator: ShowValueIndicator.never,
+          ),
+          child: Slider(
+            value: progress.clamp(0.0, 1.0).toDouble(),
+            min: 0,
+            max: 1,
+            onChanged: hasSong ? (v) => player.seek(duration * v) : null,
+          ),
         ),
       ),
     );
@@ -195,13 +191,16 @@ class _PositionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final position = context.select<PlayerService, Duration>((p) => p.position);
-    return Text(
-      formatDuration(position),
-      style: Theme.of(context)
-          .textTheme
-          .labelSmall
-          ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+    final player = context.read<PlayerService>();
+    return ValueListenableBuilder<Duration>(
+      valueListenable: player.positionNotifier,
+      builder: (_, position, __) => Text(
+        formatDuration(position),
+        style: Theme.of(context)
+            .textTheme
+            .labelSmall
+            ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+      ),
     );
   }
 }
