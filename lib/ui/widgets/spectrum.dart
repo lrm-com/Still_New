@@ -86,9 +86,13 @@ class _SpectrumViewState extends State<SpectrumView>
         _peaks[i] = math.max(next[i], _peaks[i] - 0.012);
       }
     } else {
-      // No FFT sample means no spectrum animation. Clear stale bars rather than
-      // substituting a synthetic waveform.
-      _peaks = Float64List(widget.bars);
+      // MpvKit首帧~/暂停间隙 readSpectrum 可能为 null。
+      // 原先直接清零→画 2px 矩形“假空白”，改为指数衰减保留上一帧，
+      // 视觉上平滑淡出，避免间歇性空白。
+      for (var i = 0; i < widget.bars; i++) {
+        next[i] = _values[i] * 0.88;
+        _peaks[i] = math.max(0, _peaks[i] - 0.02);
+      }
     }
     _values = next;
     if (mounted) setState(() {});

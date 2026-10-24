@@ -207,21 +207,13 @@ class _AppShellState extends State<AppShell> {
               ),
             ),
 
-          // ---------- 3. 底栏：跟随 HUD 一起显隐（对齐原项目沉浸式）
-          // 之前为修“HUD 藏起时点不动”改成常驻 0.92，违背原项目沉浸语义。
-          // 现恢复全屏时底栏随 HUD 淡出，保持一致视觉。
-          Positioned(
+          // ---------- 3. 底栏：分层 HUD——进度/传输/工具随 HUD 淡出，信息区常驻可点
+          // 之前整条隐掉导致 HUD 藏时点不开全屏；现整条常驻，分层逻辑在 BottomBar 内
+          const Positioned(
             left: 0,
             right: 0,
             bottom: 0,
-            child: AnimatedOpacity(
-              duration: const Duration(milliseconds: 240),
-              opacity: np.isOpen && !np.hudVisible ? 0 : 1,
-              child: IgnorePointer(
-                ignoring: np.isOpen && !np.hudVisible,
-                child: const BottomBar(),
-              ),
-            ),
+            child: BottomBar(),
           ),
 
           // ---------- 4. 共享封面（四个落点之间位移） ----------

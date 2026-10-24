@@ -111,8 +111,27 @@ class NowPlayingController extends ChangeNotifier {
 
   // -------------------------------------------------------------- 几何
   /// 封面当前应该在的位置（全局坐标）
+  /// 回退不再写死 (24,0)——那是窗口左上角，会导致“关全屏后封面飞到标题栏”。
+  /// 若脚槽还没上报，优先用 stage 底部中心（靠近底栏真实位置），stage 亦未就绪则复用上次 slot。
   CoverPlacement get placement {
-    final footer = _footerSlot ?? const Rect.fromLTWH(24, 0, 56, 56);
+    Rect fallbackFooter() {
+      if (_footerSlot != null) return _footerSlot!;
+      if (_stage != Rect.zero && _stage.width >= 20) {
+        // 底栏槽位常规在 stage 正下方 19px 左右（kFooterHeight 94 中 56 居中）
+        return Rect.fromLTWH(
+          _stage.left + 14,
+          _stage.bottom + 19,
+          56,
+          56,
+        );
+      }
+      // 仍未度量：保持上次或给隐藏占位，避免跳到 (24,0)
+      return _stage != Rect.zero
+          ? Rect.fromLTWH(_stage.center.dx - 28, _stage.bottom + 19, 56, 56)
+          : (_footerSlot ?? const Rect.fromLTWH(16, 0, 56, 56));
+    }
+
+    final footer = _footerSlot ?? fallbackFooter();
     if (!_open || layout == LyricsLayout.lyrics) {
       return CoverPlacement(rect: footer, radius: 10, elevation: 2);
     }
