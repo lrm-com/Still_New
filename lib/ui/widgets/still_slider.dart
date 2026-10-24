@@ -67,10 +67,10 @@ class StillSlider extends StatelessWidget {
       );
     }
 
-    // Normal — matches original md-slider: 4px track, 20px handle (radius 10).
+    // Normal — thin 3px track and 20px handle (radius 10).
     return SliderTheme(
       data: SliderThemeData(
-        trackHeight: 4,
+        trackHeight: 3,
         thumbShape: const RoundSliderThumbShape(
           enabledThumbRadius: 10,
           pressedElevation: 1,
@@ -82,7 +82,7 @@ class StillSlider extends StatelessWidget {
         secondaryActiveTrackColor: scheme.primary,
         thumbColor: scheme.primary,
         overlayColor: scheme.primary.withOpacity(0.12),
-        showValueIndicator: ShowValueIndicator.onlyForContinuous,
+        showValueIndicator: ShowValueIndicator.always,
         valueIndicatorShape: const PaddleSliderValueIndicatorShape(),
         valueIndicatorTextStyle: TextStyle(
           color: scheme.onPrimary,

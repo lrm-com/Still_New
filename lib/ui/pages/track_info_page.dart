@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../models/models.dart';
 import '../../services/lyrics_service.dart';
+import '../../services/library_service.dart';
 import '../../services/settings_service.dart';
 import '../nav.dart';
 import '../widgets/cover_art.dart';
@@ -30,6 +31,23 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
     _load();
   }
 
+  Future<void> _refreshFromFile() async {
+    setState(() => _loading = true);
+    try {
+      await context.read<LibraryService>().refreshSongFromFile(widget.song.path);
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('已从文件重新读取元数据')),
+        );
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('重新读取失败：$e')),
+      );
+    }
+  }
+
   Future<void> _load() async {
     final service = context.read<LyricsService>();
     final sources = await service.load(widget.song);
@@ -42,7 +60,9 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
 
   @override
   Widget build(BuildContext context) {
-    final s = widget.song;
+    final s = context.select<LibraryService, Song>((library) =>
+        library.songs.firstWhere((track) => track.path == widget.song.path,
+            orElse: () => widget.song));
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final settings = context.watch<SettingsService>();
@@ -76,14 +96,14 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                 children: [
                   Container(
                     margin: const EdgeInsets.only(bottom: 18),
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       color: scheme.surfaceContainerHigh.withOpacity(.72),
                       borderRadius: BorderRadius.circular(18),
                     ),
                     child: Row(
                       children: [
-                        CoverArt(path: s.coverPath, size: 96, radius: 12, elevation: 5),
+                        CoverArt(path: s.coverPath, size: 76, radius: 10, elevation: 4),
                         const SizedBox(width: 18),
                         Expanded(
                           child: Column(
@@ -104,13 +124,15 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                                 children: [
                                   for (final artist in s.artists)
                                     ActionChip(
+                                      avatar: const Icon(Icons.person_outline_rounded, size: 16),
                                       label: Text(artist),
                                       onPressed: () => AppNav.openArtist(artist),
                                     ),
                                 ],
                               ),
                               const SizedBox(height: 2),
-                              TextButton(
+                              TextButton.icon(
+                                icon: const Icon(Icons.album_outlined, size: 16),
                                 style: TextButton.styleFrom(
                                   padding: EdgeInsets.zero,
                                   minimumSize: const Size(0, 28),
@@ -204,9 +226,16 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: OutlinedButton.icon(
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.refresh_rounded, size: 18),
+                        label: const Text('从文件重新读取'),
+                        onPressed: _loading ? null : _refreshFromFile,
+                      ),
+                      OutlinedButton.icon(
                       icon: const Icon(Icons.copy_rounded, size: 18),
                       label: const Text('复制全部信息'),
                       onPressed: () {
@@ -216,6 +245,7 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                         );
                       },
                     ),
+                    ],
                   ),
                 ],
               );

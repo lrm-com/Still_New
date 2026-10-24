@@ -103,7 +103,7 @@ class NowPlayingController extends ChangeNotifier {
   /// 封面当前应该在的位置（全局坐标）
   CoverPlacement get placement {
     final footer = _footerSlot ?? const Rect.fromLTWH(24, 0, 56, 56);
-    if (!_open || layout == LyricsLayout.lyrics || layout == LyricsLayout.focus) {
+    if (!_open || layout == LyricsLayout.lyrics) {
       return CoverPlacement(rect: footer, radius: 10, elevation: 2);
     }
     final s = _stage;
@@ -132,7 +132,6 @@ class NowPlayingController extends ChangeNotifier {
         );
 
       case LyricsLayout.lyrics:
-      case LyricsLayout.focus:
         return CoverPlacement(rect: footer, radius: 10, elevation: 2);
     }
   }
@@ -166,14 +165,6 @@ class NowPlayingController extends ChangeNotifier {
     switch (layout) {
       case LyricsLayout.lyrics:
         return s;
-      case LyricsLayout.focus:
-        final top = s.top + 86;
-        return Rect.fromLTWH(
-          s.left + 24,
-          top,
-          math.max(0.0, s.width - 48),
-          math.max(120.0, s.bottom - top),
-        );
       case LyricsLayout.cover:
         return Rect.fromLTWH(s.left, s.bottom, s.width, 0);
       case LyricsLayout.mixHorizontal:
@@ -191,8 +182,6 @@ class NowPlayingController extends ChangeNotifier {
     switch (layout) {
       case LyricsLayout.lyrics:
         return Rect.fromLTWH(s.left + 40, s.top + 8, math.min(560, s.width - 320), 96);
-      case LyricsLayout.focus:
-        return Rect.fromLTWH(s.left + 32, s.top + 8, math.max(0.0, s.width - 64), 72);
       case LyricsLayout.cover:
         final size = math.min(s.width * 0.46, s.height * 0.74);
         return Rect.fromLTWH(s.left + (s.width - size) / 2,

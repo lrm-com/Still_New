@@ -15,38 +15,6 @@ Future<void> showLyricCopyDialog(BuildContext context) => showDialog(
       builder: (_) => const _CopyLyricsDialog(),
     );
 
-/// One-tap copy of the current source's full lyrics. The customizable
-/// selection dialog remains available separately for selective/formatted copy.
-Future<void> copyFullLyricsQuick(BuildContext context) async {
-  final player = context.read<PlayerService>();
-  final song = player.current;
-  final lines = player.lyrics.lines;
-  if (lines.isEmpty) return;
-
-  final output = <String>[];
-  if (song != null) {
-    output.add('《${song.title}》');
-    if (song.artist.trim().isNotEmpty) output.add(song.artist);
-    output.add('');
-  }
-  for (final line in lines) {
-    if (line.isBlank) {
-      output.add('');
-      continue;
-    }
-    output.add(line.text);
-    if (line.hasTranslation) output.add(line.translation!);
-    if (line.romaji != null && line.romaji!.trim().isNotEmpty) {
-      output.add(line.romaji!);
-    }
-  }
-  await Clipboard.setData(ClipboardData(text: output.join('\n')));
-  if (!context.mounted) return;
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(content: Text('已复制整首歌词（${lines.length} 行）')),
-  );
-}
-
 class _CopyLyricsDialog extends StatefulWidget {
   const _CopyLyricsDialog();
 

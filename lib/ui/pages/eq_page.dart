@@ -62,7 +62,7 @@ class EqPage extends StatelessWidget {
                           if (!player.engine.supportsSpectrum)
                             Chip(
                               visualDensity: VisualDensity.compact,
-                              label: const Text('当前引擎无 FFT，显示为包络动画'),
+                              label: const Text('libmpv 原生 FFT 尚未接入'),
                               labelStyle: const TextStyle(fontSize: 11),
                               backgroundColor: scheme.surfaceContainerHighest,
                             ),

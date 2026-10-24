@@ -88,7 +88,6 @@ lib/
 ├─ audio/
 │   ├─ audio_engine.dart     引擎抽象 + EQ 频段/预设
 │   ├─ media_kit_engine.dart libmpv：宽格式 + anequalizer EQ
-│   ├─ soloud_engine.dart    SoLoud：真实 FFT 频谱 + 内建 EQ
 │   └─ player_service.dart   队列 / 循环 / 随机 / 歌词推进
 ├─ ui/…                      页面与组件
 └─ desktop_lyrics/…          桌面歌词：主窗口控制器 + 子窗口 UI
@@ -115,10 +114,9 @@ lib/
 
 ### 均衡器 / 频谱
 
-* **media_kit（默认）**：通过 `NativePlayer.setProperty('af', 'lavfi=[anequalizer=...]')` 实时套 10 段 EQ，
-  前置增益用 `lavfi=[volume=xxdB]`。libmpv 不外发 PCM，所以频谱退化为包络动画（UI 会标注）。
-* **SoLoud**：`SoLoud.instance.getFft()` 取 256 bin 做对数分桶 → 真实频谱；EQ 用内建 `equalizerFilter`（8 段，映射自 10 段）。
-* 设置页可随时切换引擎，切换时会保留当前曲目与播放进度。
+* **libmpv（media_kit）**：单一播放后端，使用 libmpv/FFmpeg 处理音频，10 段 EQ 通过 `anequalizer` 滤镜实现。
+* 频谱只在取得真实 FFT 数据时绘制；当前 media_kit 原生绑定没有 PCM tap，因此暂不显示频谱，不以包络或随机动画冒充。
+* `flutter_soloud` 后端与引擎选择器已停用并从依赖中移除。后续需在各平台 libmpv 原生音频输出中接入 PCM tap，再提供 FFT 数据。
 
 ---
 

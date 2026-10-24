@@ -17,8 +17,7 @@ enum LyricsLayout {
   lyrics('纯歌词', Icons.subject_rounded),
   cover('纯封面', Icons.image_outlined),
   mixHorizontal('混合横屏', Icons.view_sidebar_outlined),
-  mixVertical('混合竖屏', Icons.view_agenda_outlined),
-  focus('沉浸歌词', Icons.center_focus_strong_rounded);
+  mixVertical('混合竖屏', Icons.view_agenda_outlined);
 
   const LyricsLayout(this.label, this.icon);
   final String label;
@@ -61,15 +60,6 @@ enum SpectrumStyle {
   const SpectrumStyle(this.label, this.icon);
   final String label;
   final IconData icon;
-}
-
-enum AudioBackend {
-  mediaKit('media_kit (libmpv)', '格式覆盖最广，EQ 走 mpv 滤镜链'),
-  soloud('SoLoud', '支持实时 FFT 频谱与 8 段 EQ');
-
-  const AudioBackend(this.label, this.desc);
-  final String label;
-  final String desc;
 }
 
 class SettingsService extends ChangeNotifier {
@@ -145,8 +135,15 @@ class SettingsService extends ChangeNotifier {
 
 
   // ------------------------------------------------------- 全屏歌词
-  LyricsLayout get lyricsLayout => LyricsLayout
-      .values[_prefs.getInt('lyricsLayout') ?? LyricsLayout.mixHorizontal.index];
+  LyricsLayout get lyricsLayout {
+    final index = _prefs.getInt('lyricsLayout') ?? LyricsLayout.mixHorizontal.index;
+    // Legacy index 4 was the removed '沉浸歌词' layout; fall back to pure lyrics.
+    if (index < 0 || index >= LyricsLayout.values.length) {
+      _prefs.setInt('lyricsLayout', LyricsLayout.lyrics.index);
+      return LyricsLayout.lyrics;
+    }
+    return LyricsLayout.values[index];
+  }
   set lyricsLayout(LyricsLayout v) => _set('lyricsLayout', v.index);
 
   /// 用户偏好（有翻译时才真正生效）
@@ -367,9 +364,6 @@ class SettingsService extends ChangeNotifier {
 
   int get playMode => _prefs.getInt('playMode') ?? 1; // 默认列表循环
   set playMode(int v) => _set('playMode', v);
-
-  AudioBackend get backend => AudioBackend.values[_prefs.getInt('backend') ?? 0];
-  set backend(AudioBackend v) => _set('backend', v.index);
 
   bool get eqEnabled => _prefs.getBool('eqEnabled') ?? false;
   set eqEnabled(bool v) => _set('eqEnabled', v);

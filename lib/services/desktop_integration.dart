@@ -114,13 +114,20 @@ class DesktopIntegration with TrayListener {
     if (player == null) return;
 
     final song = player.current;
+    final trackTitle = song == null
+        ? 'Still'
+        : '${song.artistsRaw.isEmpty ? song.title : '${song.artistsRaw} - ${song.title}'}';
+    final windowTitle = song == null ? 'Still' : '$trackTitle｜Still';
+    try {
+      await windowManager.setTitle(windowTitle);
+    } catch (_) {}
     final key = '${song?.path}|${player.playing}';
     if (key != _lastThumbKey) {
       _lastThumbKey = key;
       await _rebuildMenu();
       try {
         await trayManager.setToolTip(
-          song == null ? '$kAppName $kAppVersion' : '${song.title} — ${song.artist}',
+          song == null ? 'Still' : trackTitle,
         );
       } catch (_) {}
       if (_isWindows) await _setThumbnailToolbar(player.playing);
@@ -128,16 +135,16 @@ class DesktopIntegration with TrayListener {
 
     if (_isWindows) {
       final percent = (player.progress * 100).round().clamp(0, 100);
+      if (song == null) {
+        WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress);
+      } else {
+        WindowsTaskbar.setProgressMode(player.playing
+            ? TaskbarProgressMode.normal
+            : TaskbarProgressMode.paused);
+      }
       if (percent != _lastProgressPercent) {
         _lastProgressPercent = percent;
-        if (song == null) {
-          WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress);
-        } else {
-          WindowsTaskbar.setProgressMode(player.playing
-              ? TaskbarProgressMode.normal
-              : TaskbarProgressMode.paused);
-          WindowsTaskbar.setProgress(percent, 100);
-        }
+        if (song != null) WindowsTaskbar.setProgress(percent, 100);
       }
     }
   }

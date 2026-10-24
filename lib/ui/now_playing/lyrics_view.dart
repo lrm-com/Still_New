@@ -23,13 +23,11 @@ class LyricsView extends StatefulWidget {
     this.fontSize,
     this.maxWidth = 860,
     this.compact = false,
-    this.focus = false,
   });
 
   final double? fontSize;
   final double maxWidth;
   final bool compact;
-  final bool focus;
 
   @override
   State<LyricsView> createState() => _LyricsViewState();
@@ -93,11 +91,7 @@ class _LyricsViewState extends State<LyricsView> {
     }
 
     final index = player.lyricIndex;
-    final alignment = widget.focus
-        ? 0.5
-        : widget.compact
-            ? 0.35
-            : settings.lyricScrollPosition;
+    final alignment = widget.compact ? 0.35 : settings.lyricScrollPosition;
     if (index != _lastIndex) {
       _lastIndex = index;
       WidgetsBinding.instance.addPostFrameCallback((_) {

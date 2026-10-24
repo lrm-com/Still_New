@@ -30,6 +30,13 @@ class MediaScanner {
 
   final Directory coverCacheDir;
 
+  /// Force-read one file, bypassing the library's unchanged-file cache.
+  Future<Song?> readFile(String path) async {
+    final raw = await Isolate.run(() => _readBatch([path]));
+    if (raw.isEmpty) return null;
+    return _materialize(raw.first);
+  }
+
   /// 递归列出目录下所有音频文件
   static Future<List<File>> listAudioFiles(String root) async {
     final dir = Directory(root);
@@ -134,6 +141,13 @@ class MediaScanner {
       duration: Duration(milliseconds: raw.durationMs),
       sampleRate: raw.sampleRate,
       bitrate: raw.bitrate,
+      fileSize: raw.fileSize,
+      container: raw.container.isEmpty ? p.extension(raw.path).replaceFirst('.', '').toUpperCase() : raw.container,
+      codec: raw.codec,
+      bitsPerSample: raw.bitsPerSample,
+      channels: raw.channels,
+      lossless: raw.lossless,
+      tagTypes: raw.tagTypes,
       coverPath: coverPath,
       dateAdded: DateTime.now(),
       dateModified: DateTime.fromMillisecondsSinceEpoch(raw.modifiedMs),
@@ -172,13 +186,20 @@ List<_RawTrack> _readBatch(List<String> paths) {
         artist: meta.artist ?? '',
         album: meta.album ?? '',
         albumArtist: _tryString(meta, 'albumArtist'),
-        genre: _tryString(meta, 'genre'),
+        genre: _tryStrings(meta, 'genre').join(', '),
         track: meta.trackNumber ?? 0,
         disc: _tryInt(meta, 'discNumber') ?? 1,
         year: meta.year?.year,
         durationMs: (meta.duration ?? Duration.zero).inMilliseconds,
         sampleRate: meta.sampleRate ?? 0,
         bitrate: meta.bitrate ?? 0,
+        fileSize: stat.size,
+        container: _tryString(meta, 'container'),
+        codec: _tryString(meta, 'codec'),
+        bitsPerSample: _tryInt(meta, 'bitsPerSample') ?? 0,
+        channels: _tryInt(meta, 'channels') ?? 0,
+        lossless: _tryBool(meta, 'lossless'),
+        tagTypes: _tryStrings(meta, 'tagTypes'),
         modifiedMs: stat.modified.millisecondsSinceEpoch,
         picture: pic,
         lyrics: lyrics,
@@ -200,6 +221,9 @@ List<_RawTrack> _readBatch(List<String> paths) {
           durationMs: 0,
           sampleRate: 0,
           bitrate: 0,
+          fileSize: stat.size,
+          container: p.extension(path).replaceFirst('.', '').toUpperCase(),
+          codec: '', bitsPerSample: 0, channels: 0, lossless: null, tagTypes: const [],
           modifiedMs: stat.modified.millisecondsSinceEpoch,
           picture: null,
           lyrics: null,
@@ -212,8 +236,14 @@ List<_RawTrack> _readBatch(List<String> paths) {
 
 String _tryString(Object meta, String field) {
   try {
-    final v = (meta as dynamic);
-    final r = field == 'albumArtist' ? v.albumArtist : v.genre;
+    final dynamic m = meta;
+    final Object? r = switch (field) {
+      'albumArtist' => m.albumArtist,
+      'genre' => m.genres,
+      'container' => m.container,
+      'codec' => m.codec,
+      _ => null,
+    };
     if (r is String) return r;
     if (r is List && r.isNotEmpty) return r.first.toString();
   } catch (_) {}
@@ -222,10 +252,35 @@ String _tryString(Object meta, String field) {
 
 int? _tryInt(Object meta, String field) {
   try {
-    final v = (meta as dynamic).discNumber;
+    final dynamic m = meta;
+    final Object? v = switch (field) {
+      'discNumber' => m.discNumber,
+      'bitsPerSample' => m.bitsPerSample,
+      'channels' => m.channels,
+      _ => null,
+    };
     if (v is int) return v;
+    if (v is num) return v.round();
   } catch (_) {}
   return null;
+}
+
+bool? _tryBool(Object meta, String field) {
+  try {
+    final dynamic m = meta;
+    final Object? v = field == 'lossless' ? m.lossless : null;
+    if (v is bool) return v;
+  } catch (_) {}
+  return null;
+}
+
+List<String> _tryStrings(Object meta, String field) {
+  try {
+    final dynamic m = meta;
+    final Object? v = field == 'tagTypes' ? m.tagTypes : (field == 'genre' ? m.genres : null);
+    if (v is Iterable) return v.map((e) => e.toString()).toList();
+  } catch (_) {}
+  return const [];
 }
 
 class _RawTrack {
@@ -242,6 +297,13 @@ class _RawTrack {
     required this.durationMs,
     required this.sampleRate,
     required this.bitrate,
+    required this.fileSize,
+    required this.container,
+    required this.codec,
+    required this.bitsPerSample,
+    required this.channels,
+    required this.lossless,
+    required this.tagTypes,
     required this.modifiedMs,
     required this.picture,
     required this.lyrics,
@@ -259,6 +321,13 @@ class _RawTrack {
   final int durationMs;
   final int sampleRate;
   final int bitrate;
+  final int fileSize;
+  final String container;
+  final String codec;
+  final int bitsPerSample;
+  final int channels;
+  final bool? lossless;
+  final List<String> tagTypes;
   final int modifiedMs;
   final List<int>? picture;
   final String? lyrics;
