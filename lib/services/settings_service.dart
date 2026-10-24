@@ -4,11 +4,21 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/sorting.dart';
 
 /// 全屏歌词布局（对齐原项目 LyricMode）
+enum LyricsBackgroundStyle {
+  cover('封面氛围'),
+  gradient('柔和渐变'),
+  solid('纯色');
+
+  const LyricsBackgroundStyle(this.label);
+  final String label;
+}
+
 enum LyricsLayout {
   lyrics('纯歌词', Icons.subject_rounded),
   cover('纯封面', Icons.image_outlined),
   mixHorizontal('混合横屏', Icons.view_sidebar_outlined),
-  mixVertical('混合竖屏', Icons.view_agenda_outlined);
+  mixVertical('混合竖屏', Icons.view_agenda_outlined),
+  focus('沉浸歌词', Icons.center_focus_strong_rounded);
 
   const LyricsLayout(this.label, this.icon);
   final String label;
@@ -148,11 +158,11 @@ class SettingsService extends ChangeNotifier {
   set lyricPosition(LyricPosition v) => _set('lyricPosition', v.index);
 
   /// 左/右对齐时的边距百分比
-  double get lyricSideOffset => _prefs.getDouble('lyricSideOffset') ?? 6;
+  double get lyricSideOffset => _prefs.getDouble('lyricSideOffset') ?? 0;
   set lyricSideOffset(double v) => _set('lyricSideOffset', v);
 
   /// 当前行在视口中的垂直位置 0..1
-  double get lyricScrollPosition => _prefs.getDouble('lyricScrollPosition') ?? 0.42;
+  double get lyricScrollPosition => _prefs.getDouble('lyricScrollPosition') ?? 0.24;
   set lyricScrollPosition(double v) => _set('lyricScrollPosition', v);
 
   double get lyricFontSize => _prefs.getDouble('lyricFontSize') ?? 34;
@@ -180,12 +190,38 @@ class SettingsService extends ChangeNotifier {
   bool get lyricDistantView => _prefs.getBool('lyricDistantView') ?? true;
   set lyricDistantView(bool v) => _set('lyricDistantView', v);
 
+  /// Modulates the existing blur/fade/perspective effects without overriding
+  /// their individual on/off switches.
+  double get lyricMotionIntensity =>
+      (_prefs.getDouble('lyricMotionIntensity') ?? 0.7).clamp(0.0, 1.0).toDouble();
+  set lyricMotionIntensity(double v) =>
+      _set('lyricMotionIntensity', v.clamp(0.0, 1.0).toDouble());
+
+  /// Fullscreen HUD idle timeout in milliseconds.
+  int get lyricHudHideDelayMs =>
+      (_prefs.getInt('lyricHudHideDelayMs') ?? 1600).clamp(0, 10000).toInt();
+  set lyricHudHideDelayMs(int v) =>
+      _set('lyricHudHideDelayMs', v.clamp(0, 10000).toInt());
+
   LyricWordAnimation get lyricWordAnimation => LyricWordAnimation
       .values[_prefs.getInt('lyricWordAnimation') ?? LyricWordAnimation.auto.index];
   set lyricWordAnimation(LyricWordAnimation v) => _set('lyricWordAnimation', v.index);
 
   bool get lyricBackgroundBlur => _prefs.getBool('lyricBackgroundBlur') ?? true;
   set lyricBackgroundBlur(bool v) => _set('lyricBackgroundBlur', v);
+
+  double get lyricBackgroundBlurStrength =>
+      (_prefs.getDouble('lyricBackgroundBlurStrength') ?? 1.0)
+          .clamp(0.0, 1.0).toDouble();
+  set lyricBackgroundBlurStrength(double v) =>
+      _set('lyricBackgroundBlurStrength', v.clamp(0.0, 1.0).toDouble());
+
+  LyricsBackgroundStyle get lyricsBackgroundStyle => LyricsBackgroundStyle
+      .values[(_prefs.getInt('lyricsBackgroundStyle') ?? 0)
+          .clamp(0, LyricsBackgroundStyle.values.length - 1)
+          .toInt()];
+  set lyricsBackgroundStyle(LyricsBackgroundStyle v) =>
+      _set('lyricsBackgroundStyle', v.index);
 
   /// 歌词时间偏移（毫秒，正数 = 歌词提前）
   int get lyricOffsetMs => _prefs.getInt('lyricOffsetMs') ?? 0;
@@ -212,11 +248,11 @@ class SettingsService extends ChangeNotifier {
       _prefs.getBool('desktopLyricSwitchAnimation') ?? true;
   set desktopLyricSwitchAnimation(bool v) => _set('desktopLyricSwitchAnimation', v);
 
-  double get desktopLyricFontSize => _prefs.getDouble('desktopLyricFontSize') ?? 28;
+  double get desktopLyricFontSize => _prefs.getDouble('desktopLyricFontSize') ?? 30;
   set desktopLyricFontSize(double v) => _set('desktopLyricFontSize', v);
 
   double get desktopLyricSecondLineScale =>
-      _prefs.getDouble('desktopLyricSecondLineScale') ?? 0.68;
+      _prefs.getDouble('desktopLyricSecondLineScale') ?? 0.8;
   set desktopLyricSecondLineScale(double v) => _set('desktopLyricSecondLineScale', v);
 
   /// 桌面歌词窗口几何记忆（上次的位置 / 尺寸）
@@ -258,6 +294,54 @@ class SettingsService extends ChangeNotifier {
       _prefs.getDouble('desktopLyricStrokeWidth') ?? 3;
   set desktopLyricStrokeWidth(double v) =>
       _set('desktopLyricStrokeWidth', v.clamp(0.0, 10.0).toDouble());
+
+  /// Restore fullscreen lyrics and HUD preferences to their shipped defaults.
+  void resetFullscreenLyrics() {
+    _prefs
+      ..setInt('lyricsLayout', LyricsLayout.mixHorizontal.index)
+      ..setBool('translationPreference', true)
+      ..setInt('lyricPosition', LyricPosition.left.index)
+      ..setDouble('lyricSideOffset', 0)
+      ..setDouble('lyricScrollPosition', 0.24)
+      ..setDouble('lyricFontSize', 34)
+      ..setDouble('lyricTranslationFontSize', 20)
+      ..setInt('lyricFontWeight', 800)
+      ..setBool('lyricAutoScale', true)
+      ..setBool('lyricAutoBlur', true)
+      ..setBool('lyricFadeEffect', true)
+      ..setBool('lyricDistantView', true)
+      ..setDouble('lyricMotionIntensity', 0.7)
+      ..setInt('lyricWordAnimation', LyricWordAnimation.auto.index)
+      ..setBool('lyricBackgroundBlur', true)
+      ..setDouble('lyricBackgroundBlurStrength', 1)
+      ..setInt('lyricsBackgroundStyle', LyricsBackgroundStyle.cover.index)
+      ..setInt('lyricOffsetMs', 0)
+      ..setInt('lyricHudHideDelayMs', 1600);
+    notifyListeners();
+  }
+
+  /// Restore desktop lyric window preferences to their shipped defaults.
+  void resetDesktopLyrics() {
+    _prefs
+      ..setBool('desktopLyricOpen', false)
+      ..setBool('desktopLyricLocked', false)
+      ..setBool('desktopLyricDoubleLine', true)
+      ..setBool('desktopLyricShowTranslation', true)
+      ..setBool('desktopLyricWordByWord', true)
+      ..setBool('desktopLyricSwitchAnimation', true)
+      ..setDouble('desktopLyricFontSize', 30)
+      ..setDouble('desktopLyricSecondLineScale', 0.8)
+      ..setInt('desktopLyricFontWeight', 900)
+      ..setInt('desktopLyricPlayedColor', 0xFF22FF66)
+      ..setInt('desktopLyricPendingColor', 0xFFFFFFFF)
+      ..setInt('desktopLyricStrokeColor', 0xCC000000)
+      ..setDouble('desktopLyricStrokeWidth', 3)
+      ..setBool('desktopLyricStandalone', true)
+      ..setDouble('desktopLyricPanelOpacity', 0.42)
+      ..setBool('desktopLyricOpaque', false)
+      ..setDouble('desktopLyricRevealSeconds', 3);
+    notifyListeners();
+  }
 
   // ------------------------------------------------------------ 排序
   SortSpec get songSort => SortSpec.decode(_prefs.getString('sort.songs'));

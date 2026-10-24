@@ -1,7 +1,12 @@
 import 'package:flutter/material.dart';
 
-/// Shared slider styling for the player, volume, speed and lyric-offset controls.
-/// Compact mode is reserved for the hairline footer seek bar.
+/// Shared slider styling — aligned to original Still's `MaterialSlider` / `md-slider`.
+///
+/// Original uses `--md-slider-active-track-color: var(--accent)` and
+/// `--md-slider-inactive-track-color: var(--control-track)` (≈ outlineVariant
+/// with low opacity). Handle is `var(--accent)` with a ~20px hit area.
+/// The footer seek bar in the original is a plain `<input type=range>` with
+/// 3px track and 0-sized thumb that spans edge-to-edge.
 class StillSlider extends StatelessWidget {
   const StillSlider({
     super.key,
@@ -30,18 +35,62 @@ class StillSlider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = SliderTheme.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    // Compact = footer progress: 3px track, no thumb, no overlay.
+    if (compact) {
+      return SliderTheme(
+        data: SliderThemeData(
+          trackHeight: 3,
+          thumbShape: RoundSliderThumbShape(
+            enabledThumbRadius: showThumb ? 4 : 0,
+            pressedElevation: 0,
+            elevation: 0,
+          ),
+          overlayShape: RoundSliderOverlayShape(overlayRadius: showThumb ? 12 : 0),
+          activeTrackColor: scheme.primary,
+          inactiveTrackColor: scheme.outlineVariant.withOpacity(0.5),
+          thumbColor: scheme.primary,
+          overlayColor: scheme.primary.withOpacity(0.12),
+          showValueIndicator: ShowValueIndicator.never,
+          trackShape: const RoundedRectSliderTrackShape(),
+        ),
+        child: Slider(
+          value: value.clamp(min, max).toDouble(),
+          min: min,
+          max: max,
+          divisions: divisions,
+          label: label,
+          onChanged: onChanged,
+          onChangeStart: onChangeStart,
+          onChangeEnd: onChangeEnd,
+        ),
+      );
+    }
+
+    // Normal — matches original md-slider: 4px track, 20px handle (radius 10).
     return SliderTheme(
-      data: theme.copyWith(
-        trackHeight: compact ? 3 : 6,
-        thumbShape: RoundSliderThumbShape(
-          enabledThumbRadius: compact ? (showThumb ? 5 : 0) : 18,
-          pressedElevation: compact ? 1 : 2,
+      data: SliderThemeData(
+        trackHeight: 4,
+        thumbShape: const RoundSliderThumbShape(
+          enabledThumbRadius: 10,
+          pressedElevation: 1,
+          elevation: 1,
         ),
-        overlayShape: RoundSliderOverlayShape(
-          overlayRadius: compact ? 10 : 24,
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 20),
+        activeTrackColor: scheme.primary,
+        inactiveTrackColor: scheme.outlineVariant.withOpacity(0.38),
+        secondaryActiveTrackColor: scheme.primary,
+        thumbColor: scheme.primary,
+        overlayColor: scheme.primary.withOpacity(0.12),
+        showValueIndicator: ShowValueIndicator.onlyForContinuous,
+        valueIndicatorShape: const PaddleSliderValueIndicatorShape(),
+        valueIndicatorTextStyle: TextStyle(
+          color: scheme.onPrimary,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
         ),
-        showValueIndicator: ShowValueIndicator.onlyForDiscrete,
+        trackShape: const RoundedRectSliderTrackShape(),
+        tickMarkShape: const RoundSliderTickMarkShape(tickMarkRadius: 0),
       ),
       child: Slider(
         value: value.clamp(min, max).toDouble(),

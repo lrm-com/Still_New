@@ -5,6 +5,7 @@ import '../../audio/audio_engine.dart';
 import '../../audio/player_service.dart';
 import '../../services/settings_service.dart';
 import '../widgets/spectrum.dart';
+import '../widgets/still_slider.dart';
 import 'page_header.dart';
 
 /// 均衡器：10 段 EQ + 前置增益 + 预设 + 实时频谱
@@ -117,7 +118,7 @@ class EqPage extends StatelessWidget {
                               Expanded(
                                 child: RotatedBox(
                                   quarterTurns: 3,
-                                  child: Slider(
+                                  child: StillSlider(
                                     min: -12,
                                     max: 12,
                                     divisions: 48,
@@ -150,7 +151,7 @@ class EqPage extends StatelessWidget {
                     const SizedBox(width: 4),
                     const Text('前置增益'),
                     Expanded(
-                      child: Slider(
+                      child: StillSlider(
                         min: -12,
                         max: 12,
                         value: settings.preamp,

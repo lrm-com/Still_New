@@ -23,11 +23,13 @@ class LyricsView extends StatefulWidget {
     this.fontSize,
     this.maxWidth = 860,
     this.compact = false,
+    this.focus = false,
   });
 
   final double? fontSize;
   final double maxWidth;
   final bool compact;
+  final bool focus;
 
   @override
   State<LyricsView> createState() => _LyricsViewState();
@@ -91,7 +93,11 @@ class _LyricsViewState extends State<LyricsView> {
     }
 
     final index = player.lyricIndex;
-    final alignment = widget.compact ? 0.35 : settings.lyricScrollPosition;
+    final alignment = widget.focus
+        ? 0.5
+        : widget.compact
+            ? 0.35
+            : settings.lyricScrollPosition;
     if (index != _lastIndex) {
       _lastIndex = index;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -175,6 +181,7 @@ class _LyricsViewState extends State<LyricsView> {
                   blur: settings.lyricAutoBlur,
                   fade: settings.lyricFadeEffect,
                   distant: settings.lyricDistantView,
+                  motionIntensity: settings.lyricMotionIntensity,
                   wordAnimation:
                       settings.lyricWordAnimation == LyricWordAnimation.auto &&
                           line.hasWords,
@@ -205,6 +212,7 @@ class _LyricLineWidget extends StatefulWidget {
     required this.blur,
     required this.fade,
     required this.distant,
+    required this.motionIntensity,
     required this.wordAnimation,
     required this.progress,
     required this.wordPosition,
@@ -223,6 +231,7 @@ class _LyricLineWidget extends StatefulWidget {
   final bool blur;
   final bool fade;
   final bool distant;
+  final double motionIntensity;
   final bool wordAnimation;
   final double progress;
   final Duration wordPosition;
@@ -239,10 +248,13 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final active = widget.active;
+    final intensity = widget.motionIntensity.clamp(0.0, 1.0).toDouble();
     final baseOpacity = active
         ? 1.0
         : widget.fade
-            ? (widget.past ? 0.3 : 0.42)
+            ? (widget.past
+                ? 0.58 - 0.28 * intensity
+                : 0.58 - 0.16 * intensity)
             : 0.58;
     final color = scheme.onSurface.withOpacity(baseOpacity);
     final show = widget.showTranslation && widget.line.hasTranslation;
@@ -282,9 +294,12 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
             ),
           );
 
-    if (!active && widget.blur) {
+    if (!active && widget.blur && intensity > 0) {
       main = ImageFiltered(
-        imageFilter: ui.ImageFilter.blur(sigmaX: 0.8, sigmaY: 0.8),
+        imageFilter: ui.ImageFilter.blur(
+          sigmaX: 0.8 * intensity,
+          sigmaY: 0.8 * intensity,
+        ),
         child: main,
       );
     }
@@ -303,10 +318,10 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
             CrossAxisAlignment.end => Alignment.centerRight,
             _ => Alignment.centerLeft,
           },
-          scale: active || !widget.distant ? 1.0 : 0.982,
+          scale: active || !widget.distant ? 1.0 : 1.0 - 0.018 * intensity,
           child: AnimatedSlide(
             duration: const Duration(milliseconds: 300),
-            offset: active || !widget.distant ? Offset.zero : const Offset(0, 0.03),
+            offset: active || !widget.distant ? Offset.zero : Offset(0, 0.03 * intensity),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 220),
               margin: const EdgeInsets.symmetric(vertical: 3),
