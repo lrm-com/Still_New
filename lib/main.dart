@@ -4,6 +4,7 @@ import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:mpv_audio_kit/mpv_audio_kit.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -65,6 +66,9 @@ Future<void> main(List<String> args) async {
   }
 
   MediaKit.ensureInitialized();
+  try {
+    MpvAudioKit.ensureInitialized();
+  } catch (_) {}
   await AppLog.init();
   await windowManager.ensureInitialized();
 
