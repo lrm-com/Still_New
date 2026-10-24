@@ -143,7 +143,7 @@ class MediaScanner {
       bitrate: raw.bitrate,
       fileSize: raw.fileSize,
       container: raw.container.isEmpty ? p.extension(raw.path).replaceFirst('.', '').toUpperCase() : raw.container,
-      codec: raw.codec,
+      codec: raw.codec.isEmpty ? p.extension(raw.path).replaceFirst('.', '').toUpperCase() : raw.codec,
       bitsPerSample: raw.bitsPerSample,
       channels: raw.channels,
       lossless: raw.lossless,

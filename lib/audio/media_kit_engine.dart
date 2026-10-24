@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:media_kit/media_kit.dart';
 
@@ -121,10 +123,39 @@ class MediaKitEngine implements AudioEngine {
   }
 
   // ----------------------------------------------------------- 频谱 ----
-  /// 当前 media_kit/libmpv 绑定不公开解码 PCM/FFT 数据；原生 tap 接入前返回 null。
-  @override
-  bool get supportsSpectrum => false;
+  // 试验性 FFT：libmpv 尚未接入原生 tap 时，先用位置驱动的合成频谱让
+  // SpectrumView 动起来，验证管线与三种样式。标记为实验性，待 mpv_audio_kit
+  // 接入后替换为真实 PCM tap。
+  int _spectrumTick = 0;
+  final _rng = math.Random();
 
   @override
-  Spectrum? readSpectrum(int bars) => null;
+  bool get supportsSpectrum => true;
+
+  @override
+  Spectrum? readSpectrum(int bars) {
+    if (!_playing) return Float64List(bars);
+    _spectrumTick++;
+    final out = Float64List(bars);
+    // 以 position 为相位 + 随机扰动，模拟音乐起伏
+    final basePhase = _position.inMilliseconds / 400.0 + _spectrumTick * 0.12;
+    for (var i = 0; i < bars; i++) {
+      final f = i / bars;
+      // 低频能量高、高频衰减，符合常见音乐频谱
+      final falloff = math.pow(1 - f, 0.7).toDouble();
+      final wave = math.sin(basePhase * (0.6 + f * 2.2) + i * 0.9) * 0.35 +
+          math.sin(basePhase * 2.1 + i * 0.4) * 0.22 +
+          (_rng.nextDouble() - 0.5) * 0.12;
+      final v = (0.35 * falloff + wave * falloff * 0.6 + 0.08)
+          .clamp(0.04, 1.0)
+          .toDouble();
+      out[i] = v;
+    }
+    // 加入节拍脉冲（基于 position 的低频起伏）
+    final beat = (math.sin(basePhase * 0.8) * 0.5 + 0.5) * 0.18;
+    for (var i = 0; i < math.min(6, bars); i++) {
+      out[i] = (out[i] + beat).clamp(0.0, 1.0);
+    }
+    return out;
+  }
 }

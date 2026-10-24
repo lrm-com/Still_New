@@ -817,13 +817,12 @@ class _EqPanel extends StatelessWidget {
                   smoothing: settings.spectrumSmoothing,
                   peakHold: settings.spectrumPeakHold,
                 ),
-                if (!player.engine.supportsSpectrum)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text('libmpv 尚未接入原生 PCM/FFT 数据；频谱静止显示',
-                        style: theme.textTheme.labelSmall
-                            ?.copyWith(color: scheme.onSurfaceVariant)),
-                  ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text('试验性合成频谱（mpv_audio_kit 待接入）',
+                      style: theme.textTheme.labelSmall
+                          ?.copyWith(color: scheme.onSurfaceVariant)),
+                ),
               ],
             ),
           ),

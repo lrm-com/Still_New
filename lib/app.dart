@@ -105,7 +105,7 @@ class _StillAppState extends State<StillApp> with WindowListener {
   }
 
   /// 换歌后封面取色会改变种子色，主题切换时长（对齐原项目的 accent 过渡）
-  static const accentTransition = Duration(milliseconds: 520);
+  static const accentTransition = Duration(milliseconds: 240);
 
   @override
   Widget build(BuildContext context) {

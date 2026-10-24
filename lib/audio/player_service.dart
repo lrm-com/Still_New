@@ -385,12 +385,19 @@ class PlayerService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 真清空：包含正在播放的那首，停止播放并归零
   void clearQueue() {
-    final cur = _current;
-    _queue
-      ..clear()
-      ..addAll([if (cur != null) cur]);
-    _index = cur == null ? -1 : 0;
+    _queue.clear();
+    _index = -1;
+    _current = null;
+    _position = Duration.zero;
+    _duration = Duration.zero;
+    _lyricIndex = -1;
+    currentLine.value = null;
+    _lyricSources = const [];
+    _lyrics = LyricSource.none;
+    _engine?.pause();
+    _engine?.seek(Duration.zero);
     notifyListeners();
   }
 

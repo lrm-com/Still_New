@@ -59,13 +59,12 @@ class EqPage extends StatelessWidget {
                                   .titleSmall
                                   ?.copyWith(fontWeight: FontWeight.w700)),
                           const SizedBox(width: 10),
-                          if (!player.engine.supportsSpectrum)
-                            Chip(
-                              visualDensity: VisualDensity.compact,
-                              label: const Text('libmpv 原生 FFT 尚未接入'),
-                              labelStyle: const TextStyle(fontSize: 11),
-                              backgroundColor: scheme.surfaceContainerHighest,
-                            ),
+                          Chip(
+                            visualDensity: VisualDensity.compact,
+                            label: const Text('试验性合成频谱（待 mpv_audio_kit 替换）'),
+                            labelStyle: const TextStyle(fontSize: 11),
+                            backgroundColor: scheme.surfaceContainerHighest,
+                          ),
                         ],
                       ),
                       const SizedBox(height: 14),
