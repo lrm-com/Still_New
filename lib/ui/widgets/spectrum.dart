@@ -60,12 +60,11 @@ class _SpectrumViewState extends State<SpectrumView>
       _peaks = Float64List(widget.bars);
     }
     final shouldTick = widget.engine.supportsSpectrum && widget.playing;
-    final wasTicking = old.engine.supportsSpectrum && old.playing;
-    if (shouldTick != wasTicking) {
+    if (shouldTick != _ticker.isActive) {
       if (shouldTick) {
-        if (!_ticker.isActive) _ticker.start();
+        _ticker.start();
       } else {
-        if (_ticker.isActive) _ticker.stop();
+        _ticker.stop();
         _values = Float64List(widget.bars);
         _peaks = Float64List(widget.bars);
         if (mounted) setState(() {});

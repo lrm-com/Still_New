@@ -15,6 +15,64 @@ namespace {
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+#ifndef DWMWA_BORDER_COLOR
+#define DWMWA_BORDER_COLOR 34
+#endif
+
+// Enables true per-pixel alpha composition on a frameless popup window on
+// Windows 10 and Windows 11 without drawing system borders or backdrop tint.
+void EnablePerPixelTransparency(HWND window) {
+  const MARGINS margins = {-1, -1, -1, -1};
+  DwmExtendFrameIntoClientArea(window, &margins);
+
+  HRGN blur_rgn = CreateRectRgn(0, 0, -1, -1);
+  if (blur_rgn != nullptr) {
+    DWM_BLURBEHIND bb = {};
+    bb.dwFlags = DWM_BB_ENABLE | DWM_BB_BLURREGION;
+    bb.fEnable = TRUE;
+    bb.hRgnBlur = blur_rgn;
+    DwmEnableBlurBehindWindow(window, &bb);
+    DeleteObject(blur_rgn);
+  }
+
+  // Disable Windows 11 automatic rounded-corner border outline on transparent
+  // overlay windows (harmless no-op on Windows 10).
+  const DWORD corner_pref = 1;  // DWMWCP_DONOTROUND
+  DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, &corner_pref,
+                        sizeof(corner_pref));
+  const COLORREF border_none = 0xFFFFFFFE;  // DWMWA_COLOR_NONE
+  DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &border_none,
+                        sizeof(border_none));
+
+  HMODULE user32 = GetModuleHandleW(L"user32.dll");
+  if (user32 != nullptr) {
+    struct AccentPolicy {
+      int accent_state;
+      int accent_flags;
+      unsigned int gradient_color;
+      int animation_id;
+    };
+    struct WindowCompositionAttribData {
+      int attrib;
+      void* pv_data;
+      SIZE_T cb_data;
+    };
+    using SetWindowCompositionAttributeFn =
+        BOOL(WINAPI*)(HWND, WindowCompositionAttribData*);
+    auto set_wca = reinterpret_cast<SetWindowCompositionAttributeFn>(
+        GetProcAddress(user32, "SetWindowCompositionAttribute"));
+    if (set_wca != nullptr) {
+      // ACCENT_ENABLE_TRANSPARENTGRADIENT = 2 with 0x00000000 color enables
+      // DirectComposition alpha blending for ANGLE / Impeller OpenGLES.
+      AccentPolicy policy = {2, 2, 0u, 0};
+      WindowCompositionAttribData data = {19, &policy, sizeof(policy)};
+      set_wca(window, &data);
+    }
+  }
+}
 
 constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
 
@@ -125,6 +183,7 @@ bool Win32Window::Create(const std::wstring& title,
                          const Size& size,
                          bool is_popup_tool) {
   Destroy();
+  is_popup_tool_ = is_popup_tool;
 
   const wchar_t* window_class =
       WindowClassRegistrar::GetInstance()->GetWindowClass();
@@ -151,8 +210,7 @@ bool Win32Window::Create(const std::wstring& title,
   }
 
   if (is_popup_tool) {
-    const MARGINS margins = {-1, -1, -1, -1};
-    DwmExtendFrameIntoClientArea(window, &margins);
+    EnablePerPixelTransparency(window);
   } else {
     UpdateTheme(window);
   }
@@ -257,7 +315,9 @@ void Win32Window::SetChildContent(HWND content) {
   MoveWindow(content, frame.left, frame.top, frame.right - frame.left,
              frame.bottom - frame.top, true);
 
-  SetFocus(child_content_);
+  if (!is_popup_tool_) {
+    SetFocus(child_content_);
+  }
 }
 
 RECT Win32Window::GetClientArea() {

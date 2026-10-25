@@ -11,6 +11,7 @@ import '../../audio/player_service.dart';
 import '../../models/models.dart';
 import '../../services/settings_service.dart';
 import '../widgets/karaoke_text.dart';
+import 'now_playing_controller.dart' show kIdleTrackTitle;
 
 /// 全屏歌词列表：
 /// * 内置 [Ticker] + [Stopwatch] 毫秒级平滑时间轴，脱离后端低频 position 回调限制，
@@ -207,6 +208,14 @@ class _LyricsViewState extends State<LyricsView>
     }
   }
 
+  static final LyricSource _idleLyrics = LyricSource(
+    id: '__idle__',
+    label: kIdleTrackTitle,
+    lines: [LyricLine(time: Duration.zero, text: kIdleTrackTitle)],
+    kind: 'local',
+    synced: true,
+  );
+
   int _lastScrolledIndex = -2;
 
   @override
@@ -214,7 +223,8 @@ class _LyricsViewState extends State<LyricsView>
     final player = context.watch<PlayerService>();
     final settings = context.watch<SettingsService>();
     final theme = Theme.of(context);
-    final lyrics = player.lyrics;
+    final isIdle = player.current == null;
+    final lyrics = isIdle ? _idleLyrics : player.lyrics;
 
     final offsetChanged = _offsetMs != settings.lyricOffsetMs;
     final rateChanged = (_rate - settings.playbackRate).abs() > 0.0001;
@@ -254,8 +264,11 @@ class _LyricsViewState extends State<LyricsView>
 
     _ensureKeys(lyrics);
 
-    final effectiveIndex =
-        lyrics.synced ? (_activeIndex >= 0 ? _activeIndex : player.lyricIndex) : -1;
+    final effectiveIndex = isIdle
+        ? 0
+        : (lyrics.synced
+            ? (_activeIndex >= 0 ? _activeIndex : player.lyricIndex)
+            : -1);
     final alignment = widget.compact ? 0.35 : settings.lyricScrollPosition;
 
     if (!_didInitialJump && effectiveIndex >= 0) {

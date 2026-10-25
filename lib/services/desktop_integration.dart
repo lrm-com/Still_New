@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -65,7 +66,27 @@ class DesktopIntegration with TrayListener {
     }
 
     player.addListener(_sync);
+    player.positionNotifier.addListener(_syncProgressOnly);
     await _sync();
+  }
+
+  void _syncProgressOnly() {
+    if (!_isWindows) return;
+    final player = _player;
+    final song = player?.current;
+    if (player == null || song == null) return;
+    final percent = (player.progress * 100).round().clamp(0, 100);
+    if (percent == _lastProgressPercent) return;
+    _lastProgressPercent = percent;
+    unawaited(_applyTaskbarProgress(percent));
+  }
+
+  Future<void> _applyTaskbarProgress(int percent) async {
+    try {
+      await WindowsTaskbar.setProgress(percent, 100);
+    } catch (_) {
+      _lastProgressPercent = -1;
+    }
   }
 
   Future<void> _rebuildMenu() async {
@@ -135,16 +156,23 @@ class DesktopIntegration with TrayListener {
 
     if (_isWindows) {
       final percent = (player.progress * 100).round().clamp(0, 100);
-      if (song == null) {
-        WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress);
-      } else {
-        WindowsTaskbar.setProgressMode(player.playing
-            ? TaskbarProgressMode.normal
-            : TaskbarProgressMode.paused);
-      }
-      if (percent != _lastProgressPercent) {
-        _lastProgressPercent = percent;
-        if (song != null) WindowsTaskbar.setProgress(percent, 100);
+      try {
+        if (song == null) {
+          await WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress);
+        } else {
+          await WindowsTaskbar.setProgressMode(player.playing
+              ? TaskbarProgressMode.normal
+              : TaskbarProgressMode.paused);
+        }
+        if (percent != _lastProgressPercent) {
+          _lastProgressPercent = percent;
+          if (song != null) {
+            await WindowsTaskbar.setProgress(percent, 100);
+          }
+        }
+      } catch (_) {
+        // Explorer 尚未发出 TaskbarButtonCreated 时可能短暂报错，待窗口显示后重试
+        _lastProgressPercent = -1;
       }
     }
   }
@@ -152,7 +180,7 @@ class DesktopIntegration with TrayListener {
   /// Windows 任务栏缩略图按钮（悬停任务栏图标时出现的三个按钮）
   Future<void> _setThumbnailToolbar(bool playing) async {
     try {
-      WindowsTaskbar.setThumbnailToolbar([
+      await WindowsTaskbar.setThumbnailToolbar([
         ThumbnailToolbarButton(
           ThumbnailToolbarAssetIcon('assets/taskbar/previous.ico'),
           '上一首',
@@ -171,6 +199,7 @@ class DesktopIntegration with TrayListener {
         ),
       ]);
     } catch (e) {
+      _lastThumbKey = '';
       debugPrint('[taskbar] 缩略图按钮设置失败：$e');
     }
   }
@@ -266,6 +295,7 @@ class DesktopIntegration with TrayListener {
   }
 
   void dispose() {
+    _player?.positionNotifier.removeListener(_syncProgressOnly);
     _player?.removeListener(_sync);
     trayManager.removeListener(this);
     trayManager.destroy();

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../audio/audio_engine.dart';
+import '../../audio/mpv_kit_engine.dart';
 import '../../audio/player_service.dart';
 import '../../desktop_lyrics/desktop_lyrics_controller.dart';
 import '../../main.dart' show kAppVersion;
@@ -746,37 +748,50 @@ class _SettingsPageState extends State<SettingsPage> {
               Card(
                 child: Column(
                   children: [
-                    // 实时预览：改样式/柱数时立刻看得到效果
+                    // 实时预览：响应式订阅 PlayerService 的引擎与播放态，避免 IndexedStack 常驻导致状态冻结
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.surfaceContainerHighest,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: SpectrumView(
-                              engine: player.engine,
-                              playing: player.playing || !settings.showSpectrum,
-                              bars: settings.spectrumBars,
-                              height: 78,
-                              style: settings.spectrumStyle,
-                              smoothing: settings.spectrumSmoothing,
-                              peakHold: settings.spectrumPeakHold,
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: Text(
-                              '试验性合成频谱已启用；mpv_audio_kit 接入后替换为真实 FFT。',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant),
-                            ),
-                          ),
-                        ],
+                      child: Selector<PlayerService, (AudioEngine, bool)>(
+                        selector: (_, p) => (p.engine, p.playing),
+                        builder: (context, state, _) {
+                          final (engine, isPlaying) = state;
+                          final realFft = engine is MpvKitEngine;
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color:
+                                      theme.colorScheme.surfaceContainerHighest,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: SpectrumView(
+                                  engine: engine,
+                                  playing: isPlaying,
+                                  bars: settings.spectrumBars,
+                                  height: 78,
+                                  style: settings.spectrumStyle,
+                                  smoothing: settings.spectrumSmoothing,
+                                  peakHold: settings.spectrumPeakHold,
+                                ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: Text(
+                                  isPlaying
+                                      ? (realFft
+                                          ? '实时 FFT 音频频谱（mpv_audio_kit / libmpv）'
+                                          : '合成频谱预览（当前回退引擎）')
+                                      : '播放音乐时实时显示频谱波形',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                      color:
+                                          theme.colorScheme.onSurfaceVariant),
+                                ),
+                              ),
+                            ],
+                          );
+                        },
                       ),
                     ),
                     _SettingsRow(

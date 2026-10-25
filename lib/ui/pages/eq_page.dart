@@ -65,8 +65,8 @@ class EqPage extends StatelessWidget {
                             label: Text(
                               player.engine.supportsSpectrum &&
                                       player.engine is! MediaKitEngine
-                                  ? '真 FFT（mpv_audio_kit 64段）'
-                                  : '试验性合成频谱（待 mpv_audio_kit 替换）',
+                                  ? '实时 FFT（mpv_audio_kit 64段）'
+                                  : '合成频谱（回退引擎）',
                             ),
                             labelStyle: const TextStyle(fontSize: 11),
                             backgroundColor: scheme.surfaceContainerHighest,
@@ -128,7 +128,8 @@ class EqPage extends StatelessWidget {
                                     max: 12,
                                     divisions: 48,
                                     value: gains[i],
-                                    showValueIndicator: false,
+                                    label:
+                                        '${gains[i] >= 0 ? '+' : ''}${gains[i].toStringAsFixed(1)} dB',
                                     onChanged: (v) {
                                       final next = [...gains];
                                       next[i] = v;
@@ -161,9 +162,8 @@ class EqPage extends StatelessWidget {
                         min: -12,
                         max: 12,
                         value: settings.preamp,
-                        label: '${settings.preamp.toStringAsFixed(1)} dB',
+                        label: '${settings.preamp >= 0 ? '+' : ''}${settings.preamp.toStringAsFixed(1)} dB',
                         divisions: 48,
-                        showValueIndicator: false,
                         onChanged: (v) {
                           settings.preamp = v;
                           player.applyEq();

@@ -92,20 +92,13 @@ Future<void> _connectControlChannel(
 Future<void> _configureLyricsWindow(List<String> args) async {
   try {
     AppLog.write('[lyrics] stage=window');
-    await windowManager.ensureInitialized();
     final rect = await _safeFrame(_parseFrame(args));
     AppLog.write('[lyrics] frame=$rect reveal=$_revealSeconds');
 
-    await windowManager.setAsFrameless();
-    await windowManager.setBackgroundColor(Colors.transparent);
-    try {
-      await windowManager.setHasShadow(false);
-    } catch (_) {}
-    await windowManager.setMinimumSize(const Size(360, 88));
-    await windowManager.setBounds(rect);
-    await windowManager.setSkipTaskbar(true);
-    await LyricsNative.setKeepAbove(true);
-    await windowManager.show();
+    await LyricsNative.configureAndShow(
+      bounds: rect,
+      minSize: const Size(360, 88),
+    );
     AppLog.write('[lyrics] stage=window-shown');
   } catch (e, st) {
     AppLog.write('[lyrics] 建窗失败：$e\n$st');
@@ -278,11 +271,11 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
 
   Future<void> _attachWindowListener() async {
     if (!_canDriveWindow) return;
-    try {
-      await windowManager.ensureInitialized();
-      windowManager.addListener(this);
-      _windowListenerAttached = true;
-    } catch (_) {}
+    await LyricsNative.attachGeometryListener(
+      listener: this,
+      onNativeGeometryChanged: _scheduleReportGeometry,
+    );
+    _windowListenerAttached = true;
   }
 
   @override
@@ -292,7 +285,7 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
     _revealTimer?.cancel();
     _geometryDebounce?.cancel();
     if (_windowListenerAttached) {
-      windowManager.removeListener(this);
+      LyricsNative.detachGeometryListener(this);
     }
     _ticker.dispose();
     _clock.dispose();
@@ -391,7 +384,7 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
   Future<void> _applyWindowVisibility(bool vis) async {
     try {
       if (vis) {
-        await windowManager.show();
+        await LyricsNative.show();
         await LyricsNative.setKeepAbove(true);
         _applyLock();
         if (_revealSeconds > 0 && !_locked) {
@@ -407,7 +400,7 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
           );
         }
       } else {
-        await windowManager.hide();
+        await LyricsNative.hide();
       }
     } catch (_) {}
   }
@@ -600,7 +593,7 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
     if (!_canDriveWindow) return;
     try {
       final cursor = await screenRetriever.getCursorScreenPoint();
-      final bounds = await windowManager.getBounds();
+      final bounds = await LyricsNative.getBounds();
       if (bounds.contains(cursor)) _poke();
     } catch (_) {}
   }
@@ -609,7 +602,7 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
     if (!mounted || !_locked || !_visible) return;
     try {
       final cursor = await screenRetriever.getCursorScreenPoint();
-      final bounds = await windowManager.getBounds();
+      final bounds = await LyricsNative.getBounds();
       final inside = bounds.contains(cursor);
       if (inside == _cursorInside) return;
       _cursorInside = inside;
@@ -679,10 +672,10 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
     _lastGrow = DateTime.now();
     () async {
       try {
-        final size = await windowManager.getSize();
+        final bounds = await LyricsNative.getBounds();
         final want = desired.clamp(96.0, 420.0).toDouble();
-        if (want <= size.height + 1) return;
-        await windowManager.setSize(Size(size.width, want));
+        if (want <= bounds.height + 1) return;
+        await LyricsNative.setSize(Size(bounds.width, want));
         await _reportGeometry();
       } catch (_) {}
     }();
@@ -691,9 +684,8 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
   Future<void> _reportGeometry() async {
     if (!_canDriveWindow) return;
     try {
-      final pos = await windowManager.getPosition();
-      final size = await windowManager.getSize();
-      _send('geometry', [pos.dx, pos.dy, size.width, size.height]);
+      final bounds = await LyricsNative.getBounds();
+      _send('geometry', [bounds.left, bounds.top, bounds.width, bounds.height]);
     } catch (_) {}
   }
 
@@ -706,6 +698,7 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
   Widget build(BuildContext context) {
     final showPanel = (_chromeVisible && !_locked) || _opaque;
     final showTopBar = _chromeVisible;
+    final enableBlur = showPanel && !_opaque && !Platform.isWindows;
 
     final secondSize = _fontSize * _secondLineScale;
     final wantedLyricsH = _doubleLine
@@ -714,6 +707,120 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _ensureHeight(16 + 38 + 8 + wantedLyricsH + 16),
     );
+
+    Widget panel = AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+      decoration: BoxDecoration(
+        color: _opaque
+            ? _kPanelBase
+            : (showPanel
+                ? _kPanelBase.withOpacity(_panelOpacity)
+                : Colors.transparent),
+        borderRadius: BorderRadius.circular(_kPanelRadius),
+        border: showPanel
+            ? Border.all(color: Colors.white.withOpacity(0.16))
+            : null,
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // 1. 拖拽层 + SPlayer 同款双行/逐字歌词舞台
+          GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onPanStart: (_locked || !_canDriveWindow)
+                ? null
+                : (_) => LyricsNative.startDragging(),
+            onPanEnd: (_locked || !_canDriveWindow)
+                ? null
+                : (_) => _reportGeometry(),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 44, 20, 12),
+              child: DesktopLyricsStage(
+                title: _title,
+                artist: _artist,
+                pureMusic: _pureMusic,
+                synced: _synced,
+                lines: _lines,
+                clock: _clock,
+                doubleLine: _doubleLine,
+                showTranslation: _showTranslation,
+                wordByWord: _wordByWord,
+                switchAnimation: _switchAnimation,
+                align: _align,
+                fontSize: _fontSize,
+                secondLineScale: _secondLineScale,
+                fontWeight: _fontWeight,
+                playedColor: Color(_playedColor),
+                pendingColor: Color(_pendingColor),
+                strokeColor: Color(_strokeColor),
+                strokeWidth: _strokeWidth,
+              ),
+            ),
+          ),
+
+          // 2. 顶部悬浮控制栏（SPlayer 胶囊工具条，支持锁定悬停时单点挖洞解锁）
+          Positioned(
+            top: 6,
+            left: 12,
+            right: 12,
+            child: IgnorePointer(
+              ignoring: !showTopBar,
+              child: AnimatedOpacity(
+                duration: const Duration(milliseconds: 160),
+                opacity: showTopBar ? 1.0 : 0.0,
+                child: Center(
+                  child: KeyedSubtree(
+                    key: _topBarKey,
+                    child: _HoverControlPill(
+                      title: _title,
+                      artist: _artist,
+                      cover: _cover,
+                      playing: _playing,
+                      locked: _locked,
+                      hasTranslation: _hasTranslation,
+                      showTranslation: _showTranslation,
+                      canDrag: !_locked && _canDriveWindow,
+                      onCommand: _send,
+                      onDragEnd: _reportGeometry,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+          // 3. 右下角窗口缩放握把
+          if (showPanel && !_locked && _canDriveWindow)
+            Positioned(
+              right: 2,
+              bottom: 2,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.resizeDownRight,
+                child: GestureDetector(
+                  onPanStart: (_) => LyricsNative.startResizingBottomRight(),
+                  onPanEnd: (_) => _reportGeometry(),
+                  child: const Padding(
+                    padding: EdgeInsets.all(4),
+                    child: Icon(
+                      Icons.south_east_rounded,
+                      size: 13,
+                      color: Colors.white54,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+
+    if (enableBlur) {
+      panel = BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+        child: panel,
+      );
+    }
 
     return MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -728,118 +835,7 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
             padding: const EdgeInsets.all(6),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(_kPanelRadius),
-              child: BackdropFilter(
-                filter: showPanel && !_opaque
-                    ? ImageFilter.blur(sigmaX: 14, sigmaY: 14)
-                    : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  curve: Curves.easeOut,
-                  decoration: BoxDecoration(
-                    color: _opaque
-                        ? _kPanelBase
-                        : (showPanel
-                            ? _kPanelBase.withOpacity(_panelOpacity)
-                            : Colors.transparent),
-                    borderRadius: BorderRadius.circular(_kPanelRadius),
-                    border: showPanel
-                        ? Border.all(color: Colors.white.withOpacity(0.16))
-                        : null,
-                  ),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      // 1. 拖拽层 + SPlayer 同款双行/逐字歌词舞台
-                      GestureDetector(
-                        behavior: HitTestBehavior.translucent,
-                        onPanStart: (_locked || !_canDriveWindow)
-                            ? null
-                            : (_) => windowManager.startDragging(),
-                        onPanEnd: (_locked || !_canDriveWindow)
-                            ? null
-                            : (_) => _reportGeometry(),
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 44, 20, 12),
-                          child: DesktopLyricsStage(
-                            title: _title,
-                            artist: _artist,
-                            pureMusic: _pureMusic,
-                            synced: _synced,
-                            lines: _lines,
-                            clock: _clock,
-                            doubleLine: _doubleLine,
-                            showTranslation: _showTranslation,
-                            wordByWord: _wordByWord,
-                            switchAnimation: _switchAnimation,
-                            align: _align,
-                            fontSize: _fontSize,
-                            secondLineScale: _secondLineScale,
-                            fontWeight: _fontWeight,
-                            playedColor: Color(_playedColor),
-                            pendingColor: Color(_pendingColor),
-                            strokeColor: Color(_strokeColor),
-                            strokeWidth: _strokeWidth,
-                          ),
-                        ),
-                      ),
-
-                      // 2. 顶部悬浮控制栏（SPlayer 胶囊工具条，支持锁定悬停时单点挖洞解锁）
-                      Positioned(
-                        top: 6,
-                        left: 12,
-                        right: 12,
-                        child: IgnorePointer(
-                          ignoring: !showTopBar,
-                          child: AnimatedOpacity(
-                            duration: const Duration(milliseconds: 160),
-                            opacity: showTopBar ? 1.0 : 0.0,
-                            child: Center(
-                              child: KeyedSubtree(
-                                key: _topBarKey,
-                                child: _HoverControlPill(
-                                  title: _title,
-                                  artist: _artist,
-                                  cover: _cover,
-                                  playing: _playing,
-                                  locked: _locked,
-                                  hasTranslation: _hasTranslation,
-                                  showTranslation: _showTranslation,
-                                  canDrag: !_locked && _canDriveWindow,
-                                  onCommand: _send,
-                                  onDragEnd: _reportGeometry,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-
-                      // 3. 右下角窗口缩放握把
-                      if (showPanel && !_locked && _canDriveWindow)
-                        Positioned(
-                          right: 2,
-                          bottom: 2,
-                          child: MouseRegion(
-                            cursor: SystemMouseCursors.resizeDownRight,
-                            child: GestureDetector(
-                              onPanStart: (_) => windowManager
-                                  .startResizing(ResizeEdge.bottomRight),
-                              onPanEnd: (_) => _reportGeometry(),
-                              child: const Padding(
-                                padding: EdgeInsets.all(4),
-                                child: Icon(
-                                  Icons.south_east_rounded,
-                                  size: 13,
-                                  color: Colors.white54,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
+              child: panel,
             ),
           ),
         ),
@@ -900,7 +896,7 @@ class _HoverControlPill extends StatelessWidget {
 
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onPanStart: canDrag ? (_) => windowManager.startDragging() : null,
+      onPanStart: canDrag ? (_) => LyricsNative.startDragging() : null,
       onPanEnd: canDrag ? (_) => onDragEnd() : null,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),

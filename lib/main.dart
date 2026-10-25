@@ -124,11 +124,6 @@ Future<void> main(List<String> args) async {
   await playlists.init();
   await player.init();
 
-  // 托盘 + Windows 任务栏缩略图按钮 / 进度
-  await DesktopIntegration.instance.init(player, settings);
-  // 系统媒体传输控制（媒体键 / 系统「正在播放」卡片）
-  await MediaControlService.instance.init(player);
-
   runApp(
     MultiProvider(
       providers: [
@@ -143,8 +138,13 @@ Future<void> main(List<String> args) async {
     ),
   );
 
-  // 若上次会话或设置项开启了「默认开启桌面歌词」，在主界面挂载后自动拉起桌面歌词窗口
-  if (settings.desktopLyricOpen) {
-    unawaited(DesktopLyricsController.instance.open(player, settings));
-  }
+  // 首帧挂载并显示主窗口后再初始化托盘 / Windows 任务栏 / 系统媒体控制，
+  // 确保 Explorer 已发出 TaskbarButtonCreated 且主窗口句柄已关联系统媒体会话。
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(DesktopIntegration.instance.init(player, settings));
+    unawaited(MediaControlService.instance.init(player));
+    if (settings.desktopLyricOpen) {
+      unawaited(DesktopLyricsController.instance.open(player, settings));
+    }
+  });
 }

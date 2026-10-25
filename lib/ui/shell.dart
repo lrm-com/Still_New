@@ -106,7 +106,8 @@ class _AppShellState extends State<AppShell> {
       // 底栏与封面在「展开 - 收起」之间都不会被重建，因此封面是真正的位移动画。
       body: LayoutBuilder(
         builder: (context, constraints) {
-          np.syncShellSize(constraints.biggest);
+          final shellSize = constraints.biggest;
+          np.syncShellSize(shellSize);
           return Stack(
             key: np.rootStackKey,
             children: [
@@ -192,27 +193,13 @@ class _AppShellState extends State<AppShell> {
               ),
             ),
 
-          // ---------- 2. 全屏歌词覆盖层（在底栏之下） ----------
-          if (np.isOpen)
-            Positioned.fill(
-              bottom: 0,
-              child: TweenAnimationBuilder<double>(
-                duration: const Duration(milliseconds: 320),
-                curve: Curves.easeOutCubic,
-                tween: Tween(begin: 0, end: 1),
-                builder: (_, t, child) => Opacity(
-                  opacity: t,
-                  child: Transform.translate(
-                    offset: Offset(0, (1 - t) * 24),
-                    child: child,
-                  ),
-                ),
-                child: const FullscreenLyrics(),
-              ),
-            ),
+          // ---------- 2. 全屏歌词覆盖层（双向进退场过渡，在底栏之下） ----------
+          _FullscreenOverlayHost(
+            isOpen: np.isOpen,
+            shellSize: shellSize,
+          ),
 
-          // ---------- 3. 底栏：分层 HUD——进度/传输/工具随 HUD 淡出，信息区常驻可点
-          // 之前整条隐掉导致 HUD 藏时点不开全屏；现整条常驻，分层逻辑在 BottomBar 内
+          // ---------- 3. 底栏：分层 HUD——进度/传输/工具随 HUD 淡出，信息区常驻可点 ----------
           const Positioned(
             left: 0,
             right: 0,
@@ -220,12 +207,102 @@ class _AppShellState extends State<AppShell> {
             child: BottomBar(),
           ),
 
-          // ---------- 4. 共享封面（四个落点之间位移） ----------
-          const CoverLayer(),
+          // ---------- 4. 共享封面（同帧同步 shellSize，四个落点之间位移） ----------
+          CoverLayer(shellSize: shellSize),
             ],
           );
         },
       ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 驱动全屏歌词覆盖层的双向进/退场动画（对齐原项目 `<AnimatePresence>`，
+/// 收起时平滑淡出并微沉，避免 0ms 瞬切消失）。
+class _FullscreenOverlayHost extends StatefulWidget {
+  const _FullscreenOverlayHost({
+    required this.isOpen,
+    required this.shellSize,
+  });
+
+  final bool isOpen;
+  final Size shellSize;
+
+  @override
+  State<_FullscreenOverlayHost> createState() => _FullscreenOverlayHostState();
+}
+
+class _FullscreenOverlayHostState extends State<_FullscreenOverlayHost>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _opacity;
+  late final Animation<double> _slide;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 280),
+      reverseDuration: const Duration(milliseconds: 240),
+      value: widget.isOpen ? 1.0 : 0.0,
+    )..addStatusListener((_) {
+        if (mounted) setState(() {});
+      });
+    _opacity = CurvedAnimation(
+      parent: _ctrl,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    _slide = CurvedAnimation(
+      parent: _ctrl,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _FullscreenOverlayHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isOpen != oldWidget.isOpen) {
+      if (widget.isOpen) {
+        _ctrl.forward();
+      } else {
+        _ctrl.reverse();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.isOpen && _ctrl.isDismissed) {
+      return const SizedBox.shrink();
+    }
+    return Positioned.fill(
+      bottom: 0,
+      child: IgnorePointer(
+        ignoring: !widget.isOpen,
+        child: AnimatedBuilder(
+          animation: _ctrl,
+          builder: (_, child) => Opacity(
+            opacity: _opacity.value,
+            child: Transform.translate(
+              offset: Offset(0, (1 - _slide.value) * 20),
+              child: child,
+            ),
+          ),
+          child: FullscreenLyrics(
+            shellSize: widget.shellSize,
+            openAnimation: _slide,
+          ),
         ),
       ),
     );

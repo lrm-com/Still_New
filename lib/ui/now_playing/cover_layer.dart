@@ -2,24 +2,26 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
 
 import '../../audio/player_service.dart';
 import '../../services/settings_service.dart';
 import 'now_playing_controller.dart';
 
-const Duration kCoverMoveDuration = Duration(milliseconds: 360);
+const Duration kCoverMoveDuration = Duration(milliseconds: 340);
 const Curve kCoverMoveCurve = Curves.easeOutCubic;
 
 /// 唯一的「当前播放封面」。挂在根 Stack 上，在底栏槽位与全屏四种布局之间移动。
 /// 等价于原项目 framer-motion 的 `layoutId="active-cover"`。
 ///
-/// 单驱动同步位移/圆角/阴影：
-/// * 仅在「展开/收起全屏」或「切换歌词布局」时播放 360ms 过渡动画；
-/// * 窗口缩放 / 最大化 / 首次槽位测量时直接贴合目标矩形，杜绝滞后与飞入标题栏。
+/// 接收根 `LayoutBuilder` 传入的 [shellSize]：
+/// * 展开/收起全屏或切换四种歌词布局时，以单 `AnimationController` 同步插值位置、圆角与阴影；
+/// * 窗口缩放 / 最大化 / 分屏时，在同一次布局帧内即时更新目标坐标，0ms 紧贴底栏绝不脱节；
+/// * 空播放列表与播放音乐时一视同仁：处于底栏槽位时点击均可开关全屏歌词。
 class CoverLayer extends StatefulWidget {
-  const CoverLayer({super.key});
+  const CoverLayer({super.key, required this.shellSize});
+
+  final Size shellSize;
 
   @override
   State<CoverLayer> createState() => _CoverLayerState();
@@ -33,9 +35,7 @@ class _CoverLayerState extends State<CoverLayer>
   CoverPlacement? _to;
   bool? _wasOpen;
   LyricsLayout? _lastLayout;
-
-  CoverPlacement? _pending;
-  bool _scheduled = false;
+  bool _pendingStart = false;
 
   @override
   void initState() {
@@ -70,9 +70,9 @@ class _CoverLayerState extends State<CoverLayer>
     _lastLayout = layout;
 
     if (!modeChanged) {
-      // 窗口缩放 / 最大化 / 槽位微调：不触发过渡动画，若正在开合动画中则实时修正终点
+      // 窗口缩放 / 最大化：同一帧立即贴合最新几何，若正处于开合动画中则实时修正终点
       _to = next;
-      if (!_ctrl.isAnimating) {
+      if (!_ctrl.isAnimating && !_pendingStart) {
         _from = next;
       }
       return;
@@ -85,38 +85,26 @@ class _CoverLayerState extends State<CoverLayer>
     }
 
     final progress = _curved.value;
+    final inFlight = _ctrl.isAnimating || _pendingStart;
+    final curT = _pendingStart ? 0.0 : progress;
     _from = CoverPlacement(
-      rect: _ctrl.isAnimating ? _lerpRect(_from!.rect, _to!.rect, progress) : _to!.rect,
-      radius: _ctrl.isAnimating
-          ? ui.lerpDouble(_from!.radius, _to!.radius, progress)!
+      rect: inFlight ? _lerpRect(_from!.rect, _to!.rect, curT) : _to!.rect,
+      radius: inFlight
+          ? ui.lerpDouble(_from!.radius, _to!.radius, curT)!
           : _to!.radius,
-      elevation: _ctrl.isAnimating
-          ? ui.lerpDouble(_from!.elevation, _to!.elevation, progress)!
+      elevation: inFlight
+          ? ui.lerpDouble(_from!.elevation, _to!.elevation, curT)!
           : _to!.elevation,
     );
-    _pending = next;
-    _scheduleForward();
-  }
-
-  void _scheduleForward() {
-    if (_scheduled) return;
-    _scheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _scheduled = false;
-      final next = _pending;
-      if (next == null || !mounted) return;
-      _pending = null;
-      if (_from!.rect == next.rect &&
-          _from!.radius == next.radius &&
-          _from!.elevation == next.elevation) {
-        _to = next;
-        return;
-      }
-      _to = next;
-      _ctrl
-        ..value = 0
-        ..forward();
-    });
+    _to = next;
+    if (!_pendingStart) {
+      _pendingStart = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _pendingStart = false;
+        _ctrl.forward(from: 0);
+      });
+    }
   }
 
   static Rect _lerpRect(Rect a, Rect b, double t) => Rect.lerp(a, b, t)!;
@@ -128,7 +116,7 @@ class _CoverLayerState extends State<CoverLayer>
       (p) => p.current?.coverPath,
     );
     final scheme = Theme.of(context).colorScheme;
-    final placement = np.placement;
+    final placement = np.placementFor(widget.shellSize);
 
     _syncPlacement(
       placement,
@@ -141,18 +129,20 @@ class _CoverLayerState extends State<CoverLayer>
     }
 
     final hasCover = cover != null && cover.isNotEmpty;
+    final clickable = !np.footerSlotTakenOver;
 
     return AnimatedBuilder(
       animation: _curved,
       builder: (_, __) {
-        final t = _curved.value;
-        final curRect = _ctrl.isAnimating
+        final inFlight = _ctrl.isAnimating || _pendingStart;
+        final t = _pendingStart ? 0.0 : _curved.value;
+        final curRect = inFlight
             ? _lerpRect(_from!.rect, _to!.rect, t)
             : _to!.rect;
-        final curRadius = _ctrl.isAnimating
+        final curRadius = inFlight
             ? ui.lerpDouble(_from!.radius, _to!.radius, t)!
             : _to!.radius;
-        final curElevation = _ctrl.isAnimating
+        final curElevation = inFlight
             ? ui.lerpDouble(_from!.elevation, _to!.elevation, t)!
             : _to!.elevation;
 
@@ -162,12 +152,11 @@ class _CoverLayerState extends State<CoverLayer>
           width: curRect.width,
           height: curRect.height,
           child: GestureDetector(
-            // 底栏封面只负责“开”，不负责“关”（关由标题/艺术家承担）
-            onTap: () {
-              if (!np.isOpen) np.open();
-            },
+            // 封面处于底栏槽位时（收起态或「纯歌词」模式），无论有无歌曲点击均可开/关全屏歌词
+            onTap: clickable ? np.toggle : null,
             child: MouseRegion(
-              cursor: SystemMouseCursors.click,
+              cursor:
+                  clickable ? SystemMouseCursors.click : MouseCursor.defer,
               child: Container(
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(curRadius),
@@ -220,9 +209,9 @@ class _Placeholder extends StatelessWidget {
       );
 }
 
-/// 底栏里的封面「空槽」：只负责占位并上报自己在根 Stack 内的局部矩形，真正的封面由 [CoverLayer] 绘制。
+/// 底栏里的封面「空槽」：负责为底栏左侧预留 56x56 空间，并同步水平偏移。
 class FooterCoverSlot extends StatefulWidget {
-  const FooterCoverSlot({super.key, this.size = 56});
+  const FooterCoverSlot({super.key, this.size = kShellFooterCoverSize});
   final double size;
 
   @override
@@ -230,53 +219,21 @@ class FooterCoverSlot extends StatefulWidget {
 }
 
 class _FooterCoverSlotState extends State<FooterCoverSlot> {
-  final GlobalKey _key = GlobalKey();
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _report());
-  }
-
   void _report() {
     if (!mounted) return;
-    final box = _key.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null || !box.attached) return;
-    if (!box.hasSize) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _report());
-      return;
-    }
-
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
     final np = context.read<NowPlayingController>();
-    RenderBox? rootStackBox =
-        np.rootStackKey.currentContext?.findRenderObject() as RenderBox?;
-
-    // 兜底：若 rootStackKey 尚未挂载（如独立组件测试），向上遍历取最外层 RenderStack，
-    // 绝不能在遇到底栏自身的局部 RenderStack 时提前 break。
-    if (rootStackBox == null || !rootStackBox.attached || !rootStackBox.hasSize) {
-      RenderObject? cur = box.parent;
-      while (cur != null) {
-        if (cur is RenderStack) {
-          rootStackBox = cur;
-        }
-        cur = cur.parent;
-      }
-    }
-
-    final Offset offset;
-    if (rootStackBox != null && rootStackBox.attached && rootStackBox.hasSize) {
-      offset = box.localToGlobal(Offset.zero, ancestor: rootStackBox);
-    } else {
-      offset = box.localToGlobal(Offset.zero);
-    }
+    final rootCtx = np.rootStackKey.currentContext;
+    final rootBox = rootCtx?.findRenderObject() as RenderBox?;
+    if (rootBox == null || !rootBox.hasSize) return;
+    final offset = box.localToGlobal(Offset.zero, ancestor: rootBox);
     np.updateFooterSlot(offset & box.size);
   }
 
   @override
   Widget build(BuildContext context) {
-    // 订阅窗口尺寸：即使父级 BottomBar 为 const，窗口缩放 / 最大化 / 全屏切换时也会重新上报槽位坐标
-    MediaQuery.sizeOf(context);
     WidgetsBinding.instance.addPostFrameCallback((_) => _report());
-    return SizedBox(key: _key, width: widget.size, height: widget.size);
+    return SizedBox(width: widget.size, height: widget.size);
   }
 }

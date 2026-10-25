@@ -134,15 +134,145 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final contentWidth =
-                  (constraints.maxWidth - 64).clamp(0.0, double.infinity).toDouble();
-              final wide = contentWidth >= 920;
-              final lyricCols = contentWidth >= 640 ? 4 : 2;
+              final viewportWidth = MediaQuery.sizeOf(context).width;
+              // 对齐原项目 Tailwind 断点：`xl:grid-cols-2` (1280px) 与 `md:grid-cols-2 / md:grid-cols-4` (768px)
+              final twoCardColumns = viewportWidth >= 1280;
+              final multiColCells = viewportWidth >= 768;
+              final cardCols = multiColCells ? 2 : 1;
+              final lyricCols = multiColCells ? 4 : 2;
               const gap = 16.0;
-              final halfWidth = (contentWidth - gap) / 2;
               final extension = s.extension.isEmpty
                   ? (s.container.isEmpty ? 'AUDIO' : s.container)
                   : s.extension;
+
+              final librarySection = _Section(
+                title: '音乐库',
+                columns: cardCols,
+                items: [
+                  _Item.text('标题', s.title),
+                  _Item.widget(
+                    '艺术家',
+                    _ArtistLinks(
+                      artists: s.artists,
+                      fontSize: 15,
+                      color: scheme.onSurface,
+                      hoverColor: scheme.primary,
+                    ),
+                  ),
+                  _Item.text('专辑', s.album),
+                  _Item.text('年份', s.year?.toString() ?? '-'),
+                  _Item.text(
+                    '音轨号',
+                    s.trackNumber <= 0 ? '-' : '${s.trackNumber}',
+                  ),
+                  _Item.text('时长', _formatDurationDetail(s.duration)),
+                ],
+              );
+
+              final audioSection = _Section(
+                title: '音频',
+                columns: cardCols,
+                items: [
+                  _Item.text(
+                    '容器',
+                    s.container.isNotEmpty
+                        ? s.container
+                        : (s.extension.isNotEmpty ? s.extension : '-'),
+                  ),
+                  _Item.text('编码', s.codec.isEmpty ? '-' : s.codec),
+                  _Item.text('码率', _formatBitrate(s.bitrate)),
+                  _Item.text('采样率', _formatSampleRate(s.sampleRate)),
+                  _Item.text(
+                    '位深',
+                    s.bitsPerSample > 0 ? '${s.bitsPerSample} bit' : '-',
+                  ),
+                  _Item.text('声道', _formatChannels(s.channels)),
+                  _Item.text(
+                    '无损',
+                    s.lossless == null ? '-' : (s.lossless! ? '是' : '否'),
+                  ),
+                  _Item.text(
+                    '标签类型',
+                    s.tagTypes.isEmpty ? '-' : s.tagTypes.join(' / '),
+                  ),
+                ],
+              );
+
+              final fileSection = _Section(
+                title: '文件',
+                columns: cardCols,
+                items: [
+                  _Item.text('路径', s.path, mono: true, wide: true),
+                  _Item.text('文件夹', s.dirPath, mono: true),
+                  _Item.text('大小', _formatBytes(s.fileSize)),
+                  _Item.text('修改时间', _formatDateTime(s.dateModified)),
+                  _Item.text(
+                    '创建时间',
+                    s.createdAt == null ? '-' : _formatDateTime(s.createdAt!),
+                  ),
+                  _Item.raw(
+                    Align(
+                      alignment: Alignment.bottomLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: OutlinedButton(
+                          onPressed: () {
+                            Clipboard.setData(ClipboardData(text: s.path));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('已复制文件地址')),
+                            );
+                          },
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: scheme.onSurface,
+                            side: BorderSide(color: scheme.outlineVariant),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            minimumSize: const Size(0, 38),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          child: const Text('复制文件地址'),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+
+              final lyricSection = _Section(
+                title: '歌词',
+                columns: lyricCols,
+                items: [
+                  _Item.text(
+                    '歌词源数量',
+                    _loading || _sources.isEmpty ? '-' : '${_sources.length}',
+                  ),
+                  _Item.text('当前歌词源', selected?.label ?? '-'),
+                  _Item.text(
+                    '类型',
+                    selected == null
+                        ? '-'
+                        : (selected.kind == 'embedded' ? '内嵌歌词' : '本地歌词'),
+                  ),
+                  _Item.text(
+                    '行数',
+                    selected == null || selected.lines.isEmpty
+                        ? '-'
+                        : '${selected.lines.length}',
+                  ),
+                  _Item.text(
+                    '含翻译',
+                    selected != null && selected.hasTranslation ? '是' : '否',
+                  ),
+                  _Item.text(
+                    '含逐字',
+                    selected != null && selected.hasWords ? '是' : '否',
+                  ),
+                ],
+              );
 
               return ListView(
                 padding: const EdgeInsets.fromLTRB(32, 8, 32, 32),
@@ -224,150 +354,27 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                     ),
                   ),
 
-                  // ---- 四大信息分区（音乐库 / 音频 / 文件 / 歌词）----
-                  Wrap(
-                    spacing: gap,
-                    runSpacing: gap,
-                    children: [
-                      SizedBox(
-                        width: wide ? halfWidth : contentWidth,
-                        child: _Section(
-                          title: '音乐库',
-                          columns: 2,
-                          items: [
-                            _Item.text('标题', s.title),
-                            _Item.widget(
-                              '艺术家',
-                              _ArtistLinks(
-                                artists: s.artists,
-                                fontSize: 15,
-                                color: scheme.onSurface,
-                                hoverColor: scheme.primary,
-                              ),
-                            ),
-                            _Item.text('专辑', s.album),
-                            _Item.text('年份', s.year?.toString() ?? '-'),
-                            _Item.text(
-                              '音轨号',
-                              s.trackNumber <= 0 ? '-' : '${s.trackNumber}',
-                            ),
-                            _Item.text('时长', _formatDurationDetail(s.duration)),
-                          ],
-                        ),
+                  // ---- 四大信息分区（严格等价于原项目 CSS Grid：`xl:grid-cols-2` + 内部等分列）----
+                  if (twoCardColumns)
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(child: librarySection),
+                          const SizedBox(width: gap),
+                          Expanded(child: audioSection),
+                        ],
                       ),
-                      SizedBox(
-                        width: wide ? halfWidth : contentWidth,
-                        child: _Section(
-                          title: '音频',
-                          columns: 2,
-                          items: [
-                            _Item.text(
-                              '容器',
-                              s.container.isNotEmpty
-                                  ? s.container
-                                  : (s.extension.isNotEmpty ? s.extension : '-'),
-                            ),
-                            _Item.text('编码', s.codec.isEmpty ? '-' : s.codec),
-                            _Item.text('码率', _formatBitrate(s.bitrate)),
-                            _Item.text('采样率', _formatSampleRate(s.sampleRate)),
-                            _Item.text(
-                              '位深',
-                              s.bitsPerSample > 0 ? '${s.bitsPerSample} bit' : '-',
-                            ),
-                            _Item.text('声道', _formatChannels(s.channels)),
-                            _Item.text(
-                              '无损',
-                              s.lossless == null ? '-' : (s.lossless! ? '是' : '否'),
-                            ),
-                            _Item.text(
-                              '标签类型',
-                              s.tagTypes.isEmpty ? '-' : s.tagTypes.join(' / '),
-                            ),
-                          ],
-                        ),
-                      ),
-                      SizedBox(
-                        width: contentWidth,
-                        child: _Section(
-                          title: '文件',
-                          columns: 2,
-                          items: [
-                            _Item.text('路径', s.path, mono: true, wide: true),
-                            _Item.text('文件夹', s.dirPath, mono: true),
-                            _Item.text('大小', _formatBytes(s.fileSize)),
-                            _Item.text('修改时间', _formatDateTime(s.dateModified)),
-                            _Item.text(
-                              '创建时间',
-                              s.createdAt == null ? '-' : _formatDateTime(s.createdAt!),
-                            ),
-                            _Item.raw(
-                              Align(
-                                alignment: Alignment.bottomLeft,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(top: 6),
-                                  child: OutlinedButton(
-                                    onPressed: () {
-                                      Clipboard.setData(ClipboardData(text: s.path));
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(content: Text('已复制文件地址')),
-                                      );
-                                    },
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: scheme.onSurface,
-                                      side: BorderSide(color: scheme.outlineVariant),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 14,
-                                        vertical: 10,
-                                      ),
-                                      minimumSize: const Size(0, 38),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                    ),
-                                    child: const Text('复制文件地址'),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      SizedBox(
-                        width: contentWidth,
-                        child: _Section(
-                          title: '歌词',
-                          columns: lyricCols,
-                          items: [
-                            _Item.text(
-                              '歌词源数量',
-                              _loading || _sources.isEmpty ? '-' : '${_sources.length}',
-                            ),
-                            _Item.text('当前歌词源', selected?.label ?? '-'),
-                            _Item.text(
-                              '类型',
-                              selected == null
-                                  ? '-'
-                                  : (selected.kind == 'embedded' ? '内嵌歌词' : '本地歌词'),
-                            ),
-                            _Item.text(
-                              '行数',
-                              selected == null || selected.lines.isEmpty
-                                  ? '-'
-                                  : '${selected.lines.length}',
-                            ),
-                            _Item.text(
-                              '含翻译',
-                              selected != null && selected.hasTranslation ? '是' : '否',
-                            ),
-                            _Item.text(
-                              '含逐字',
-                              selected != null && selected.hasWords ? '是' : '否',
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
+                    )
+                  else ...[
+                    librarySection,
+                    const SizedBox(height: gap),
+                    audioSection,
+                  ],
+                  const SizedBox(height: gap),
+                  fileSection,
+                  const SizedBox(height: gap),
+                  lyricSection,
                 ],
               );
             },
@@ -563,77 +570,111 @@ class _Section extends StatelessWidget {
   final List<_Item> items;
   final int columns;
 
+  Widget _buildCell(BuildContext context, _Item item) {
+    if (item.rawCell != null) return item.rawCell!;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          item.label ?? '',
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: scheme.onSurfaceVariant,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 4),
+        if (item.customValue != null)
+          item.customValue!
+        else
+          SelectableText(
+            (item.value == null || item.value!.isEmpty) ? '-' : item.value!,
+            maxLines: 3,
+            style: theme.textTheme.bodyLarge?.copyWith(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              fontFamily: item.mono ? 'monospace' : null,
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const spacing = 16.0;
-        final cellWidth =
-            (constraints.maxWidth - spacing * (columns - 1)) / columns;
-        return Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainer.withOpacity(0.65),
-            borderRadius: BorderRadius.circular(12),
+    final cols = columns.clamp(1, 6);
+    const spacing = 16.0;
+
+    // 严格等价于原项目 `grid gap-4 md:grid-cols-2 / md:grid-cols-4`：
+    // 用 `Row + Expanded` 等分内宽，彻底消除之前在外框测量宽度却忽略 `padding: 16*2`
+    // 导致 `Wrap` 恒定溢出 32px 而塌缩成单列的问题。
+    final rows = <Widget>[];
+    final current = <Widget>[];
+
+    void flushRow() {
+      if (current.isEmpty) return;
+      while (current.length < cols) {
+        current.add(const SizedBox.shrink());
+      }
+      final rowChildren = <Widget>[];
+      for (var i = 0; i < current.length; i++) {
+        if (i > 0) rowChildren.add(const SizedBox(width: spacing));
+        rowChildren.add(Expanded(child: current[i]));
+      }
+      rows.add(
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: rowChildren,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Text(
-                  title,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
+        ),
+      );
+      current.clear();
+    }
+
+    for (final item in items) {
+      final cell = _buildCell(context, item);
+      if (item.wide || cols == 1) {
+        flushRow();
+        rows.add(cell);
+      } else {
+        current.add(cell);
+        if (current.length == cols) {
+          flushRow();
+        }
+      }
+    }
+    flushRow();
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer.withOpacity(0.65),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              title,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurfaceVariant,
               ),
-              Wrap(
-                spacing: spacing,
-                runSpacing: 16,
-                crossAxisAlignment: WrapCrossAlignment.end,
-                children: [
-                  for (final item in items)
-                    SizedBox(
-                      width: item.wide ? constraints.maxWidth : cellWidth,
-                      child: item.rawCell ??
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                item.label ?? '',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: scheme.onSurfaceVariant,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              if (item.customValue != null)
-                                item.customValue!
-                              else
-                                SelectableText(
-                                  (item.value == null || item.value!.isEmpty)
-                                      ? '-'
-                                      : item.value!,
-                                  maxLines: 3,
-                                  style: theme.textTheme.bodyLarge?.copyWith(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w600,
-                                    fontFamily: item.mono ? 'monospace' : null,
-                                  ),
-                                ),
-                            ],
-                          ),
-                    ),
-                ],
-              ),
-            ],
+            ),
           ),
-        );
-      },
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) const SizedBox(height: spacing),
+            rows[i],
+          ],
+        ],
+      ),
     );
   }
 }

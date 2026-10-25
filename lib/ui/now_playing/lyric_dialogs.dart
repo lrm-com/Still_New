@@ -7,6 +7,7 @@ import '../../models/models.dart';
 import '../../services/settings_service.dart';
 import '../widgets/slider_marks.dart';
 import '../widgets/still_slider.dart';
+import 'now_playing_controller.dart' show kIdleTrackArtist, kIdleTrackTitle;
 
 /// 「复制歌词」对话框 —— 逐行勾选 + 复制内容选项（对齐原项目 lyricsCopyOpen）。
 Future<void> showLyricCopyDialog(BuildContext context) => showDialog(
@@ -35,7 +36,11 @@ class _CopyLyricsDialogState extends State<_CopyLyricsDialog> {
   void initState() {
     super.initState();
     final player = context.read<PlayerService>();
-    _lines = player.lyrics.lines;
+    _lines = player.lyrics.lines.isNotEmpty
+        ? player.lyrics.lines
+        : (player.current == null
+            ? [LyricLine(time: Duration.zero, text: kIdleTrackTitle)]
+            : const []);
     _selected = {for (var i = 0; i < _lines.length; i++) i};
   }
 
@@ -241,8 +246,8 @@ class _CopyLyricsDialogState extends State<_CopyLyricsDialog> {
     final player = context.read<PlayerService>();
     final song = player.current;
     final buffer = <String>[];
-    if (_withTitle && song != null) buffer.add('《${song.title}》');
-    if (_withArtist && song != null) buffer.add(song.artist);
+    if (_withTitle) buffer.add('《${song?.title ?? kIdleTrackTitle}》');
+    if (_withArtist) buffer.add(song?.artist ?? kIdleTrackArtist);
     if (buffer.isNotEmpty) buffer.add('');
 
     for (var i = 0; i < _lines.length; i++) {

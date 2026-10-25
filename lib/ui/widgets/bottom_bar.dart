@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:ui' show FontFeature;
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -34,71 +37,107 @@ class _EdgeTrackShape extends RoundedRectSliderTrackShape {
   }
 }
 
-const double kBottomBarHeight = 94;
+const double kBottomBarHeight = kShellFooterHeight;
 
 /// 底栏播放控制条。
 ///
 /// **全局唯一实例**：全屏歌词是覆盖层，底栏始终是同一个 widget，不会重建；
 /// 全屏时仅随 HUD 淡入淡出。封面不画在这里，而是由根 Stack 上的 [CoverLayer]
 /// 绘制，这里只留一个会上报矩形的 [FooterCoverSlot] 槽位。
+///
+/// 布局严格对齐原项目 `.player-footer` 的对称三列网格 (`1fr | auto | 1fr`)，
+/// 确保中部播放控制组与播放圆钮在任何窗口宽度下都精确锚定在窗口水平与垂直正中心。
 class BottomBar extends StatelessWidget {
   const BottomBar({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    // 分层 HUD：进度/中部控制/右侧工具随 HUD 淡出，信息区常驻可点（无歌也能开全屏）
-    final hudVisible = context.select<NowPlayingController, bool>((c) => c.hudVisible);
+    final scheme = Theme.of(context).colorScheme;
+    // 分层 HUD：进度/中部控制/右侧工具随 HUD 淡出，信息区常驻可点（无歌也能开合全屏）
+    final hudVisible =
+        context.select<NowPlayingController, bool>((c) => c.hudVisible);
     final isOpen = context.select<NowPlayingController, bool>((c) => c.isOpen);
     final hudActive = !isOpen || hudVisible;
-    return Container(
+    return SizedBox(
       height: kBottomBarHeight,
-      decoration: BoxDecoration(
+      child: ColoredBox(
         color: scheme.surfaceContainer,
-        border: Border(
-          top: BorderSide(color: scheme.outlineVariant.withOpacity(0.6)),
-        ),
-      ),
-      child: Column(
-        children: [
-          AnimatedOpacity(
-            duration: const Duration(milliseconds: 220),
-            opacity: hudActive ? 1 : 0,
-            child: IgnorePointer(
-              ignoring: !hudActive,
-              child: const _FooterProgress(),
-            ),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
-              child: Row(
-                children: [
-                  const _FooterInfoArea(),
-                  Expanded(
-                    child: AnimatedOpacity(
-                      duration: const Duration(milliseconds: 220),
-                      opacity: hudActive ? 1 : 0,
-                      child: IgnorePointer(
-                        ignoring: !hudActive,
-                        child: const _TransportCluster(),
-                      ),
-                    ),
-                  ),
-                  AnimatedOpacity(
-                    duration: const Duration(milliseconds: 220),
-                    opacity: hudActive ? 1 : 0,
-                    child: IgnorePointer(
-                      ignoring: !hudActive,
-                      child: const _FooterTools(),
-                    ),
-                  ),
-                ],
+        child: Stack(
+          children: [
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: 1,
+              child: ColoredBox(
+                color: scheme.outlineVariant.withOpacity(0.6),
               ),
             ),
-          ),
-        ],
+            Positioned.fill(
+              top: kShellFooterTopProgressHeight,
+              left: kShellFooterHorizontalPadding,
+              right: kShellFooterHorizontalPadding,
+              bottom: 0,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final maxSide =
+                      math.max(140.0, math.min(360.0, constraints.maxWidth * 0.30));
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: maxSide),
+                            child: const _FooterInfoArea(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      AnimatedOpacity(
+                        duration: const Duration(milliseconds: 220),
+                        opacity: hudActive ? 1 : 0,
+                        child: IgnorePointer(
+                          ignoring: !hudActive,
+                          child: const _TransportCluster(),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: AnimatedOpacity(
+                            duration: const Duration(milliseconds: 220),
+                            opacity: hudActive ? 1 : 0,
+                            child: IgnorePointer(
+                              ignoring: !hudActive,
+                              child: const _FooterTools(),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: kShellFooterTopProgressHeight,
+              child: AnimatedOpacity(
+                duration: const Duration(milliseconds: 220),
+                opacity: hudActive ? 1 : 0,
+                child: IgnorePointer(
+                  ignoring: !hudActive,
+                  child: const _FooterProgress(),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -150,44 +189,44 @@ class _FooterInfoArea extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final song = context.select<PlayerService, Song?>((player) => player.current);
+    final song =
+        context.select<PlayerService, Song?>((player) => player.current);
     final flags = context.select<NowPlayingController, (bool, bool)>(
       (controller) => (controller.footerSlotTakenOver, controller.isOpen),
     );
     final np = context.read<NowPlayingController>();
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    // 封面槽始终占位（CoverLayer 画真封面）；信息区无论有无歌曲都可点“开”全屏，
-    // 关仅由标题/艺术家承担，封面点击从不关闭（CoverLayer 已改 open-only）。
+
+    // 对齐原项目：无论播放列表是否为空，点击标题/艺术家均切换全屏歌词开合；
+    // 全屏封面离开底栏槽位时，标题/艺术家以纯 GPU 平移（`-68px`）平滑滑入封面槽位，关闭时平滑滑回。
     return SizedBox(
-      width: 310,
+      height: 58,
+      width: double.infinity,
       child: Stack(
         clipBehavior: Clip.none,
+        alignment: Alignment.centerLeft,
         children: [
           const Align(
             alignment: Alignment.centerLeft,
-            child: FooterCoverSlot(size: 56),
+            child: FooterCoverSlot(size: kShellFooterCoverSize),
           ),
-          AnimatedPositioned(
-            duration: kCoverMoveDuration,
-            curve: kCoverMoveCurve,
-            left: flags.$1 ? 0 : 68,
-            right: 0,
-            top: 0,
-            bottom: 0,
-            child: song == null
-                ? _IdleInfoButton(theme: theme, scheme: scheme, onOpen: np.open)
-                : _FooterInfoButton(
-                    song: song,
-                    onTap: () {
-                      if (np.isOpen) {
-                        np.close();
-                      } else {
-                        np.open();
-                      }
-                    },
-                    open: flags.$2,
-                  ),
+          Positioned.fill(
+            child: TweenAnimationBuilder<double>(
+              tween: Tween<double>(end: flags.$1 ? 1.0 : 0.0),
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+              builder: (_, t, child) => Transform.translate(
+                offset: Offset(-68.0 * t, 0),
+                child: child,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.only(left: 68),
+                child: _FooterInfoButton(
+                  song: song,
+                  onTap: np.toggle,
+                  open: flags.$2,
+                ),
+              ),
+            ),
           ),
         ],
       ),
@@ -195,35 +234,12 @@ class _FooterInfoArea extends StatelessWidget {
   }
 }
 
-/// 无歌曲时的占位：同样可点开全屏（空状态歌词页）
-class _IdleInfoButton extends StatelessWidget {
-  const _IdleInfoButton({required this.theme, required this.scheme, required this.onOpen});
-  final ThemeData theme;
-  final ColorScheme scheme;
-  final VoidCallback onOpen;
-  @override
-  Widget build(BuildContext context) => InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onOpen,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('静听', style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
-              Text('此刻有声', style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
-            ],
-          ),
-        ),
-      );
-}
-
 class _TransportCluster extends StatelessWidget {
   const _TransportCluster();
 
   @override
   Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: const [
           _PositionLabel(),
@@ -241,14 +257,21 @@ class _PositionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final player = context.read<PlayerService>();
-    return ValueListenableBuilder<Duration>(
-      valueListenable: player.positionNotifier,
-      builder: (_, position, __) => Text(
-        formatDuration(position),
-        style: Theme.of(context)
-            .textTheme
-            .labelSmall
-            ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+    final style = Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        );
+    return SizedBox(
+      width: 48,
+      child: ValueListenableBuilder<Duration>(
+        valueListenable: player.positionNotifier,
+        builder: (_, position, __) => Text(
+          formatDuration(position),
+          textAlign: TextAlign.right,
+          maxLines: 1,
+          softWrap: false,
+          style: style,
+        ),
       ),
     );
   }
@@ -260,12 +283,19 @@ class _DurationLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final duration = context.select<PlayerService, Duration>((p) => p.duration);
-    return Text(
-      formatDuration(duration),
-      style: Theme.of(context)
-          .textTheme
-          .labelSmall
-          ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+    final style = Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        );
+    return SizedBox(
+      width: 48,
+      child: Text(
+        formatDuration(duration),
+        textAlign: TextAlign.left,
+        maxLines: 1,
+        softWrap: false,
+        style: style,
+      ),
     );
   }
 }
@@ -682,8 +712,8 @@ class _MarqueeTextState extends State<MarqueeText> {
 }
 
 /// 底栏歌曲信息（标题 + 艺术家）。
-/// 点击 = 开/收全屏歌词（与封面按钮一致，对齐原项目：两者都 setLyricsOpen(!prev)）；
-/// 右键 = 跳转艺术家 / 专辑 / 歌曲信息。
+/// 点击 = 开/收全屏歌词（无论有无歌曲均统一 `np.toggle()`，对齐原项目 `setLyricsOpen(!prev)`）；
+/// 有歌曲时右键 = 跳转艺术家 / 专辑 / 歌曲信息。
 class _FooterInfoButton extends StatelessWidget {
   const _FooterInfoButton({
     required this.song,
@@ -691,20 +721,26 @@ class _FooterInfoButton extends StatelessWidget {
     required this.open,
   });
 
-  final Song song;
+  final Song? song;
   final VoidCallback onTap;
   final bool open;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = song;
+    final title = s == null ? kIdleTrackTitle : s.title;
+    final artist = s == null ? kIdleTrackArtist : s.artist;
     return Tooltip(
-      message: open ? '收起全屏歌词' : '打开全屏歌词（右键可跳转艺术家 / 专辑）',
+      message: open
+          ? '收起全屏歌词'
+          : (s == null ? '打开全屏歌词' : '打开全屏歌词（右键可跳转艺术家 / 专辑）'),
       waitDuration: const Duration(milliseconds: 600),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
-        onSecondaryTapDown: (d) => _menu(context, d.globalPosition),
+        onSecondaryTapDown:
+            s == null ? null : (d) => _menu(context, s, d.globalPosition),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
           child: Column(
@@ -712,13 +748,13 @@ class _FooterInfoButton extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               MarqueeText(
-                text: song.title,
+                text: title,
                 style: theme.textTheme.titleSmall
                     ?.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 2),
               MarqueeText(
-                text: song.artist,
+                text: artist,
                 style: theme.textTheme.bodySmall
                     ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
               ),
@@ -729,7 +765,7 @@ class _FooterInfoButton extends StatelessWidget {
     );
   }
 
-  Future<void> _menu(BuildContext context, Offset position) async {
+  Future<void> _menu(BuildContext context, Song s, Offset position) async {
     final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
     final value = await showMenu<String>(
       context: context,
@@ -753,11 +789,11 @@ class _FooterInfoButton extends StatelessWidget {
     );
     switch (value) {
       case 'artist':
-        AppNav.openArtist(song.primaryArtist);
+        AppNav.openArtist(s.primaryArtist);
       case 'album':
-        AppNav.openAlbum(song.albumKey);
+        AppNav.openAlbum(s.albumKey);
       case 'info':
-        AppNav.openTrackInfo(song);
+        AppNav.openTrackInfo(s);
     }
   }
 }
@@ -867,7 +903,10 @@ class _EqPanel extends StatelessWidget {
                 ),
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
-                  child: Text('试验性合成频谱（mpv_audio_kit 待接入）',
+                  child: Text(
+                      player.engine.supportsSpectrum
+                          ? 'libmpv 实时 FFT 音频频谱'
+                          : '合成频谱预览',
                       style: theme.textTheme.labelSmall
                           ?.copyWith(color: scheme.onSurfaceVariant)),
                 ),

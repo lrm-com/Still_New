@@ -236,6 +236,371 @@ static void lyrics_method_call_cb(FlMethodChannel* channel,
   }
 }
 
+// ---------------------------------------------------------------------------
+// 主进程 D-Bus MPRIS2 系统媒体控制（`org.mpris.MediaPlayer2.still`）
+// ---------------------------------------------------------------------------
+static const gchar kMprisXml[] =
+    "<node>"
+    "  <interface name='org.mpris.MediaPlayer2'>"
+    "    <method name='Raise'/>"
+    "    <method name='Quit'/>"
+    "    <property name='CanQuit' type='b' access='read'/>"
+    "    <property name='CanRaise' type='b' access='read'/>"
+    "    <property name='HasTrackList' type='b' access='read'/>"
+    "    <property name='Identity' type='s' access='read'/>"
+    "    <property name='DesktopEntry' type='s' access='read'/>"
+    "    <property name='SupportedUriSchemes' type='as' access='read'/>"
+    "    <property name='SupportedMimeTypes' type='as' access='read'/>"
+    "  </interface>"
+    "  <interface name='org.mpris.MediaPlayer2.Player'>"
+    "    <method name='Next'/>"
+    "    <method name='Previous'/>"
+    "    <method name='Pause'/>"
+    "    <method name='PlayPause'/>"
+    "    <method name='Stop'/>"
+    "    <method name='Play'/>"
+    "    <method name='Seek'><arg direction='in' name='Offset' type='x'/></method>"
+    "    <method name='SetPosition'>"
+    "      <arg direction='in' name='TrackId' type='o'/>"
+    "      <arg direction='in' name='Position' type='x'/>"
+    "    </method>"
+    "    <signal name='Seeked'><arg name='Position' type='x'/></signal>"
+    "    <property name='PlaybackStatus' type='s' access='read'/>"
+    "    <property name='LoopStatus' type='s' access='readwrite'/>"
+    "    <property name='Rate' type='d' access='readwrite'/>"
+    "    <property name='Shuffle' type='b' access='readwrite'/>"
+    "    <property name='Metadata' type='a{sv}' access='read'/>"
+    "    <property name='Volume' type='d' access='readwrite'/>"
+    "    <property name='Position' type='x' access='read'/>"
+    "    <property name='MinimumRate' type='d' access='read'/>"
+    "    <property name='MaximumRate' type='d' access='read'/>"
+    "    <property name='CanGoNext' type='b' access='read'/>"
+    "    <property name='CanGoPrevious' type='b' access='read'/>"
+    "    <property name='CanPlay' type='b' access='read'/>"
+    "    <property name='CanPause' type='b' access='read'/>"
+    "    <property name='CanSeek' type='b' access='read'/>"
+    "    <property name='CanControl' type='b' access='read'/>"
+    "  </interface>"
+    "</node>";
+
+struct MprisState {
+  gboolean has_track = FALSE;
+  gint64 track_no = 0;
+  gchar* title = nullptr;
+  gchar* artist = nullptr;
+  gchar* album = nullptr;
+  gchar* art_url = nullptr;
+  gint64 duration_us = 0;
+  gint64 position_us = 0;
+  gchar* playback_status = nullptr;
+  gchar* loop_status = nullptr;
+  gboolean shuffle = FALSE;
+  gdouble volume = 1.0;
+};
+
+static MprisState g_mpris_state;
+static GDBusNodeInfo* g_mpris_node_info = nullptr;
+static GDBusConnection* g_mpris_conn = nullptr;
+static guint g_mpris_owner_id = 0;
+static FlMethodChannel* g_mpris_channel = nullptr;
+
+static GVariant* mpris_build_metadata() {
+  GVariantBuilder b;
+  g_variant_builder_init(&b, G_VARIANT_TYPE("a{sv}"));
+  if (!g_mpris_state.has_track) {
+    g_variant_builder_add(
+        &b, "{sv}", "mpris:trackid",
+        g_variant_new_object_path("/org/mpris/MediaPlayer2/TrackList/NoTrack"));
+    return g_variant_builder_end(&b);
+  }
+  g_autofree gchar* path = g_strdup_printf(
+      "/org/mpris/MediaPlayer2/Track/%" G_GINT64_FORMAT,
+      g_mpris_state.track_no > 0 ? g_mpris_state.track_no : 1);
+  g_variant_builder_add(&b, "{sv}", "mpris:trackid",
+                        g_variant_new_object_path(path));
+  g_variant_builder_add(&b, "{sv}", "mpris:length",
+                        g_variant_new_int64(g_mpris_state.duration_us));
+  g_variant_builder_add(
+      &b, "{sv}", "xesam:title",
+      g_variant_new_string(g_mpris_state.title ? g_mpris_state.title : "Still"));
+  g_variant_builder_add(
+      &b, "{sv}", "xesam:album",
+      g_variant_new_string(g_mpris_state.album ? g_mpris_state.album : ""));
+
+  GVariantBuilder artists;
+  g_variant_builder_init(&artists, G_VARIANT_TYPE("as"));
+  g_variant_builder_add(
+      &artists, "s", g_mpris_state.artist ? g_mpris_state.artist : "");
+  g_variant_builder_add(&b, "{sv}", "xesam:artist",
+                        g_variant_builder_end(&artists));
+
+  if (g_mpris_state.art_url != nullptr && g_mpris_state.art_url[0] != '\0') {
+    g_variant_builder_add(&b, "{sv}", "mpris:artUrl",
+                          g_variant_new_string(g_mpris_state.art_url));
+  }
+  return g_variant_builder_end(&b);
+}
+
+static void mpris_invoke_dart(const gchar* method, FlValue* arg) {
+  if (g_mpris_channel == nullptr) return;
+  fl_method_channel_invoke_method(g_mpris_channel, method, arg, nullptr,
+                                  nullptr, nullptr);
+}
+
+static void mpris_dbus_method_call(GDBusConnection*, const gchar*, const gchar*,
+                                   const gchar* interface_name,
+                                   const gchar* method_name,
+                                   GVariant* parameters,
+                                   GDBusMethodInvocation* invocation,
+                                   gpointer) {
+  if (g_strcmp0(interface_name, "org.mpris.MediaPlayer2") == 0) {
+    if (g_strcmp0(method_name, "Raise") == 0) {
+      mpris_invoke_dart("raise", nullptr);
+    } else if (g_strcmp0(method_name, "Quit") == 0) {
+      mpris_invoke_dart("quit", nullptr);
+    }
+    g_dbus_method_invocation_return_value(invocation, nullptr);
+    return;
+  }
+
+  if (g_strcmp0(method_name, "Play") == 0) {
+    mpris_invoke_dart("play", nullptr);
+  } else if (g_strcmp0(method_name, "Pause") == 0) {
+    mpris_invoke_dart("pause", nullptr);
+  } else if (g_strcmp0(method_name, "PlayPause") == 0) {
+    mpris_invoke_dart("playPause", nullptr);
+  } else if (g_strcmp0(method_name, "Next") == 0) {
+    mpris_invoke_dart("next", nullptr);
+  } else if (g_strcmp0(method_name, "Previous") == 0) {
+    mpris_invoke_dart("previous", nullptr);
+  } else if (g_strcmp0(method_name, "Stop") == 0) {
+    mpris_invoke_dart("stop", nullptr);
+  } else if (g_strcmp0(method_name, "Seek") == 0) {
+    gint64 offset = 0;
+    g_variant_get(parameters, "(x)", &offset);
+    g_autoptr(FlValue) val = fl_value_new_int(offset);
+    mpris_invoke_dart("seek", val);
+  } else if (g_strcmp0(method_name, "SetPosition") == 0) {
+    const gchar* track_id = nullptr;
+    gint64 pos = 0;
+    g_variant_get(parameters, "(&ox)", &track_id, &pos);
+    g_autoptr(FlValue) val = fl_value_new_int(pos);
+    mpris_invoke_dart("setPosition", val);
+  }
+  g_dbus_method_invocation_return_value(invocation, nullptr);
+}
+
+static GVariant* mpris_dbus_get_property(GDBusConnection*, const gchar*,
+                                         const gchar*,
+                                         const gchar* interface_name,
+                                         const gchar* prop, GError**,
+                                         gpointer) {
+  if (g_strcmp0(interface_name, "org.mpris.MediaPlayer2") == 0) {
+    if (g_strcmp0(prop, "CanQuit") == 0 || g_strcmp0(prop, "CanRaise") == 0) {
+      return g_variant_new_boolean(TRUE);
+    }
+    if (g_strcmp0(prop, "HasTrackList") == 0) {
+      return g_variant_new_boolean(FALSE);
+    }
+    if (g_strcmp0(prop, "Identity") == 0) {
+      return g_variant_new_string("Still");
+    }
+    if (g_strcmp0(prop, "DesktopEntry") == 0) {
+      return g_variant_new_string("still");
+    }
+    if (g_strcmp0(prop, "SupportedUriSchemes") == 0 ||
+        g_strcmp0(prop, "SupportedMimeTypes") == 0) {
+      GVariantBuilder b;
+      g_variant_builder_init(&b, G_VARIANT_TYPE("as"));
+      return g_variant_builder_end(&b);
+    }
+    return nullptr;
+  }
+
+  if (g_strcmp0(prop, "PlaybackStatus") == 0) {
+    return g_variant_new_string(
+        g_mpris_state.playback_status ? g_mpris_state.playback_status : "Stopped");
+  }
+  if (g_strcmp0(prop, "LoopStatus") == 0) {
+    return g_variant_new_string(
+        g_mpris_state.loop_status ? g_mpris_state.loop_status : "None");
+  }
+  if (g_strcmp0(prop, "Rate") == 0 || g_strcmp0(prop, "MinimumRate") == 0 ||
+      g_strcmp0(prop, "MaximumRate") == 0) {
+    return g_variant_new_double(1.0);
+  }
+  if (g_strcmp0(prop, "Shuffle") == 0) {
+    return g_variant_new_boolean(g_mpris_state.shuffle);
+  }
+  if (g_strcmp0(prop, "Metadata") == 0) {
+    return mpris_build_metadata();
+  }
+  if (g_strcmp0(prop, "Volume") == 0) {
+    return g_variant_new_double(g_mpris_state.volume);
+  }
+  if (g_strcmp0(prop, "Position") == 0) {
+    return g_variant_new_int64(g_mpris_state.position_us);
+  }
+  if (g_strcmp0(prop, "CanGoNext") == 0 ||
+      g_strcmp0(prop, "CanGoPrevious") == 0 ||
+      g_strcmp0(prop, "CanPlay") == 0 || g_strcmp0(prop, "CanPause") == 0 ||
+      g_strcmp0(prop, "CanSeek") == 0 || g_strcmp0(prop, "CanControl") == 0) {
+    return g_variant_new_boolean(TRUE);
+  }
+  return nullptr;
+}
+
+static gboolean mpris_dbus_set_property(GDBusConnection*, const gchar*,
+                                        const gchar*, const gchar*,
+                                        const gchar* prop, GVariant* value,
+                                        GError**, gpointer) {
+  if (g_strcmp0(prop, "LoopStatus") == 0) {
+    g_autoptr(FlValue) v = fl_value_new_string(g_variant_get_string(value, nullptr));
+    mpris_invoke_dart("setLoopStatus", v);
+  } else if (g_strcmp0(prop, "Shuffle") == 0) {
+    g_autoptr(FlValue) v = fl_value_new_bool(g_variant_get_boolean(value));
+    mpris_invoke_dart("setShuffle", v);
+  } else if (g_strcmp0(prop, "Volume") == 0) {
+    g_autoptr(FlValue) v = fl_value_new_float(g_variant_get_double(value));
+    mpris_invoke_dart("setVolume", v);
+  }
+  return TRUE;
+}
+
+static const GDBusInterfaceVTable kMprisVTable = {
+    mpris_dbus_method_call, mpris_dbus_get_property, mpris_dbus_set_property,
+    {nullptr}};
+
+static void mpris_on_bus_acquired(GDBusConnection* connection, const gchar*,
+                                  gpointer) {
+  g_mpris_conn = connection;
+  if (g_mpris_node_info == nullptr) return;
+  for (int i = 0; g_mpris_node_info->interfaces[i] != nullptr; ++i) {
+    g_dbus_connection_register_object(
+        connection, "/org/mpris/MediaPlayer2", g_mpris_node_info->interfaces[i],
+        &kMprisVTable, nullptr, nullptr, nullptr);
+  }
+}
+
+static void mpris_emit_properties_changed(gboolean seeked) {
+  if (g_mpris_conn == nullptr) return;
+  GVariantBuilder changed;
+  g_variant_builder_init(&changed, G_VARIANT_TYPE("a{sv}"));
+  g_variant_builder_add(
+      &changed, "{sv}", "PlaybackStatus",
+      g_variant_new_string(
+          g_mpris_state.playback_status ? g_mpris_state.playback_status : "Stopped"));
+  g_variant_builder_add(
+      &changed, "{sv}", "LoopStatus",
+      g_variant_new_string(
+          g_mpris_state.loop_status ? g_mpris_state.loop_status : "None"));
+  g_variant_builder_add(&changed, "{sv}", "Shuffle",
+                        g_variant_new_boolean(g_mpris_state.shuffle));
+  g_variant_builder_add(&changed, "{sv}", "Volume",
+                        g_variant_new_double(g_mpris_state.volume));
+  g_variant_builder_add(&changed, "{sv}", "Metadata", mpris_build_metadata());
+
+  GVariantBuilder invalidated;
+  g_variant_builder_init(&invalidated, G_VARIANT_TYPE("as"));
+
+  g_dbus_connection_emit_signal(
+      g_mpris_conn, nullptr, "/org/mpris/MediaPlayer2",
+      "org.freedesktop.DBus.Properties", "PropertiesChanged",
+      g_variant_new("(sa{sv}as)", "org.mpris.MediaPlayer2.Player", &changed,
+                    &invalidated),
+      nullptr);
+
+  if (seeked) {
+    g_dbus_connection_emit_signal(
+        g_mpris_conn, nullptr, "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player", "Seeked",
+        g_variant_new("(x)", g_mpris_state.position_us), nullptr);
+  }
+}
+
+static const gchar* fl_map_str(FlValue* map, const gchar* key,
+                               const gchar* fallback) {
+  FlValue* v = fl_value_lookup_string(map, key);
+  return (v != nullptr && fl_value_get_type(v) == FL_VALUE_TYPE_STRING)
+             ? fl_value_get_string(v)
+             : fallback;
+}
+
+static void mpris_method_call_cb(FlMethodChannel*, FlMethodCall* call,
+                                 gpointer) {
+  const gchar* name = fl_method_call_get_name(call);
+  FlValue* args = fl_method_call_get_args(call);
+  g_autoptr(FlMethodResponse) response = nullptr;
+
+  if (g_strcmp0(name, "init") == 0) {
+    if (g_mpris_node_info == nullptr) {
+      g_mpris_node_info = g_dbus_node_info_new_for_xml(kMprisXml, nullptr);
+    }
+    if (g_mpris_owner_id == 0 && g_mpris_node_info != nullptr) {
+      g_mpris_owner_id = g_bus_own_name(
+          G_BUS_TYPE_SESSION, "org.mpris.MediaPlayer2.still",
+          G_BUS_NAME_OWNER_FLAGS_NONE, mpris_on_bus_acquired, nullptr, nullptr,
+          nullptr, nullptr);
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (g_strcmp0(name, "updateState") == 0 && args != nullptr &&
+             fl_value_get_type(args) == FL_VALUE_TYPE_MAP) {
+    FlValue* has_track = fl_value_lookup_string(args, "hasTrack");
+    g_mpris_state.has_track =
+        has_track != nullptr && fl_value_get_type(has_track) == FL_VALUE_TYPE_BOOL
+            ? fl_value_get_bool(has_track)
+            : FALSE;
+    FlValue* track_no = fl_value_lookup_string(args, "trackNo");
+    g_mpris_state.track_no =
+        track_no != nullptr && fl_value_get_type(track_no) == FL_VALUE_TYPE_INT
+            ? fl_value_get_int(track_no)
+            : 0;
+    g_free(g_mpris_state.title);
+    g_mpris_state.title = g_strdup(fl_map_str(args, "title", ""));
+    g_free(g_mpris_state.artist);
+    g_mpris_state.artist = g_strdup(fl_map_str(args, "artist", ""));
+    g_free(g_mpris_state.album);
+    g_mpris_state.album = g_strdup(fl_map_str(args, "album", ""));
+    g_free(g_mpris_state.art_url);
+    g_mpris_state.art_url = g_strdup(fl_map_str(args, "artUrl", ""));
+    g_free(g_mpris_state.playback_status);
+    g_mpris_state.playback_status =
+        g_strdup(fl_map_str(args, "playbackStatus", "Stopped"));
+    g_free(g_mpris_state.loop_status);
+    g_mpris_state.loop_status = g_strdup(fl_map_str(args, "loopStatus", "None"));
+
+    FlValue* dur = fl_value_lookup_string(args, "durationUs");
+    if (dur != nullptr && fl_value_get_type(dur) == FL_VALUE_TYPE_INT) {
+      g_mpris_state.duration_us = fl_value_get_int(dur);
+    }
+    FlValue* pos = fl_value_lookup_string(args, "positionUs");
+    if (pos != nullptr && fl_value_get_type(pos) == FL_VALUE_TYPE_INT) {
+      g_mpris_state.position_us = fl_value_get_int(pos);
+    }
+    FlValue* shuf = fl_value_lookup_string(args, "shuffle");
+    if (shuf != nullptr && fl_value_get_type(shuf) == FL_VALUE_TYPE_BOOL) {
+      g_mpris_state.shuffle = fl_value_get_bool(shuf);
+    }
+    FlValue* vol = fl_value_lookup_string(args, "volume");
+    if (vol != nullptr && fl_value_get_type(vol) == FL_VALUE_TYPE_FLOAT) {
+      g_mpris_state.volume = fl_value_get_float(vol);
+    }
+    FlValue* seeked_val = fl_value_lookup_string(args, "seeked");
+    gboolean seeked =
+        seeked_val != nullptr &&
+        fl_value_get_type(seeked_val) == FL_VALUE_TYPE_BOOL &&
+        fl_value_get_bool(seeked_val);
+
+    mpris_emit_properties_changed(seeked);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else {
+    response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+  }
+
+  g_autoptr(GError) error = nullptr;
+  fl_method_call_respond(call, response, &error);
+}
+
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
@@ -368,6 +733,12 @@ static void my_application_activate(GApplication* application) {
   } else {
     desktop_multi_window_plugin_set_window_created_callback(
         [](FlPluginRegistry* registry) { fl_register_plugins(registry); });
+    g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+    g_mpris_channel = fl_method_channel_new(
+        fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+        "still/mpris", FL_METHOD_CODEC(codec));
+    fl_method_channel_set_method_call_handler(
+        g_mpris_channel, mpris_method_call_cb, nullptr, nullptr);
     gtk_widget_grab_focus(GTK_WIDGET(view));
   }
 }

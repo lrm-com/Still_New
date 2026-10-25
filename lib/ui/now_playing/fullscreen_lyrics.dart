@@ -16,25 +16,31 @@ import 'lyric_dialogs.dart';
 import 'lyrics_view.dart';
 import 'now_playing_controller.dart';
 
-const double kFooterHeight = 94;
-const double kStageTop = 64;
+const double kFooterHeight = kShellFooterHeight;
+const double kStageTop = kShellStageTop;
 
 /// 全屏歌词覆盖层（不是新路由）。底栏在它下面常驻，HUD 隐藏时底栏一起淡出。
 class FullscreenLyrics extends StatelessWidget {
-  const FullscreenLyrics({super.key});
+  const FullscreenLyrics({
+    super.key,
+    this.shellSize,
+    this.openAnimation,
+  });
+
+  final Size? shellSize;
+  final Animation<double>? openAnimation;
 
   @override
   Widget build(BuildContext context) {
     final np = context.watch<NowPlayingController>();
     final settings = context.watch<SettingsService>();
     final player = context.watch<PlayerService>();
-    final size = MediaQuery.sizeOf(context);
+    final size = (shellSize != null && !shellSize!.isEmpty)
+        ? shellSize!
+        : MediaQuery.sizeOf(context);
     final song = player.current;
-
-    // 舞台区域（上方 HUD 与下方底栏之间）
-    final stage = Rect.fromLTWH(
-        0, kStageTop, size.width, (size.height - kStageTop - kFooterHeight).clamp(120.0, 4000.0));
-    WidgetsBinding.instance.addPostFrameCallback((_) => np.updateStage(stage));
+    final lyricsRect = np.lyricsRectFor(size);
+    final titleRect = np.titleRectFor(size);
 
     final hud = np.hudVisible;
     final compactHud = size.width < 760;
@@ -52,7 +58,7 @@ class FullscreenLyrics extends StatelessWidget {
       _HudButton(
         icon: Icons.copy_rounded,
         tooltip: '复制歌词',
-        disabled: !player.hasLyrics,
+        disabled: song != null && !player.hasLyrics,
         onTap: () => showLyricCopyDialog(context),
       ),
       _HudButton(
@@ -100,10 +106,10 @@ class FullscreenLyrics extends StatelessWidget {
             AnimatedPositioned(
               duration: const Duration(milliseconds: 360),
               curve: Curves.easeOutCubic,
-              left: np.lyricsRect.left,
-              top: np.lyricsRect.top,
-              width: np.lyricsRect.width,
-              height: np.lyricsRect.height,
+              left: lyricsRect.left,
+              top: lyricsRect.top,
+              width: lyricsRect.width,
+              height: lyricsRect.height,
               child: RepaintBoundary(
                 child: AnimatedOpacity(
                   duration: const Duration(milliseconds: 260),
@@ -124,12 +130,15 @@ class FullscreenLyrics extends StatelessWidget {
 
             // ---------------- 歌名 / 艺术家 / 专辑 ----------------
             AnimatedPositioned(
-              duration: const Duration(milliseconds: 420),
+              duration: const Duration(milliseconds: 360),
               curve: Curves.easeOutCubic,
-              left: np.titleRect.left,
-              top: np.titleRect.top,
-              width: np.titleRect.width,
-              child: _TitleBlock(layout: settings.lyricsLayout),
+              left: titleRect.left,
+              top: titleRect.top,
+              width: titleRect.width,
+              child: _TitleBlock(
+                layout: settings.lyricsLayout,
+                openAnimation: openAnimation,
+              ),
             ),
 
             // ---------------- 顶部 HUD：收起 + 四种模式 ----------------
@@ -516,8 +525,12 @@ class _Background extends StatelessWidget {
 }
 
 class _TitleBlock extends StatelessWidget {
-  const _TitleBlock({required this.layout});
+  const _TitleBlock({
+    required this.layout,
+    this.openAnimation,
+  });
   final LyricsLayout layout;
+  final Animation<double>? openAnimation;
 
   @override
   Widget build(BuildContext context) {
@@ -525,55 +538,95 @@ class _TitleBlock extends StatelessWidget {
     final np = context.read<NowPlayingController>();
     final song = player.current;
     final theme = Theme.of(context);
-    if (song == null) return const SizedBox.shrink();
 
-    final center = layout == LyricsLayout.cover ||
-        layout == LyricsLayout.mixVertical;
+    final center = layout == LyricsLayout.cover;
     final big = layout != LyricsLayout.lyrics;
+    final titleText = song?.title ?? kIdleTrackTitle;
+    final albumText = song?.album ?? kIdleTrackAlbum;
 
-    return Column(
+    Widget content = Column(
       crossAxisAlignment:
           center ? CrossAxisAlignment.center : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          song.title,
+          titleText,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           textAlign: center ? TextAlign.center : TextAlign.start,
-          style: (big ? theme.textTheme.headlineMedium : theme.textTheme.titleMedium)
-              ?.copyWith(fontWeight: FontWeight.w900),
+          style:
+              (big ? theme.textTheme.headlineMedium : theme.textTheme.headlineSmall)
+                  ?.copyWith(fontWeight: FontWeight.w900),
         ),
         const SizedBox(height: 6),
         Wrap(
           alignment: center ? WrapAlignment.center : WrapAlignment.start,
+          crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 6,
           runSpacing: 2,
           children: [
-            Icon(Icons.person_rounded, size: 16,
-                color: theme.colorScheme.onSurfaceVariant),
-            for (final a in song.artists)
-              _Link(
-                text: a,
-                onTap: () {
-                  np.close();
-                  AppNav.openArtist(a);
-                },
+            Icon(Icons.person_rounded,
+                size: 16, color: theme.colorScheme.onSurfaceVariant),
+            if (song != null)
+              for (final a in song.artists)
+                _Link(
+                  text: a,
+                  onTap: () {
+                    np.close();
+                    AppNav.openArtist(a);
+                  },
+                )
+            else
+              Text(
+                kIdleTrackArtist,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             const SizedBox(width: 4),
-            Icon(Icons.album_rounded, size: 16,
-                color: theme.colorScheme.onSurfaceVariant),
-            _Link(
-              text: song.album,
-              onTap: () {
-                np.close();
-                AppNav.openAlbum(song.albumKey);
-              },
-            ),
+            Icon(Icons.album_rounded,
+                size: 16, color: theme.colorScheme.onSurfaceVariant),
+            if (song != null)
+              _Link(
+                text: albumText,
+                onTap: () {
+                  np.close();
+                  AppNav.openAlbum(song.albumKey);
+                },
+              )
+            else
+              Text(
+                albumText,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
           ],
         ),
       ],
     );
+
+    final anim = openAnimation;
+    if (anim != null) {
+      content = AnimatedBuilder(
+        animation: anim,
+        builder: (_, child) {
+          final p = anim.value;
+          return Transform.translate(
+            offset: Offset(-(1 - p) * 28.0, (1 - p) * 26.0),
+            child: Opacity(
+              opacity: p.clamp(0.0, 1.0),
+              child: child,
+            ),
+          );
+        },
+        child: content,
+      );
+    }
+
+    return content;
   }
 }
 

@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show Icons, IconData;
+import 'package:path/path.dart' as p;
 
 import '../core/cover_accent.dart';
 import '../models/models.dart';
@@ -74,6 +75,7 @@ class PlayerService extends ChangeNotifier {
       _duration == Duration.zero ? (_current?.duration ?? Duration.zero) : _duration;
   bool get playing => _playing;
   PlayMode get mode => _mode;
+  double get volume => _settings.muted ? 0 : _settings.volume;
   int get sampleRate =>
       (_current?.sampleRate ?? 0) > 0 ? _current!.sampleRate : (_engine?.sampleRate ?? 0);
 
@@ -257,12 +259,25 @@ class PlayerService extends ChangeNotifier {
     await _loadLyrics(token: _playToken);
   }
 
+  Future<void> play() async {
+    if (_current == null) {
+      if (_queue.isNotEmpty) return _playAt(0);
+      return;
+    }
+    if (!_playing) await _engine?.play();
+  }
+
+  Future<void> pause() async {
+    if (_current == null || !_playing) return;
+    await _engine?.pause();
+  }
+
   Future<void> toggle() async {
     if (_current == null) {
       if (_queue.isNotEmpty) return _playAt(0);
       return;
     }
-    _playing ? await _engine!.pause() : await _engine!.play();
+    _playing ? await pause() : await play();
   }
 
   /// 停止播放（对齐原项目底栏的「停止」按钮）

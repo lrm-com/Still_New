@@ -138,6 +138,7 @@ VAR_TO_CLASS = {
     "library": "LibraryService",
     "playlists": "PlaylistService",
     "playlistService": "PlaylistService",
+    "np": "NowPlayingController",
 }
 CALL_RE = re.compile(r"(?<![\w.])(" + "|".join(VAR_TO_CLASS) + r")\.(\w+)")
 
@@ -287,9 +288,29 @@ def check_static_members() -> None:
 
 
 check_static_members()
+
+# ------------------------------- 8. 命名空间前缀（`math.` / `p.` / `ui.`）是否声明
+PREFIX_IMPORTS = {
+    "math": ("dart:math",),
+    "p": ("package:path/path.dart",),
+    "ui": ("dart:ui",),
+}
+for path in DART_FILES:
+    raw = path.read_text(encoding="utf-8")
+    src = strip_noise(raw)
+    for prefix, allowed_pkgs in PREFIX_IMPORTS.items():
+        # 仅检查形如 `p.extension(` / `math.max(` 的调用，排除局部变量 `final p = ...; p.value`
+        calls = re.findall(rf"(?<![\w.])\b{prefix}\.(\w+)\s*\(", src)
+        if not calls:
+            continue
+        has_as = bool(re.search(rf"import\s+'[^']+'\s+as\s+{prefix}\s*;", raw))
+        has_local = bool(re.search(rf"\b(?:final|var|const|Duration|Offset|PlayerService|AudioParams)\s+{prefix}\b|\(\s*[\w<>?,\s]*\b{prefix}\s*[,)]", src))
+        if not has_as and not has_local:
+            report(path, f"调用了 `{prefix}.{calls[0]}(...)` 但未声明 `import ... as {prefix};`")
+
 if problems:
     print(f"\n发现 {len(problems)} 个问题：")
     for p in problems:
         print("  ✗", p)
     sys.exit(1)
-print("✓ 未发现问题（含类名.成员 静态访问校验）")
+print("✓ 未发现问题（含类名.成员 与 前缀 import 校验）")
