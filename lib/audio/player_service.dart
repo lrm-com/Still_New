@@ -10,7 +10,6 @@ import '../models/models.dart';
 import '../services/lyrics_service.dart';
 import '../services/settings_service.dart';
 import 'audio_engine.dart';
-import 'media_kit_engine.dart';
 import 'mpv_kit_engine.dart';
 
 /// 播放模式（对齐原项目 PlayMode）
@@ -102,19 +101,18 @@ class PlayerService extends ChangeNotifier {
     _subs.clear();
     await _engine?.dispose();
 
-    // 优先真 FFT 引擎，失败回落到 MediaKit（无原生库/低 Flutter 时）
-    AudioEngine? candidate;
+    final engine = MpvKitEngine();
     try {
-      candidate = MpvKitEngine();
-      await candidate.init();
-    } catch (_) {
+      await engine.init();
+      _engine = engine;
+    } catch (e) {
       try {
-        await candidate?.dispose();
-      } catch (_) {}
-      candidate = null;
+        await engine.dispose();
+      } catch (_) {
+        // Initialization may fail before the native player has been created.
+      }
+      rethrow;
     }
-    _engine = candidate ?? MediaKitEngine();
-    if (candidate == null) await _engine!.init();
     await _engine!.setVolume(_settings.muted ? 0 : _settings.volume);
     await _engine!.setSpeed(_settings.playbackRate);
     await applyEq();

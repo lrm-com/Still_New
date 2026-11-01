@@ -769,14 +769,6 @@ class _SettingsPageState extends State<SettingsPage> {
                               peakHold: settings.spectrumPeakHold,
                             ),
                           ),
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: Text(
-                              '试验性合成频谱已启用；mpv_audio_kit 接入后替换为真实 FFT。',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant),
-                            ),
-                          ),
                         ],
                       ),
                     ),

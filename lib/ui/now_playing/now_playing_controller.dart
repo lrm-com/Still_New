@@ -42,6 +42,8 @@ class NowPlayingController extends ChangeNotifier {
   LyricsLayout get layout => _settings.lyricsLayout;
 
   /// 该状态下底栏封面槽位是否让位给全屏封面
+  final footerVacancy = ValueNotifier<double>(0);
+
   bool get footerSlotTakenOver => _open && layout.takesFooterCoverSlot;
 
   // ---------------------------------------------------------------- 固定几何
@@ -56,7 +58,7 @@ class NowPlayingController extends ChangeNotifier {
     final h = _shellSize.height;
     final fallbackH = h > 120 ? h : 820.0;
     return Rect.fromLTWH(
-      footerCoverInset,
+      _shellSize.width < 900 ? 8 : footerCoverInset,
       fallbackH - footerCoverTopOffset,
       footerCoverSize,
       footerCoverSize,
@@ -257,6 +259,7 @@ class NowPlayingController extends ChangeNotifier {
 
   @override
   void dispose() {
+    footerVacancy.dispose();
     HardwareKeyboard.instance.removeHandler(_handleKey);
     _hudTimer?.cancel();
     super.dispose();

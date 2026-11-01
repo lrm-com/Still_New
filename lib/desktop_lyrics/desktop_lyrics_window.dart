@@ -803,6 +803,8 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
                                   cover: _cover,
                                   playing: _playing,
                                   locked: _locked,
+                                  showTranslation: _showTranslation,
+                                  hasTranslation: _lines.any((line) => line.hasTranslation),
                                   canDrag: !_locked && _canDriveWindow,
                                   onCommand: _send,
                                   onDragEnd: _reportGeometry,
@@ -857,6 +859,8 @@ class _DesktopLyricTopBar extends StatelessWidget {
     required this.cover,
     required this.playing,
     required this.locked,
+    required this.showTranslation,
+    required this.hasTranslation,
     required this.canDrag,
     required this.onCommand,
     required this.onDragEnd,
@@ -868,6 +872,8 @@ class _DesktopLyricTopBar extends StatelessWidget {
   final String? cover;
   final bool playing;
   final bool locked;
+  final bool showTranslation;
+  final bool hasTranslation;
   final bool canDrag;
   final void Function(String method, [dynamic args]) onCommand;
   final VoidCallback onDragEnd;
@@ -913,6 +919,8 @@ class _DesktopLyricTopBar extends StatelessWidget {
                 bottom: 0,
                 child: _WindowControls(
                   locked: locked,
+                  showTranslation: showTranslation,
+                  hasTranslation: hasTranslation,
                   onCommand: onCommand,
                 ),
               ),
@@ -1046,7 +1054,10 @@ class _PlaybackControls extends StatelessWidget {
 }
 
 class _WindowControls extends StatelessWidget {
-  const _WindowControls({required this.locked, required this.onCommand});
+  const _WindowControls({required this.locked, required this.showTranslation,
+    required this.hasTranslation, required this.onCommand});
+  final bool showTranslation;
+  final bool hasTranslation;
   final bool locked;
   final void Function(String method, [dynamic args]) onCommand;
 
@@ -1061,6 +1072,15 @@ class _WindowControls extends StatelessWidget {
             iconSize: 16,
             active: locked,
             onTap: () => onCommand('lock-toggle'),
+          ),
+          const SizedBox(width: 6),
+          _TopBarButton(
+            icon: Icons.translate_rounded,
+            tooltip: !hasTranslation ? '当前歌曲无翻译' : showTranslation ? '隐藏翻译' : '显示翻译',
+            size: 28,
+            iconSize: 16,
+            active: hasTranslation && showTranslation,
+            onTap: hasTranslation ? () => onCommand('translation-toggle') : null,
           ),
           const SizedBox(width: 6),
           _TopBarButton(
@@ -1095,7 +1115,7 @@ class _TopBarButton extends StatefulWidget {
 
   final IconData icon;
   final String tooltip;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final double size;
   final double iconSize;
   final Color? background;
@@ -1114,7 +1134,7 @@ class _TopBarButtonState extends State<_TopBarButton> {
       message: widget.tooltip,
       waitDuration: const Duration(milliseconds: 350),
       child: MouseRegion(
-        cursor: SystemMouseCursors.click,
+        cursor: widget.onTap == null ? SystemMouseCursors.basic : SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
         child: GestureDetector(
@@ -1137,7 +1157,8 @@ class _TopBarButtonState extends State<_TopBarButton> {
             child: Icon(
               widget.icon,
               size: widget.iconSize,
-              color: widget.active ? const Color(0xFF7DD3FC) : Colors.white,
+              color: widget.onTap == null ? Colors.white38
+                  : widget.active ? const Color(0xFF7DD3FC) : Colors.white,
             ),
           ),
         ),

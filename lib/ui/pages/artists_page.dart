@@ -53,7 +53,7 @@ class _ArtistsPageState extends State<ArtistsPage> {
         ),
         Expanded(
           child: artists.isEmpty
-              ? const EmptyHint(icon: Icons.mic_none_rounded, text: '没有艺术家')
+              ? const EmptyHint(icon: Icons.people_alt_outlined, text: '没有艺术家')
               : LayoutBuilder(builder: (context, constraints) {
                   if (constraints.maxWidth < 1) {
                     return const SizedBox.shrink();

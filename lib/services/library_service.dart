@@ -20,6 +20,14 @@ class LibraryService extends ChangeNotifier {
   final Map<String, Artist> _artists = {};
   final Map<String, FolderNode> _folderRoots = {};
 
+  Future<void> _scanTail = Future<void>.value();
+
+  Future<void> _serializeScan(Future<void> Function() action) {
+    final next = _scanTail.then((_) => action());
+    _scanTail = next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return next;
+  }
+
   bool _scanning = false;
   ScanProgress _progress = const ScanProgress(done: 0, total: 0);
   bool _ready = false;
@@ -166,7 +174,10 @@ class LibraryService extends ChangeNotifier {
     await _persist();
   }
 
-  Future<void> refreshSongFromFile(String path) async {
+  Future<void> refreshSongFromFile(String path) =>
+      _serializeScan(() => _refreshSongFromFile(path));
+
+  Future<void> _refreshSongFromFile(String path) async {
     final norm = p.normalize(path);
     final scanner = MediaScanner(coverCacheDir: _coverDir);
     final song = await scanner.readFile(norm, previous: _songsByPath[norm]);
@@ -177,7 +188,10 @@ class LibraryService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> rescan({bool force = false}) async {
+  Future<void> rescan({bool force = false}) =>
+      _serializeScan(() => _rescan(force: force));
+
+  Future<void> _rescan({bool force = false}) async {
     if (_scanning) return;
     _scanning = true;
     _progress = const ScanProgress(done: 0, total: 0);

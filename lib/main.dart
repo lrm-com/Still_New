@@ -5,7 +5,6 @@ import 'dart:math' as math;
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
-import 'package:media_kit/media_kit.dart';
 import 'package:mpv_audio_kit/mpv_audio_kit.dart';
 import 'package:provider/provider.dart';
 import 'package:screen_retriever/screen_retriever.dart';
@@ -79,10 +78,7 @@ Future<void> main(List<String> args) async {
     return;
   }
 
-  MediaKit.ensureInitialized();
-  try {
-    MpvAudioKit.ensureInitialized();
-  } catch (_) {}
+  // Native library initialization is handled below with a visible failure state.
   await AppLog.init();
   await windowManager.ensureInitialized();
 
@@ -161,7 +157,23 @@ Future<void> main(List<String> args) async {
 
   await library.init();
   await playlists.init();
-  await player.init();
+  try {
+    MpvAudioKit.ensureInitialized();
+    await player.init();
+  } catch (e, stack) {
+    AppLog.write('[Audio] 初始化失败: $e\n$stack');
+    runApp(MaterialApp(
+      home: Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: SelectableText('音频引擎初始化失败，请检查原生库安装。\n$e'),
+          ),
+        ),
+      ),
+    ));
+    return;
+  }
 
   // 托盘 + Windows 任务栏缩略图按钮 / 进度
   await DesktopIntegration.instance.init(player, settings);

@@ -127,7 +127,7 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
       children: [
         PageHeader(
           title: '音轨信息',
-          showBack: true,
+
           padding: const EdgeInsets.fromLTRB(28, 20, 28, 4),
           titleStyle: theme.textTheme.displaySmall?.copyWith(
             fontSize: narrowHeader ? 30 : 42,

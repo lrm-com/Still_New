@@ -52,15 +52,6 @@ class AlbumPage extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.arrow_back_rounded),
-                    onPressed: () => Navigator.of(context).maybePop(),
-                  ),
-                  const Spacer(),
-                ],
-              ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 6, 18, 10),
                 child: Row(

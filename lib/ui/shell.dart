@@ -28,15 +28,15 @@ import 'widgets/bottom_bar.dart';
 import 'widgets/cover_art.dart';
 
 enum MainSection {
-  songs('歌曲', Icons.piano_rounded),
-  artists('艺术家', Icons.mic_rounded),
+  songs('歌曲', Icons.music_note_rounded),
+  artists('艺术家', Icons.people_alt_rounded),
   albums('专辑', Icons.album_rounded),
   folders('文件夹', Icons.folder_rounded),
   // 原项目侧栏只有六项（歌曲 / 艺术家 / 专辑 / 文件夹 / 音乐库 / 设置）；
   // 歌单网格、不可读音轨不占侧栏位置，分别从「我的歌单」分区、
   // 标题栏警告进入。
   playlists('歌单', Icons.queue_music_rounded, inNav: false),
-  library('音乐库', Icons.video_library_rounded),
+  library('音乐库', Icons.library_music_rounded),
   unreadable('不可读文件', Icons.report_gmailerrorred_rounded, inNav: false),
   settings('设置', Icons.settings_rounded);
 
@@ -131,6 +131,7 @@ class _AppShellState extends State<AppShell> {
                             color: scheme.surface,
                             child: Navigator(
                               key: AppNav.key,
+                              observers: [AppNav.observer],
                               onGenerateRoute: (routeSettings) {
                                 if (routeSettings.name == '/eq') {
                                   return MaterialPageRoute(
@@ -221,6 +222,11 @@ class _AppShellState extends State<AppShell> {
 
           // ---------- 4. 共享封面（四个落点之间位移） ----------
           const CoverLayer(),
+          if (np.isOpen)
+            Positioned(
+              top: 0, left: 0, right: 0,
+              child: ColoredBox(color: scheme.surface, child: const _TitleBar()),
+            ),
             ],
           );
         },
@@ -304,6 +310,17 @@ class _TitleBar extends StatelessWidget {
             ] else
               const SizedBox(width: 8),
 
+            ValueListenableBuilder<bool>(
+              valueListenable: AppNav.canGoBack,
+              builder: (context, canPop, _) {
+                final np = context.watch<NowPlayingController>();
+                return IconButton(
+                  tooltip: '返回',
+                  icon: const Icon(Icons.arrow_back_rounded),
+                  onPressed: np.isOpen ? np.close : canPop ? AppNav.pop : null,
+                );
+              },
+            ),
             // 扫描进度
             if (library.scanning && !compact)
               _TitleChip(

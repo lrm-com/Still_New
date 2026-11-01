@@ -12,7 +12,7 @@ class PageHeader extends StatelessWidget {
     this.count,
     this.actions = const [],
     this.playTargets,
-    this.showBack = false,
+
     this.subtitle,
     this.padding = const EdgeInsets.fromLTRB(32, 18, 24, 8),
     this.titleStyle,
@@ -22,7 +22,7 @@ class PageHeader extends StatelessWidget {
   final int? count;
   final List<Widget> actions;
   final List<Song>? playTargets;
-  final bool showBack;
+
   final Widget? subtitle;
   final EdgeInsetsGeometry padding;
   final TextStyle? titleStyle;
@@ -38,14 +38,6 @@ class PageHeader extends StatelessWidget {
         children: [
           Row(
             children: [
-              if (showBack)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: IconButton(
-                    icon: const Icon(Icons.arrow_back_rounded),
-                    onPressed: () => Navigator.of(context).maybePop(),
-                  ),
-                ),
               // 标题区整体吃掉剩余宽度（右侧操作按原始宽度排布），
               // 否则 Spacer 会跟标题抢空间，把「无法读取的音轨」截成「无法读取…」
               Expanded(

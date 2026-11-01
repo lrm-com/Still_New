@@ -5,7 +5,6 @@
 list(APPEND FLUTTER_PLUGIN_LIST
   desktop_drop
   desktop_multi_window
-  media_kit_libs_windows_audio
   mpv_audio_kit
   screen_retriever
   tray_manager
@@ -14,8 +13,6 @@ list(APPEND FLUTTER_PLUGIN_LIST
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST
-  jni
-  smtc_windows
 )
 
 set(PLUGIN_BUNDLED_LIBRARIES)

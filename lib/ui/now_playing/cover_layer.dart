@@ -36,13 +36,22 @@ class _CoverLayerState extends State<CoverLayer>
   Size? _lastShellSize;
 
   CoverPlacement? _pending;
+  CoverPlacement? _pendingFrom;
   bool _scheduled = false;
+  double _vacancyFrom = 0;
+  double _vacancyTo = 0;
+  NowPlayingController? _np;
+  bool _syncing = false;
 
   @override
   void initState() {
     super.initState();
     _ctrl = AnimationController(vsync: this, duration: kCoverMoveDuration);
     _curved = CurvedAnimation(parent: _ctrl, curve: kCoverMoveCurve);
+    _ctrl.addListener(() {
+      if (_syncing) return;
+      _np?.footerVacancy.value = ui.lerpDouble(_vacancyFrom, _vacancyTo, _curved.value)!;
+    });
   }
 
   @override
@@ -77,6 +86,7 @@ class _CoverLayerState extends State<CoverLayer>
     // 窗口尺寸变化：立即吸附到新几何，绝不保留旧槽位/旧舞台。
     if (sizeChanged) {
       _pending = null;
+      _pendingFrom = null;
       _ctrl
         ..stop()
         ..value = 1;
@@ -101,7 +111,7 @@ class _CoverLayerState extends State<CoverLayer>
     }
 
     final progress = _curved.value;
-    _from = CoverPlacement(
+    _pendingFrom = CoverPlacement(
       rect: _ctrl.isAnimating ? _lerpRect(_from!.rect, _to!.rect, progress) : _to!.rect,
       radius: _ctrl.isAnimating
           ? ui.lerpDouble(_from!.radius, _to!.radius, progress)!
@@ -122,6 +132,8 @@ class _CoverLayerState extends State<CoverLayer>
       final next = _pending;
       if (next == null || !mounted) return;
       _pending = null;
+      _from = _pendingFrom ?? _from;
+      _pendingFrom = null;
       if (_from!.rect == next.rect &&
           _from!.radius == next.radius &&
           _from!.elevation == next.elevation) {
@@ -129,6 +141,8 @@ class _CoverLayerState extends State<CoverLayer>
         return;
       }
       _to = next;
+      _vacancyFrom = _np!.footerVacancy.value;
+      _vacancyTo = _np!.footerSlotTakenOver ? 1 : 0;
       _ctrl
         ..value = 0
         ..forward();
@@ -140,6 +154,7 @@ class _CoverLayerState extends State<CoverLayer>
   @override
   Widget build(BuildContext context) {
     final np = context.watch<NowPlayingController>();
+    _np = np;
     // 订阅窗口尺寸：窗口 resize 时 CoverLayer 必须重建，不能依赖 const 短路。
     final shellSize = MediaQuery.sizeOf(context);
     final cover = context.select<PlayerService, String?>(
@@ -147,12 +162,22 @@ class _CoverLayerState extends State<CoverLayer>
     );
     final scheme = Theme.of(context).colorScheme;
 
+    _syncing = true;
     _syncPlacement(
       np.placement,
       isOpen: np.isOpen,
       layout: np.layout,
       shellSize: shellSize,
     );
+    _syncing = false;
+    if (!_ctrl.isAnimating && _pending == null) {
+      _vacancyFrom = _vacancyTo = np.footerSlotTakenOver ? 1 : 0;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_ctrl.isAnimating && _pending == null) {
+          np.footerVacancy.value = _vacancyTo;
+        }
+      });
+    }
 
     if (_from == null || _to == null) {
       return const SizedBox.shrink();

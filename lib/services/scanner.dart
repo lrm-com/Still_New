@@ -2,11 +2,12 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
-import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/models.dart';
 import 'audio_probe.dart';
+import 'app_log.dart';
+import 'cover_cache.dart';
 
 const kAudioExtensions = <String>{
   '.mp3', '.flac', '.wav', '.m4a', '.aac', '.ogg', '.opus',
@@ -38,7 +39,6 @@ class MediaScanner {
     return _materialize(
       raw.first,
       previous: previous,
-      overwriteCover: true,
     );
   }
 
@@ -137,18 +137,17 @@ class MediaScanner {
   Future<Song> _materialize(
     _RawTrack raw, {
     Song? previous,
-    bool overwriteCover = false,
   }) async {
     String? coverPath;
     if (raw.picture != null && raw.picture!.isNotEmpty) {
-      final key = Song.albumKeyOf(
-          raw.album, raw.albumArtist.isEmpty ? raw.artist : raw.albumArtist);
-      final name = md5.convert(key.codeUnits).toString();
-      final file = File(p.join(coverCacheDir.path, '$name.img'));
-      if (overwriteCover || !await file.exists()) {
-        await file.writeAsBytes(raw.picture!, flush: false);
+      try {
+        coverPath = await CoverCache.store(coverCacheDir, raw.picture!);
+      } on FileSystemException catch (e) {
+        // Cover failures must not discard successfully probed audio metadata.
+        AppLog.write('[CoverCache] ${raw.path}: $e');
+        final old = previous?.coverPath;
+        if (old != null && await File(old).exists()) coverPath = old;
       }
-      coverPath = file.path;
     } else {
       // 回退：同目录下的封面图（对齐原项目 COVER_NAMES）
       const coverNames = [

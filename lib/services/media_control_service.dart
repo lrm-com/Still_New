@@ -2,169 +2,125 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:smtc_windows/smtc_windows.dart';
+import 'package:flutter/services.dart';
 
 import '../audio/player_service.dart';
+import 'app_log.dart';
 
-/// 系统媒体传输控制（SMTC）。
-///
-/// Windows：接入 System Media Transport Controls —— 媒体键、
-/// Win+G 覆盖层、锁屏/音量浮层里的「正在播放」卡片都会显示曲目信息与封面，
-/// 并可从系统侧控制 播放 / 暂停 / 上一首 / 下一首 / 停止 / 进度。
-/// 其它平台当前为空实现。
+/// Windows SMTC: native file-stream artwork and bidirectional seek requests.
 class MediaControlService {
   MediaControlService._();
-  static final MediaControlService instance = MediaControlService._();
-
-  SMTCWindows? _smtc;
+  static final instance = MediaControlService._();
+  static const _channel = MethodChannel('still/media_controls');
   PlayerService? _player;
-  StreamSubscription<PressedButton>? _buttonSub;
-  Timer? _timelineTimer;
-  String _lastTrackKey = '';
-  bool? _lastPlaying;
-
-  bool get _supported => !kIsWeb && Platform.isWindows;
+  Timer? _timer;
+  bool _ready = false;
+  bool _updating = false;
+  bool _dirty = false;
+  String? _lastTrackKey;
+  String? _lastStatus;
 
   Future<void> init(PlayerService player) async {
+    if (kIsWeb || !Platform.isWindows) return;
     _player = player;
-    if (!_supported) return;
+    _channel.setMethodCallHandler(_onCommand);
     try {
-      // smtc_windows 1.1.0 的 Rust 桥接由 flutter_rust_bridge 2.11.1 生成；
-      // pubspec 已直接钉住 2.11.1，否则这里会抛 codegen version 断言。
-      await SMTCWindows.initialize();
-      final smtc = SMTCWindows(
-        enabled: true,
-        config: const SMTCConfig(
-          playEnabled: true,
-          pauseEnabled: true,
-          prevEnabled: true,
-          nextEnabled: true,
-          stopEnabled: true,
-          fastForwardEnabled: false,
-          rewindEnabled: false,
-        ),
-      );
-      _smtc = smtc;
-      _buttonSub = smtc.buttonPressStream.listen(
-        _onButton,
-        onError: (Object e) => debugPrint('[SMTC] button stream error: $e'),
-      );
-      player.addListener(_onPlayerChanged);
-      _timelineTimer = Timer.periodic(
-        const Duration(seconds: 1),
-        (_) => _updateTimeline(),
-      );
-      _onPlayerChanged(force: true);
-      debugPrint('[SMTC] 已接入系统媒体控制');
+      await _channel.invokeMethod<void>('init');
+      _ready = true;
+      player.addListener(_onChanged);
+      _timer = Timer.periodic(const Duration(seconds: 1), (_) => _onChanged());
+      _onChanged();
     } catch (e) {
-      _smtc = null;
-      debugPrint('[SMTC] 初始化失败（系统媒体控制降级）：$e');
+      AppLog.write('[SMTC] 初始化失败: $e');
     }
   }
 
-  void _onButton(PressedButton button) {
+  Future<void> _onCommand(MethodCall call) async {
     final player = _player;
-    if (player == null) return;
-    switch (button) {
-      case PressedButton.play:
-      case PressedButton.pause:
-        player.toggle();
-      case PressedButton.next:
-        player.next();
-      case PressedButton.previous:
-        player.previous();
-      case PressedButton.stop:
-        player.stop();
-      default:
-        break;
-    }
-  }
-
-  void _onPlayerChanged({bool force = false}) {
-    final smtc = _smtc;
-    final player = _player;
-    if (smtc == null || player == null) return;
-
-    final song = player.current;
-    final trackKey = song == null
-        ? ''
-        : '${song.path}|${song.coverPath ?? ''}|${song.title}|${song.artist}|${song.album}';
-
-    if (force || trackKey != _lastTrackKey) {
-      _lastTrackKey = trackKey;
-      if (song == null) {
-        _run(smtc.clearMetadata, 'clearMetadata');
-      } else {
-        String? thumbnail;
-        final cover = song.coverPath;
-        if (cover != null && cover.isNotEmpty && File(cover).existsSync()) {
-          try {
-            thumbnail = Uri.file(cover).toString();
-          } catch (_) {}
+    if (!_ready || player == null) return;
+    switch (call.method) {
+      case 'play':
+        if (!player.playing) await player.toggle();
+      case 'pause':
+        if (player.playing) await player.toggle();
+      case 'next':
+        await player.next();
+      case 'previous':
+        await player.previous();
+      case 'stop':
+        await player.stop();
+      case 'seek':
+        final ms = call.arguments;
+        if (ms is int && player.current != null && player.duration > Duration.zero) {
+          await player.seek(Duration(milliseconds:
+              ms.clamp(0, player.duration.inMilliseconds).toInt()));
         }
-        _run(
-          () => smtc.updateMetadata(MusicMetadata(
-            title: song.title,
-            album: song.album,
-            albumArtist:
-                song.albumArtist.isEmpty ? song.artist : song.albumArtist,
-            artist: song.artist,
-            thumbnail: thumbnail,
-          )),
-          'updateMetadata',
-        );
+    }
+    _onChanged();
+  }
+
+  // Serialize channel updates so rapid track changes cannot publish stale artwork.
+  // Cache keys are committed only on success; the timer retries transient failures.
+  void _onChanged() {
+    if (!_ready) return;
+    _dirty = true;
+    if (!_updating) unawaited(_flush());
+  }
+
+  Future<void> _flush() async {
+    _updating = true;
+    try {
+      while (_dirty && _ready) {
+        _dirty = false;
+        final player = _player!;
+        final song = player.current;
+        final key = song == null ? ''
+            : '${song.path}|${song.coverPath}|${song.title}|${song.artist}|${song.album}|${song.albumArtist}';
+        if (key != _lastTrackKey) {
+          if (song == null) {
+            await _channel.invokeMethod<void>('clear');
+          } else {
+            final cover = song.coverPath;
+            await _channel.invokeMethod<void>('metadata', {
+              'title': song.title,
+              'artist': song.artist,
+              'album': song.album,
+              'albumArtist': song.albumArtist.isEmpty ? song.artist : song.albumArtist,
+              'cover': cover != null && File(cover).existsSync() ? cover : '',
+            });
+          }
+          _lastTrackKey = key;
+        }
+        final status = song == null ? 'stopped' : player.playing ? 'playing' : 'paused';
+        if (status != _lastStatus) {
+          await _channel.invokeMethod<void>('status', status);
+          _lastStatus = status;
+        }
+        final duration = player.duration.inMilliseconds;
+        if (song != null && duration > 0) {
+          await _channel.invokeMethod<void>('timeline', {
+            'duration': duration,
+            'position': player.position.inMilliseconds.clamp(0, duration).toInt(),
+          });
+        }
       }
+    } catch (e) {
+      AppLog.write('[SMTC] 更新失败（下次同步重试）: $e');
+    } finally {
+      _updating = false;
     }
-
-    final playing = player.current != null && player.playing;
-    if (force || playing != _lastPlaying) {
-      _lastPlaying = playing;
-      _run(
-        () => smtc.setPlaybackStatus(player.current == null
-            ? PlaybackStatus.stopped
-            : (playing ? PlaybackStatus.playing : PlaybackStatus.paused)),
-        'setPlaybackStatus',
-      );
-    }
-    _updateTimeline();
-  }
-
-  void _updateTimeline() {
-    final smtc = _smtc;
-    final player = _player;
-    if (smtc == null || player == null) return;
-    final song = player.current;
-    if (song == null) return;
-    final durationMs = player.duration.inMilliseconds;
-    if (durationMs <= 0) return;
-    _run(
-      () => smtc.updateTimeline(PlaybackTimeline(
-        startTimeMs: 0,
-        endTimeMs: durationMs,
-        positionMs: player.position.inMilliseconds.clamp(0, durationMs).toInt(),
-      )),
-      'updateTimeline',
-    );
-  }
-
-  void _run(Future<void> Function() action, String label) {
-    unawaited(action().catchError((Object e) {
-      debugPrint('[SMTC] $label 失败：$e');
-    }));
   }
 
   void dispose() {
-    _buttonSub?.cancel();
-    _buttonSub = null;
-    _timelineTimer?.cancel();
-    _timelineTimer = null;
-    _player?.removeListener(_onPlayerChanged);
+    _ready = false;
+    _timer?.cancel();
+    _player?.removeListener(_onChanged);
     _player = null;
-    final smtc = _smtc;
-    _smtc = null;
-    if (smtc != null) {
-      unawaited(smtc.disableSmtc().catchError((_) {}));
-      unawaited(smtc.dispose());
+    _channel.setMethodCallHandler(null);
+    if (!kIsWeb && Platform.isWindows) {
+      unawaited(_channel.invokeMethod<void>('disable').catchError((Object e) {
+        AppLog.write('[SMTC] 停用失败: $e');
+      }));
     }
   }
 }

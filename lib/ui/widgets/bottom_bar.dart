@@ -184,17 +184,13 @@ class _FooterInfoArea extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final song = context.select<PlayerService, Song?>((player) => player.current);
-    final covered = context.select<NowPlayingController, bool>(
-      (controller) => controller.footerSlotTakenOver,
-    );
     final isOpen = context.select<NowPlayingController, bool>(
       (controller) => controller.isOpen,
     );
     final np = context.read<NowPlayingController>();
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    // 封面槽始终占位（CoverLayer 画真封面）；信息区无论有无歌曲都可点“开”全屏，
-    // 关仅由标题/艺术家承担，封面点击从不关闭（CoverLayer 已改 open-only）。
+    // 信息区与共享封面使用同一动画进度，开合中途反向也保持连续。
     return SizedBox(
       width: width,
       child: Stack(
@@ -204,13 +200,15 @@ class _FooterInfoArea extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: SizedBox(width: 56, height: 56),
           ),
-          AnimatedPositioned(
-            duration: kCoverMoveDuration,
-            curve: kCoverMoveCurve,
-            left: covered ? 0 : 68,
-            right: 0,
-            top: 0,
-            bottom: 0,
+          ValueListenableBuilder<double>(
+            valueListenable: np.footerVacancy,
+            builder: (_, vacancy, child) => Positioned(
+              left: 68 * (1 - vacancy),
+              right: 0,
+              top: 0,
+              bottom: 0,
+              child: child,
+            ),
             child: song == null
                 ? _IdleInfoButton(
                     theme: theme,
@@ -943,12 +941,6 @@ class _EqPanel extends StatelessWidget {
                   style: settings.spectrumStyle,
                   smoothing: settings.spectrumSmoothing,
                   peakHold: settings.spectrumPeakHold,
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text('试验性合成频谱（mpv_audio_kit 待接入）',
-                      style: theme.textTheme.labelSmall
-                          ?.copyWith(color: scheme.onSurfaceVariant)),
                 ),
               ],
             ),

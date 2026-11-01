@@ -53,18 +53,6 @@ class _ArtistPageState extends State<ArtistPage>
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
-            child: Row(
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.arrow_back_rounded),
-                  onPressed: () => Navigator.of(context).maybePop(),
-                ),
-                const Spacer(),
-              ],
-            ),
-          ),
-          Padding(
             padding: const EdgeInsets.fromLTRB(42, 6, 42, 0),
             child: Row(
               children: [
