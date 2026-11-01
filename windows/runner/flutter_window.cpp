@@ -1,6 +1,7 @@
 #include "flutter_window.h"
 
 #include <optional>
+#include <flutter/standard_method_codec.h>
 
 #include <screen_retriever/screen_retriever_plugin.h>
 #include <window_manager/window_manager_plugin.h>
@@ -45,6 +46,9 @@ bool FlutterWindow::OnCreate() {
     RegisterDesktopLyricsPlugins(flutter_controller_->engine());
   } else {
     RegisterPlugins(flutter_controller_->engine());
+    tray_recovery_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+        flutter_controller_->engine()->messenger(), "still/tray_recovery",
+        &flutter::StandardMethodCodec::GetInstance());
     media_controls_ = std::make_unique<MediaControls>(
         flutter_controller_->engine()->messenger(), GetHandle());
   }
@@ -62,6 +66,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  tray_recovery_.reset();
   media_controls_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -74,6 +79,10 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  static const UINT taskbar_created = RegisterWindowMessage(L"TaskbarCreated");
+  if (message == taskbar_created && tray_recovery_) {
+    tray_recovery_->InvokeMethod("explorer-restarted", nullptr);
+  }
   if (message == MediaControls::kMessage && media_controls_) {
     media_controls_->Dispatch();
     return 0;

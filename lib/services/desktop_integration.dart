@@ -1,7 +1,9 @@
 import 'dart:io';
+import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter/services.dart' show PlatformException, MethodChannel;
+import 'package:path/path.dart' as p;
 import 'package:tray_manager/tray_manager.dart';
 
 import '../desktop_lyrics/desktop_lyrics_controller.dart';
@@ -24,6 +26,41 @@ class DesktopIntegration with TrayListener {
 
   PlayerService? _player;
   bool _ready = false;
+  bool _installingTray = false;
+  bool _disposed = false;
+  Timer? _trayRetry;
+  int _retryCount = 0;
+  static const _trayChannel = MethodChannel('still/tray_recovery');
+
+  Future<void> restoreTray() async {
+    if (_disposed || _installingTray) return;
+    _installingTray = true;
+    try {
+      final icon = Platform.isWindows
+          ? p.join(p.dirname(Platform.resolvedExecutable), 'data', 'flutter_assets', 'assets', 'tray.ico')
+          : 'assets/tray.png';
+      AppLog.write('[tray] 注册图标: $icon');
+      if (Platform.isWindows && !File(icon).existsSync()) {
+        throw FileSystemException('托盘图标资源不存在', icon);
+      }
+      await trayManager.setIcon(icon);
+      trayAvailable = true;
+      _retryCount = 0;
+      _trayRetry?.cancel();
+      try { await trayManager.setToolTip('$kAppName $kAppVersion'); } catch (_) {}
+      await _rebuildMenu();
+      AppLog.write('[tray] 图标及菜单已注册');
+    } catch (e, stack) {
+      AppLog.write('[tray] 注册失败: $e\n$stack');
+      // Menu failure does not mean an already registered icon disappeared.
+      if (!trayAvailable && _retryCount < 5 && !_disposed) {
+        _retryCount++;
+        _trayRetry?.cancel();
+        _trayRetry = Timer(Duration(seconds: _retryCount * 2), () => unawaited(restoreTray()));
+      }
+    } finally { _installingTray = false; }
+  }
+
 
   /// 托盘图标是否真的注册成功。
   /// 没有托盘还把窗口藏起来 = 用户再也找不回来（GNOME 默认就没有托盘）。
@@ -38,34 +75,25 @@ class DesktopIntegration with TrayListener {
   SettingsService? _settings;
 
   Future<void> init(PlayerService player, [SettingsService? settings]) async {
-    if (_ready) return;
+    if (_ready) {
+      if (!trayAvailable) await restoreTray();
+      return;
+    }
     _player = player;
     _settings = settings;
     _ready = true;
 
     trayManager.addListener(this);
-    // 三步分别 try-catch：Linux 的 tray_manager 未实现 setToolTip，
-    // 以前合并在一个 try 里，一抛异常会把后面的右键菜单初始化也带崩（托盘整个哑掉）。
-    try {
-      await trayManager.setIcon(
-        Platform.isWindows ? 'assets/tray.ico' : 'assets/tray.png',
-      );
-      trayAvailable = true;
-    } catch (e) {
-      trayAvailable = false;
-      AppLog.write('[tray] 设置图标失败（将禁用「最小化到托盘」）：$e');
+    if (_isWindows) {
+      _trayChannel.setMethodCallHandler((call) async {
+        if (call.method == 'explorer-restarted') {
+          trayAvailable = false;
+          _retryCount = 0;
+          await restoreTray();
+        }
+      });
     }
-    try {
-      await trayManager.setToolTip('$kAppName $kAppVersion');
-    } catch (e) {
-      // Linux: UnimplementedError —— 属预期，静默失败即可
-      debugPrint('[tray] 该平台不支持 tooltip：$e');
-    }
-    try {
-      await _rebuildMenu();
-    } catch (e) {
-      debugPrint('[tray] 右键菜单初始化失败：$e');
-    }
+    await restoreTray();
 
     player.addListener(_sync);
     await _sync();
@@ -127,7 +155,9 @@ class DesktopIntegration with TrayListener {
     final key = '${song?.path}|${player.playing}';
     if (key != _lastThumbKey) {
       _lastThumbKey = key;
-      await _rebuildMenu();
+      try { await _rebuildMenu(); } catch (e) {
+        AppLog.write('[tray] 更新菜单失败: $e');
+      }
       try {
         await trayManager.setToolTip(
           song == null ? 'Still' : trackTitle,
@@ -280,6 +310,9 @@ class DesktopIntegration with TrayListener {
   }
 
   void dispose() {
+    _disposed = true;
+    _trayRetry?.cancel();
+    if (_isWindows) _trayChannel.setMethodCallHandler(null);
     _player?.removeListener(_sync);
     trayManager.removeListener(this);
     trayManager.destroy();

@@ -10,8 +10,9 @@ import '../../models/models.dart';
 import '../../services/settings_service.dart';
 import '../nav.dart';
 import '../widgets/spectrum.dart';
+import '../widgets/hud_visibility.dart';
+import '../pages/settings_page.dart' show FullscreenLyricsSettingsPanel;
 import '../widgets/popover.dart';
-import '../widgets/still_slider.dart';
 import 'lyric_dialogs.dart';
 import 'lyrics_view.dart';
 import 'now_playing_controller.dart';
@@ -127,7 +128,9 @@ class FullscreenLyrics extends StatelessWidget {
               width: np.titleRect.width,
               // 入场时从下方 18px 滑入并淡入，与封面 360ms 同步；
               // 这样开关全屏时标题/艺术家不是“瞬间出现”。
-              child: TweenAnimationBuilder<double>(
+              child: HudVisibility(
+                visible: hud,
+                child: TweenAnimationBuilder<double>(
                 tween: Tween(begin: 0, end: 1),
                 duration: kCoverMoveDuration,
                 curve: kCoverMoveCurve,
@@ -139,6 +142,7 @@ class FullscreenLyrics extends StatelessWidget {
                   ),
                 ),
                 child: _TitleBlock(layout: settings.lyricsLayout),
+                ),
               ),
             ),
 
@@ -148,7 +152,7 @@ class FullscreenLyrics extends StatelessWidget {
               curve: Curves.easeOut,
               left: 0,
               right: 0,
-              top: hud ? 44 : 36,
+              top: hud ? 0 : -8,
               child: AnimatedOpacity(
                 duration: const Duration(milliseconds: 220),
                 opacity: hud ? 1 : 0,
@@ -158,6 +162,11 @@ class FullscreenLyrics extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
                     child: Row(
                       children: [
+                        _HudButton(
+                          icon: Icons.keyboard_arrow_down_rounded,
+                          tooltip: '收起全屏歌词',
+                          onTap: np.close,
+                        ),
                         const Spacer(),
                         for (final l in LyricsLayout.values) ...[
                           _HudButton(
@@ -259,198 +268,38 @@ class FullscreenLyrics extends StatelessWidget {
   }
 
   void _showLyricSettings(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        final s = ctx.watch<SettingsService>();
-        return AlertDialog(
-          title: const Text('歌词设置'),
-          content: SizedBox(
-            width: 520,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ListTile(
-                    title: const Text('歌词背景'),
-                    trailing: DropdownButton<LyricsBackgroundStyle>(
-                      value: s.lyricsBackgroundStyle,
-                      items: [
-                        for (final style in LyricsBackgroundStyle.values)
-                          DropdownMenuItem(value: style, child: Text(style.label)),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) s.lyricsBackgroundStyle = v;
-                      },
-                    ),
-                  ),
-                  if (s.lyricsBackgroundStyle == LyricsBackgroundStyle.cover) ...[
-                    SwitchListTile(
-                      title: const Text('封面背景模糊'),
-                      value: s.lyricBackgroundBlur,
-                      onChanged: (v) => s.lyricBackgroundBlur = v,
-                    ),
-                    _SliderRow(
-                      label: '背景模糊',
-                      value: s.lyricBackgroundBlurStrength,
-                      min: 0,
-                      max: 1,
-                      divisions: 10,
-                      format: (v) => '${(v * 100).round()}%',
-                      onChanged: (v) => s.lyricBackgroundBlurStrength = v,
-                    ),
-                  ],
-                  _SliderRow(
-                    label: '歌词字号',
-                    value: s.lyricFontSize,
-                    min: 18,
-                    max: 72,
-                    onChanged: (v) => s.lyricFontSize = v,
-                  ),
-                  _SliderRow(
-                    label: '翻译字号',
-                    value: s.lyricTranslationFontSize,
-                    min: 12,
-                    max: 48,
-                    onChanged: (v) => s.lyricTranslationFontSize = v,
-                  ),
-                  _SliderRow(
-                    label: '字重',
-                    value: s.lyricFontWeight.toDouble(),
-                    min: 400,
-                    max: 900,
-                    divisions: 5,
-                    onChanged: (v) => s.lyricFontWeight = (v / 100).round() * 100,
-                  ),
-                  _SliderRow(
-                    label: '当前行位置',
-                    value: s.lyricScrollPosition,
-                    min: 0.08,
-                    max: 0.78,
-                    format: (v) => '${(v * 100).round()}%',
-                    onChanged: (v) => s.lyricScrollPosition = v,
-                  ),
-                  _SliderRow(
-                    label: '左右边距 %',
-                    value: s.lyricSideOffset,
-                    min: 0,
-                    max: 36,
-                    format: (v) => '${v.round()}%',
-                    onChanged: (v) => s.lyricSideOffset = v,
-                  ),
-                  ListTile(
-                    title: const Text('对齐方式'),
-                    trailing: SegmentedButton<LyricPosition>(
-                      showSelectedIcon: false,
-                      segments: [
-                        for (final p in LyricPosition.values)
-                          ButtonSegment(value: p, label: Text(p.label)),
-                      ],
-                      selected: {s.lyricPosition},
-                      onSelectionChanged: (v) => s.lyricPosition = v.first,
-                    ),
-                  ),
-                  SwitchListTile(
-                    title: const Text('非当前行模糊'),
-                    value: s.lyricAutoBlur,
-                    onChanged: (v) => s.lyricAutoBlur = v,
-                  ),
-                  SwitchListTile(
-                    title: const Text('淡出效果'),
-                    value: s.lyricFadeEffect,
-                    onChanged: (v) => s.lyricFadeEffect = v,
-                  ),
-                  SwitchListTile(
-                    title: const Text('远景（非当前行缩小后移）'),
-                    value: s.lyricDistantView,
-                    onChanged: (v) => s.lyricDistantView = v,
-                  ),
-                  _SliderRow(
-                    label: '动效强度',
-                    value: s.lyricMotionIntensity,
-                    min: 0,
-                    max: 1,
-                    divisions: 10,
-                    format: (v) => '${(v * 100).round()}%',
-                    onChanged: (v) => s.lyricMotionIntensity = v,
-                  ),
-                  _SliderRow(
-                    label: 'HUD 隐藏',
-                    value: s.lyricHudHideDelayMs.toDouble(),
-                    min: 0,
-                    max: 10000,
-                    divisions: 20,
-                    format: (v) => v == 0 ? '不隐藏' : '${(v / 1000).toStringAsFixed(1)}s',
-                    onChanged: (v) => s.lyricHudHideDelayMs = (v / 500).round() * 500,
-                  ),
-                  SwitchListTile(
-                    title: const Text('逐字高亮（有逐字数据时）'),
-                    value: s.lyricWordAnimation == LyricWordAnimation.auto,
-                    onChanged: (v) => s.lyricWordAnimation =
-                        v ? LyricWordAnimation.auto : LyricWordAnimation.off,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                s.resetFullscreenLyrics();
-                context.read<NowPlayingController>().setLayout(LyricsLayout.mixHorizontal);
-              },
-              child: const Text('恢复默认'),
-            ),
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('完成')),
-          ],
-        );
-      },
-    );
+    showDialog(context: context, builder: (_) => const _LyricsSettingsDialog());
   }
 }
 
-class _SliderRow extends StatelessWidget {
-  const _SliderRow({
-    required this.label,
-    required this.value,
-    required this.min,
-    required this.max,
-    required this.onChanged,
-    this.divisions,
-    this.format,
-  });
-
-  final String label;
-  final double value;
-  final double min;
-  final double max;
-  final int? divisions;
-  final String Function(double)? format;
-  final ValueChanged<double> onChanged;
-
+class _LyricsSettingsDialog extends StatefulWidget {
+  const _LyricsSettingsDialog();
   @override
-  Widget build(BuildContext context) {
-    final display = format?.call(value) ?? value.toStringAsFixed(value < 3 ? 2 : 0);
-    return Row(
-      children: [
-        SizedBox(width: 110, child: Text(label)),
-        Expanded(
-          child: StillSlider(
-            min: min,
-            max: max,
-            divisions: divisions,
-            value: value.clamp(min, max).toDouble(),
-            label: display,
-            onChanged: onChanged,
-          ),
+  State<_LyricsSettingsDialog> createState() => _LyricsSettingsDialogState();
+}
+
+class _LyricsSettingsDialogState extends State<_LyricsSettingsDialog> {
+  final _scroll = ScrollController();
+  @override
+  void dispose() { _scroll.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('歌词设置'),
+    content: SizedBox(
+      width: 720,
+      height: MediaQuery.sizeOf(context).height * 0.65,
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+        child: Scrollbar(controller: _scroll, thumbVisibility: true,
+          thickness: 6,
+          child: SingleChildScrollView(controller: _scroll,
+            padding: const EdgeInsets.only(right: 24),
+            child: const FullscreenLyricsSettingsPanel()),
         ),
-        SizedBox(
-          width: 52,
-          child: Text(display, textAlign: TextAlign.right),
-        ),
-      ],
-    );
-  }
+      ),
+    ),
+    actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('完成'))],
+  );
 }
 
 class _Background extends StatelessWidget {

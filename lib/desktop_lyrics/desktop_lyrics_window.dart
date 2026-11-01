@@ -10,6 +10,7 @@ import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../models/models.dart';
+import '../core/lyric_clock.dart';
 import '../services/app_log.dart';
 import '../services/settings_service.dart';
 import '../ui/widgets/karaoke_text.dart';
@@ -21,11 +22,9 @@ import 'lyrics_native.dart';
 const Cubic kSPlayerLyricCurve = Cubic(0.55, 0.0, 0.1, 1.0);
 const Duration kSPlayerSwitchDuration = Duration(milliseconds: 600);
 
-/// SPlayer 同款 300ms 换行前瞻量（提前平滑启动上移过渡，而逐字扫动严格对齐精确毫秒节拍）
-const int kSPlayerLookaheadMs = 300;
+/// 行索引与逐字高亮使用相同的歌词时间，不提前切换当前行。
+const int kSPlayerLookaheadMs = 0;
 
-/// SPlayer 同款时钟校准阈值（误差 > 300ms 时重新对齐锚点，小偏差单调平滑保持不回跳）
-const int kSPlayerSyncThresholdMs = 300;
 
 double _revealSeconds = 3;
 
@@ -170,7 +169,7 @@ class DesktopLyricsWindow extends StatefulWidget {
 class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
     with SingleTickerProviderStateMixin, WindowListener {
   late final Ticker _ticker;
-  final Stopwatch _watch = Stopwatch();
+  final LyricClock _timeline = LyricClock();
   final ValueNotifier<Duration> _clock = ValueNotifier(Duration.zero);
 
   StreamSubscription<Map<String, dynamic>>? _sub;
@@ -200,8 +199,6 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
 
   // ---- 本地高精度播放时钟 ----
   bool _playing = false;
-  int _anchorPosMs = 0;
-  int _lastClockMs = 0;
   int _offsetMs = 0;
   double _rate = 1.0;
 
@@ -460,6 +457,7 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
   }
 
   void _applySyncMap(Map<String, dynamic> m, {bool forceSnap = false}) {
+    final oldOffset = _offsetMs;
     _playing = m['playing'] == true;
     _offsetMs = (m['offsetMs'] as num?)?.toInt() ?? _offsetMs;
     _rate = (m['rate'] as num?)?.toDouble() ?? _rate;
@@ -470,7 +468,7 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
           (DateTime.now().millisecondsSinceEpoch - sentAt).clamp(0, 120);
       rawPos += (transit * _rate).round();
     }
-    _reanchorClock(rawPos, forceSnap: forceSnap);
+    _reanchorClock(rawPos, forceSnap: forceSnap || oldOffset != _offsetMs);
   }
 
   void _applyLegacyMap(Map<String, dynamic> m) {
@@ -518,49 +516,24 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
   }
 
   void _reanchorClock(int rawPosMs, {bool forceSnap = false}) {
-    final targetMs = rawPosMs + _offsetMs;
-    final currentEst = _playing
-        ? _anchorPosMs + (_watch.elapsedMicroseconds * _rate / 1000).round()
-        : _lastClockMs;
-    final drift = (targetMs - currentEst).abs();
-
-    if (forceSnap || !_playing || drift > kSPlayerSyncThresholdMs) {
-      _anchorPosMs = targetMs;
-      _lastClockMs = targetMs;
-      _clock.value = Duration(milliseconds: targetMs);
-      _watch
-        ..reset()
-        ..start();
-      if (!_playing) _watch.stop();
-    } else {
-      // 小偏差平滑校准：重置基准但不允许视觉进度倒退
-      _anchorPosMs = targetMs;
-      _watch
-        ..reset()
-        ..start();
-      final smooth = math.max(_lastClockMs, targetMs);
-      _lastClockMs = smooth;
-      _clock.value = Duration(milliseconds: smooth);
-    }
+    _timeline.sync(positionMs: rawPosMs + _offsetMs,
+        playing: _playing, rate: _rate, force: forceSnap);
+    _clock.value = Duration(milliseconds: _timeline.positionMs);
   }
 
   void _syncTicker() {
     final shouldTick = _visible && _playing && _synced && _lines.isNotEmpty;
     if (shouldTick) {
-      if (!_watch.isRunning) _watch.start();
       if (!_ticker.isActive) _ticker.start();
     } else {
       if (_ticker.isActive) _ticker.stop();
-      if (_watch.isRunning) _watch.stop();
     }
   }
 
   void _onTick(Duration _) {
     if (!_visible || !_playing) return;
-    final ms =
-        _anchorPosMs + (_watch.elapsedMicroseconds * _rate / 1000).round();
-    if (ms == _lastClockMs) return;
-    _lastClockMs = ms;
+    final ms = _timeline.positionMs;
+    if (ms == _clock.value.inMilliseconds) return;
     _clock.value = Duration(milliseconds: ms);
   }
 
@@ -1880,7 +1853,7 @@ class _KaraokeOrPreviewLineState extends State<_KaraokeOrPreviewLine> {
           lift: 0,
           scale: 1.0,
           sweep: true,
-          preRoll: true,
+          preRoll: false,
           singleLine: true,
           enabled: widget.active ? widget.wordByWord : true,
           wordGap: wordGap,

@@ -14,9 +14,7 @@ const SliderComponentShape _m3ValueIndicatorShape =
 /// The footer seek bar in the original is a plain `<input type=range>` with
 /// 3px track and 0-sized thumb that spans edge-to-edge.
 ///
-/// 浮标只在本滑块被按下/拖动或键盘聚焦时显示；静止时不显示——这是原项目
-/// `md-slider` 的行为，也是 Flutter `ShowValueIndicator.onlyForDiscrete`
-/// 做不到的地方（后者对离散滑块静止时也会画）。
+/// 浮标锚定手柄，手柄悬停、拖动或键盘聚焦时显示；禁用和 EQ 不显示。
 class StillSlider extends StatefulWidget {
   const StillSlider({
     super.key,
@@ -51,6 +49,45 @@ class StillSlider extends StatefulWidget {
 
 class _StillSliderState extends State<StillSlider> {
   bool _dragging = false;
+  bool _hovered = false;
+  final _portal = OverlayPortalController();
+  final _link = LayerLink();
+  final _targetKey = GlobalKey();
+
+  void _updateBubble() {
+    final show = widget.showValueIndicator && widget.onChanged != null &&
+        widget.label != null && (_hovered || _dragging || _focused);
+    if (show) { _portal.show(); } else { _portal.hide(); }
+  }
+
+  @override
+  void didUpdateWidget(covariant StillSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _updateBubble();
+    });
+  }
+
+  double _handleX(double width) {
+    final inset = widget.compact ? 0.0 : 24.0;
+    final fraction = widget.max == widget.min ? 0.0 :
+        ((widget.value - widget.min) / (widget.max - widget.min)).clamp(0.0, 1.0);
+    final x = inset + (width - inset * 2).clamp(0.0, double.infinity) * fraction;
+    return (Directionality.of(context) == TextDirection.rtl ? width - x : x).toDouble();
+  }
+
+  void _hover(PointerEvent event) {
+    final box = _targetKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    final local = box.globalToLocal(event.position);
+    final hovered = (local.dx - _handleX(box.size.width)).abs() <= 22 &&
+        (local.dy - box.size.height / 2).abs() <= 24;
+    if (_hovered != hovered) {
+      _hovered = hovered;
+      _updateBubble();
+    }
+  }
+
   bool _focused = false;
   late final FocusNode _focusNode;
 
@@ -72,24 +109,67 @@ class _StillSliderState extends State<StillSlider> {
   void _onFocusChanged() {
     if (!mounted) return;
     final focused = _focusNode.hasFocus;
-    if (focused != _focused) setState(() => _focused = focused);
+    if (focused != _focused) {
+      setState(() => _focused = focused);
+      _updateBubble();
+    }
   }
 
   void _onStart(double value) {
     setState(() => _dragging = true);
+    _updateBubble();
     widget.onChangeStart?.call(value);
   }
 
   void _onEnd(double value) {
     setState(() => _dragging = false);
+    _updateBubble();
     widget.onChangeEnd?.call(value);
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => OverlayPortal(
+    controller: _portal,
+    overlayChildBuilder: (context) {
+      final box = _targetKey.currentContext!.findRenderObject() as RenderBox;
+      final scheme = Theme.of(context).colorScheme;
+      final x = _handleX(box.size.width);
+      final global = box.localToGlobal(Offset(x, 0));
+      final screen = MediaQuery.sizeOf(context);
+      final bubbleWidth = ((widget.label?.length ?? 0) * 7.5 + 24).clamp(40.0, 140.0).toDouble();
+      final left = (global.dx - bubbleWidth / 2).clamp(4.0,
+          (screen.width - bubbleWidth - 4).clamp(4.0, double.infinity)).toDouble();
+      final above = global.dy + box.size.height / 2 >= 52;
+      return Positioned(left: 0, top: 0, child: IgnorePointer(
+        child: CompositedTransformFollower(link: _link,
+          showWhenUnlinked: false,
+          offset: Offset(left - box.localToGlobal(Offset.zero).dx,
+              above ? box.size.height / 2 - 54 : box.size.height / 2 + 20),
+          child: Material(color: Colors.transparent,
+            child: CustomPaint(painter: _ValueBubblePainter(scheme.primary),
+              child: SizedBox(width: bubbleWidth, height: 40,
+                child: Center(child: Padding(padding: const EdgeInsets.only(bottom: 7),
+                  child: Text(widget.label ?? '', maxLines: 1,
+                    style: TextStyle(color: scheme.onPrimary, fontSize: 12,
+                      fontWeight: FontWeight.w700)))),
+              ),
+            ),
+          ),
+        ),
+      ));
+    },
+    child: CompositedTransformTarget(link: _link,
+      child: MouseRegion(key: _targetKey,
+        onEnter: _hover, onHover: _hover,
+        onExit: (_) { _hovered = false; _updateBubble(); },
+        child: _buildSlider(context)),
+    ),
+  );
+
+  Widget _buildSlider(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
 
-    // Compact = footer progress: 3px track, no thumb, no overlay, no bubble.
+    // Compact footer: thin edge-to-edge track; the common portal provides its bubble.
     if (widget.compact) {
       return SliderTheme(
         data: SliderThemeData(
@@ -106,14 +186,16 @@ class _StillSliderState extends State<StillSlider> {
           thumbColor: scheme.primary,
           overlayColor: scheme.primary.withOpacity(0.12),
           showValueIndicator: ShowValueIndicator.never,
-          trackShape: const RoundedRectSliderTrackShape(),
+          trackShape: const _CompactTrackShape(),
         ),
         child: Slider(
+          padding: EdgeInsets.zero,
           value: widget.value.clamp(widget.min, widget.max).toDouble(),
           min: widget.min,
           max: widget.max,
           divisions: widget.divisions,
           label: widget.label,
+          focusNode: _focusNode,
           onChanged: widget.onChanged,
           onChangeStart: _onStart,
           onChangeEnd: _onEnd,
@@ -122,11 +204,7 @@ class _StillSliderState extends State<StillSlider> {
     }
 
     // 静止时不画气泡；按下/拖动或键盘聚焦时才显示，连续/离散统一。
-    final indicator = widget.showValueIndicator &&
-            widget.label != null &&
-            (_dragging || _focused)
-        ? ShowValueIndicator.always
-        : ShowValueIndicator.never;
+    const indicator = ShowValueIndicator.never;
 
     return SliderTheme(
       data: SliderThemeData(
@@ -153,10 +231,11 @@ class _StillSliderState extends State<StillSlider> {
           fontWeight: FontWeight.w700,
           height: 1,
         ),
-        trackShape: const RoundedRectSliderTrackShape(),
+        trackShape: const _HandleTrackShape(),
         tickMarkShape: const RoundSliderTickMarkShape(tickMarkRadius: 0),
       ),
       child: Slider(
+          padding: EdgeInsets.zero,
         value: widget.value.clamp(widget.min, widget.max).toDouble(),
         min: widget.min,
         max: widget.max,
@@ -168,5 +247,43 @@ class _StillSliderState extends State<StillSlider> {
         onChangeEnd: _onEnd,
       ),
     );
+  }
+}
+
+class _ValueBubblePainter extends CustomPainter {
+  _ValueBubblePainter(this.color);
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color;
+    canvas.drawRRect(RRect.fromRectAndRadius(
+      Rect.fromLTWH(0, 0, size.width, size.height - 8), const Radius.circular(18)), paint);
+    canvas.drawPath(Path()..moveTo(size.width / 2 - 9, size.height - 10)
+      ..lineTo(size.width / 2, size.height)
+      ..lineTo(size.width / 2 + 9, size.height - 10)..close(), paint);
+  }
+  @override
+  bool shouldRepaint(covariant _ValueBubblePainter oldDelegate) => oldDelegate.color != color;
+}
+
+class _CompactTrackShape extends RoundedRectSliderTrackShape {
+  const _CompactTrackShape();
+  @override
+  Rect getPreferredRect({required RenderBox parentBox, Offset offset = Offset.zero,
+      required SliderThemeData sliderTheme, bool isEnabled = false, bool isDiscrete = false}) {
+    final height = sliderTheme.trackHeight ?? 3;
+    return Rect.fromLTWH(offset.dx, offset.dy + (parentBox.size.height - height) / 2,
+        parentBox.size.width, height);
+  }
+}
+
+class _HandleTrackShape extends RoundedRectSliderTrackShape {
+  const _HandleTrackShape();
+  @override
+  Rect getPreferredRect({required RenderBox parentBox, Offset offset = Offset.zero,
+      required SliderThemeData sliderTheme, bool isEnabled = false, bool isDiscrete = false}) {
+    final height = sliderTheme.trackHeight ?? 3;
+    return Rect.fromLTWH(offset.dx + 24, offset.dy + (parentBox.size.height - height) / 2,
+        (parentBox.size.width - 48).clamp(0.0, double.infinity).toDouble(), height);
   }
 }
