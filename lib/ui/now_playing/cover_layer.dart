@@ -208,11 +208,11 @@ class _CoverLayerState extends State<CoverLayer>
           child: HudVisibility(
             visible: !np.isOpen || np.layout.takesFooterCoverSlot || np.hudVisible,
             child: GestureDetector(
-            // 与播放中一致：点击封面在“开/关全屏”之间切换。
-            // 空队列时这是关闭全屏的主要入口之一。
-            onTap: np.toggle,
+            // Only the footer cover opens the overlay. Stage artwork is not a close button.
+            onTap: !np.isOpen || !np.layout.takesFooterCoverSlot ? np.open : null,
             child: MouseRegion(
-              cursor: SystemMouseCursors.click,
+              cursor: !np.isOpen || !np.layout.takesFooterCoverSlot
+                  ? SystemMouseCursors.click : SystemMouseCursors.basic,
               child: Container(
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(curRadius),

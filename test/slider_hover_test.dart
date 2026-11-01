@@ -2,6 +2,7 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:still/ui/widgets/still_slider.dart';
+import 'package:still/ui/widgets/native_slider_indicator.dart';
 
 void main() {
   testWidgets('hovering the handle shows its current value; track does not preview', (tester) async {
@@ -11,14 +12,21 @@ void main() {
     ))));
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: Offset.zero);
-    expect(find.text('50%'), findsNothing);
+    expect(find.byType(NativeSliderIndicator), findsNothing);
     final center = tester.getCenter(find.byType(StillSlider));
     await mouse.moveTo(center);
     await tester.pump();
-    expect(find.text('50%'), findsOneWidget);
+    expect(find.byType(NativeSliderIndicator), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 90));
+    final partial = tester.widget<NativeSliderIndicator>(find.byType(NativeSliderIndicator)).progress;
+    expect(partial, greaterThan(0));
+    expect(partial, lessThan(1));
+    await tester.pumpAndSettle();
     await mouse.moveTo(center + const Offset(100, 0));
     await tester.pump();
-    expect(find.text('50%'), findsNothing);
+    expect(find.byType(NativeSliderIndicator), findsOneWidget); // Kept alive for exit.
+    await tester.pumpAndSettle();
+    expect(find.byType(NativeSliderIndicator), findsNothing);
     await mouse.removePointer();
   });
 
@@ -33,7 +41,7 @@ void main() {
       await mouse.addPointer(location: Offset.zero);
       await mouse.moveTo(tester.getCenter(find.byType(StillSlider)));
       await tester.pump();
-      expect(find.text('excluded'), findsNothing);
+      expect(find.byType(NativeSliderIndicator), findsNothing);
       await mouse.removePointer();
     }
   });

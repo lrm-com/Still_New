@@ -75,7 +75,7 @@ class _LyricsViewState extends State<LyricsView>
       _player?.positionNotifier.removeListener(_onPlayerPosition);
       _player = p;
       _player!.positionNotifier.addListener(_onPlayerPosition);
-      _reanchor(p.position, forceSnap: true);
+      _reanchor(p.position, forceSnap: true, duringBuild: true);
     }
   }
 
@@ -95,15 +95,23 @@ class _LyricsViewState extends State<LyricsView>
     _reanchor(p.position);
   }
 
-  void _reanchor(Duration rawPos, {bool forceSnap = false}) {
+  void _reanchor(Duration rawPos, {bool forceSnap = false, bool duringBuild = false}) {
     _timeline.sync(positionMs: rawPos.inMilliseconds + _offsetMs,
         playing: _playing, rate: _rate, force: forceSnap);
-    _clock.value = Duration(milliseconds: _timeline.positionMs);
+    final position = Duration(milliseconds: _timeline.positionMs);
+    if (!duringBuild) _clock.value = position;
+    else {
+      // Publish only after this layout/build pass; coalesced to the latest clock.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _clock.value = Duration(milliseconds: _timeline.positionMs);
+      });
+    }
 
     if (_lyrics.synced && _lyrics.lines.isNotEmpty) {
-      final idx = _lyrics.indexAt(_clock.value);
+      final idx = _lyrics.indexAt(position);
       if (idx != _activeIndex && mounted) {
-        setState(() => _activeIndex = idx);
+        if (duringBuild) _activeIndex = idx;
+        else setState(() => _activeIndex = idx);
       }
     }
   }
@@ -218,7 +226,7 @@ class _LyricsViewState extends State<LyricsView>
     _wordAnimEnabled = settings.lyricWordAnimation == LyricWordAnimation.auto;
 
     if (offsetChanged || rateChanged || playingChanged || sourceChanged) {
-      _reanchor(player.position, forceSnap: offsetChanged || sourceChanged);
+      _reanchor(player.position, forceSnap: offsetChanged || sourceChanged, duringBuild: true);
     }
     _syncTickerState();
 
@@ -516,7 +524,25 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
 
     Widget rowContent = LayoutBuilder(
       builder: (ctx, c) {
-        final bubbleMaxW = c.maxWidth;
+        // Measure content without intrinsic layout: KaraokeText contains a
+        // LayoutBuilder, which cannot answer intrinsic-width queries.
+        final textMax = math.max(1.0, c.maxWidth / math.max(1.0, widget.activeScale) - 24);
+        double measure(String text, double size, FontWeight fontWeight) {
+          final painter = TextPainter(text: TextSpan(text: text,
+              style: TextStyle(fontSize: size, fontWeight: fontWeight,
+                height: 1.26, letterSpacing: 0.2)),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context))..layout(maxWidth: textMax);
+          final width = painter.width;
+          painter.dispose();
+          return width;
+        }
+        final originalWidth = measure(widget.line.text.isEmpty ? '♪' : widget.line.text,
+            layoutFontSize, weight);
+        final translatedWidth = showTran
+            ? measure(widget.line.translation!, widget.translationBase, FontWeight.w600) : 0.0;
+        final bubbleMaxW = (math.max(originalWidth, translatedWidth) + 24)
+            .clamp(0.0, c.maxWidth).toDouble();
         Widget content = AnimatedOpacity(
           opacity: targetOpacity,
           duration: const Duration(milliseconds: 420),
@@ -587,7 +613,8 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
             child: content,
           );
         }
-        return content;
+        return Align(alignment: origin, widthFactor: 1,
+          child: SizedBox(width: bubbleMaxW, child: content));
       },
     );
 

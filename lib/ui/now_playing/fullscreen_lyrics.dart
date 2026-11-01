@@ -162,11 +162,6 @@ class FullscreenLyrics extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
                     child: Row(
                       children: [
-                        _HudButton(
-                          icon: Icons.keyboard_arrow_down_rounded,
-                          tooltip: '收起全屏歌词',
-                          onTap: np.close,
-                        ),
                         const Spacer(),
                         for (final l in LyricsLayout.values) ...[
                           _HudButton(

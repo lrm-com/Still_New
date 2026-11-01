@@ -1,10 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// M3 value indicator — rectangular (M3 2020) is the stable, gap-free
-/// shape; on Flutter 3.28+ this is equivalent to DropSliderValueIndicatorShape.
-/// Using Rectangular avoids SDK version gate while fixing the Paddle pear gap.
-const SliderComponentShape _m3ValueIndicatorShape =
-    RectangularSliderValueIndicatorShape();
+import 'native_slider_indicator.dart';
 
 /// Shared slider styling — aligned to original Still's `MaterialSlider` / `md-slider`.
 ///
@@ -47,7 +43,9 @@ class StillSlider extends StatefulWidget {
   State<StillSlider> createState() => _StillSliderState();
 }
 
-class _StillSliderState extends State<StillSlider> {
+class _StillSliderState extends State<StillSlider> with SingleTickerProviderStateMixin {
+  late final AnimationController _bubbleController;
+  late final CurvedAnimation _bubbleAnimation;
   bool _dragging = false;
   bool _hovered = false;
   final _portal = OverlayPortalController();
@@ -57,7 +55,12 @@ class _StillSliderState extends State<StillSlider> {
   void _updateBubble() {
     final show = widget.showValueIndicator && widget.onChanged != null &&
         widget.label != null && (_hovered || _dragging || _focused);
-    if (show) { _portal.show(); } else { _portal.hide(); }
+    if (show) {
+      if (!_portal.isShowing) _portal.show();
+      _bubbleController.forward();
+    } else {
+      _bubbleController.reverse();
+    }
   }
 
   @override
@@ -94,12 +97,22 @@ class _StillSliderState extends State<StillSlider> {
   @override
   void initState() {
     super.initState();
+    _bubbleController = AnimationController(vsync: this,
+      duration: const Duration(milliseconds: 180),
+      reverseDuration: const Duration(milliseconds: 140));
+    _bubbleAnimation = CurvedAnimation(parent: _bubbleController,
+      curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+    _bubbleController.addStatusListener((status) {
+      if (status == AnimationStatus.dismissed && mounted && _portal.isShowing) _portal.hide();
+    });
     _focusNode = FocusNode(debugLabel: 'StillSlider');
     _focusNode.addListener(_onFocusChanged);
   }
 
   @override
   void dispose() {
+    _bubbleAnimation.dispose();
+    _bubbleController.dispose();
     _focusNode
       ..removeListener(_onFocusChanged)
       ..dispose();
@@ -133,25 +146,22 @@ class _StillSliderState extends State<StillSlider> {
     overlayChildBuilder: (context) {
       final box = _targetKey.currentContext!.findRenderObject() as RenderBox;
       final scheme = Theme.of(context).colorScheme;
-      final x = _handleX(box.size.width);
-      final global = box.localToGlobal(Offset(x, 0));
-      final screen = MediaQuery.sizeOf(context);
-      final bubbleWidth = ((widget.label?.length ?? 0) * 7.5 + 24).clamp(40.0, 140.0).toDouble();
-      final left = (global.dx - bubbleWidth / 2).clamp(4.0,
-          (screen.width - bubbleWidth - 4).clamp(4.0, double.infinity)).toDouble();
-      final above = global.dy + box.size.height / 2 >= 52;
+      final theme = SliderTheme.of(context).copyWith(
+        valueIndicatorColor: scheme.primary,
+        disabledThumbColor: scheme.primary,
+        valueIndicatorTextStyle: TextStyle(color: scheme.onPrimary,
+          fontSize: 12, fontWeight: FontWeight.w700),
+      );
       return Positioned(left: 0, top: 0, child: IgnorePointer(
-        child: CompositedTransformFollower(link: _link,
-          showWhenUnlinked: false,
-          offset: Offset(left - box.localToGlobal(Offset.zero).dx,
-              above ? box.size.height / 2 - 54 : box.size.height / 2 + 20),
-          child: Material(color: Colors.transparent,
-            child: CustomPaint(painter: _ValueBubblePainter(scheme.primary),
-              child: SizedBox(width: bubbleWidth, height: 40,
-                child: Center(child: Padding(padding: const EdgeInsets.only(bottom: 7),
-                  child: Text(widget.label ?? '', maxLines: 1,
-                    style: TextStyle(color: scheme.onPrimary, fontSize: 12,
-                      fontWeight: FontWeight.w700)))),
+        child: CompositedTransformFollower(link: _link, showWhenUnlinked: false,
+          child: SizedBox(width: box.size.width, height: box.size.height,
+            child: AnimatedBuilder(animation: _bubbleAnimation,
+              builder: (_, __) => NativeSliderIndicator(
+                label: widget.label ?? '', center: Offset(_handleX(box.size.width), box.size.height / 2),
+                progress: _bubbleAnimation.value, theme: theme,
+                direction: Directionality.of(context),
+                textScale: MediaQuery.textScalerOf(context).scale(1),
+                screenSize: MediaQuery.sizeOf(context),
               ),
             ),
           ),
@@ -223,7 +233,7 @@ class _StillSliderState extends State<StillSlider> {
         overlayColor: scheme.primary.withOpacity(0.12),
         showValueIndicator: indicator,
         // M3 rectangular bubble — gap-free, attached to thumb.
-        valueIndicatorShape: _m3ValueIndicatorShape,
+        valueIndicatorShape: const PaddleSliderValueIndicatorShape(),
         valueIndicatorColor: scheme.primary,
         valueIndicatorTextStyle: TextStyle(
           color: scheme.onPrimary,
@@ -248,22 +258,6 @@ class _StillSliderState extends State<StillSlider> {
       ),
     );
   }
-}
-
-class _ValueBubblePainter extends CustomPainter {
-  _ValueBubblePainter(this.color);
-  final Color color;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = color;
-    canvas.drawRRect(RRect.fromRectAndRadius(
-      Rect.fromLTWH(0, 0, size.width, size.height - 8), const Radius.circular(18)), paint);
-    canvas.drawPath(Path()..moveTo(size.width / 2 - 9, size.height - 10)
-      ..lineTo(size.width / 2, size.height)
-      ..lineTo(size.width / 2 + 9, size.height - 10)..close(), paint);
-  }
-  @override
-  bool shouldRepaint(covariant _ValueBubblePainter oldDelegate) => oldDelegate.color != color;
 }
 
 class _CompactTrackShape extends RoundedRectSliderTrackShape {

@@ -6,6 +6,9 @@ import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../audio/player_service.dart';
+import 'widgets/playback_shortcuts.dart';
+
 import '../main.dart' show kAppName, kAppVersion;
 import '../models/models.dart';
 import '../services/library_service.dart';
@@ -97,8 +100,8 @@ class _AppShellState extends State<AppShell> {
     final scheme = Theme.of(context).colorScheme;
     final np = context.watch<NowPlayingController>();
 
-    return CallbackShortcuts(
-      bindings: const {},
+    return PlaybackShortcuts(
+      onToggle: () { context.read<PlayerService>().toggle(); },
       child: Focus(
         autofocus: true,
         child: Scaffold(
