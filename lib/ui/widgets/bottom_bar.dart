@@ -17,6 +17,8 @@ import 'still_slider.dart';
 import 'spectrum.dart';
 import 'song_tile.dart' show formatDuration;
 
+const double kBottomBarHeight = 94;
+
 /// 底栏播放控制条。
 ///
 /// **全局唯一实例**：全屏歌词是覆盖层，底栏始终是同一个 widget，不会重建；
@@ -156,7 +158,7 @@ class _FooterInfoArea extends StatelessWidget {
               right: 0,
               top: 0,
               bottom: 0,
-              child: child,
+              child: child!,
             ),
             child: song == null
                 ? _IdleInfoButton(
