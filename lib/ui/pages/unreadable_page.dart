@@ -25,7 +25,7 @@ class UnreadablePage extends StatelessWidget {
     return TrackListPage(
       title: '无法读取的音轨',
       songs: items,
-      showBack: false,
+
       showPlayButtons: false,
       searchHint: '搜索路径 / 文件名',
       emptyIcon: Icons.verified_rounded,

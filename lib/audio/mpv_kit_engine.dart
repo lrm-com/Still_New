@@ -8,7 +8,7 @@ import 'audio_engine.dart';
 /// 真 FFT 引擎（mpv_audio_kit 0.5.3，libmpv 0.41）。
 ///
 /// 复用 `AudioEngine` 接口，供 `PlayerService` 无缝切换：
-/// * 没装 `mpv_audio_kit` 原生库时由 `PlayerService` 回落到 `MediaKitEngine`
+/// * 唯一播放后端；初始化失败时报告错误，不使用合成频谱回退
 /// * `supportsSpectrum == true` 时 `readSpectrum` 返回 `frame.bands`（0..1）
 ///   否则返回 `null`，`SpectrumView` 自动占位
 class MpvKitEngine implements AudioEngine {

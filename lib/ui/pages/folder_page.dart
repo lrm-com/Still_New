@@ -17,7 +17,7 @@ class FolderPage extends StatelessWidget {
       body: TrackListPage(
         title: node.name,
         songs: node.songs,
-        showBack: true,
+
         emptyIcon: Icons.folder_open_rounded,
         emptyText: '这个文件夹里没有直接包含歌曲',
         subtitle: Column(

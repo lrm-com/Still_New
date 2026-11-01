@@ -22,7 +22,7 @@ class PlaylistPage extends StatelessWidget {
       body: TrackListPage(
         title: playlist.name,
         songs: songs,
-        showBack: true,
+
         // 歌单保持手动顺序 → 不分组；排序菜单改为"一次性重排"
         sortOverride: null,
         showTrackNumber: false,

@@ -46,11 +46,11 @@ sudo apt install -y cmake ninja-build clang pkg-config \
 ```
 
 > `libayatana-appindicator3-dev` 是 `tray_manager` 的硬依赖，缺了它 CMake 配置阶段直接失败。
-> `libmpv-dev` 供默认音频引擎 `media_kit` 使用。
+> 音频由 `mpv_audio_kit` 的构建 hook 下载并打包 libmpv；离线构建需配置本地原生库。
 
 ### Windows / macOS
 
-- Windows：Visual Studio 2022（含「使用 C++ 的桌面开发」工作负载）即可，`media_kit` 自带 libmpv。
+- Windows：Visual Studio 2022（含「使用 C++ 的桌面开发」工作负载）即可，`mpv_audio_kit` 构建 hook 打包 libmpv。
 - macOS：Xcode + CocoaPods。
 
 ### 质量检查
@@ -87,7 +87,7 @@ lib/
 │   └─ settings_service.dart 全部偏好设置
 ├─ audio/
 │   ├─ audio_engine.dart     引擎抽象 + EQ 频段/预设
-│   ├─ media_kit_engine.dart libmpv：宽格式 + anequalizer EQ
+│   ├─ mpv_kit_engine.dart libmpv：播放 / EQ / 真实 FFT
 │   └─ player_service.dart   队列 / 循环 / 随机 / 歌词推进
 ├─ ui/…                      页面与组件
 └─ desktop_lyrics/…          桌面歌词：主窗口控制器 + 子窗口 UI
@@ -114,8 +114,8 @@ lib/
 
 ### 均衡器 / 频谱
 
-* **libmpv（media_kit）**：单一播放后端，使用 libmpv/FFmpeg 处理音频，10 段 EQ 通过 `anequalizer` 滤镜实现。
-* 频谱只在取得真实 FFT 数据时绘制；当前 media_kit 原生绑定没有 PCM tap，因此暂不显示频谱，不以包络或随机动画冒充。
+* **libmpv（mpv_audio_kit）**：单一播放后端，使用 libmpv/FFmpeg 处理音频，10 段 EQ 通过 `anequalizer` 滤镜实现。
+* 频谱使用 `mpv_audio_kit` 的真实 FFT 数据；没有数据时不使用合成动画。
 * `flutter_soloud` 后端与引擎选择器已停用并从依赖中移除。后续需在各平台 libmpv 原生音频输出中接入 PCM tap，再提供 FFT 数据。
 
 ---
@@ -147,7 +147,9 @@ sudo apt install libmpv-dev mpv libsecret-1-dev
 ```
 
 **Windows / macOS**
-`media_kit_libs_audio` 会自动带上 libmpv，无需额外安装。
+`mpv_audio_kit` 的构建 hook 会下载并打包 libmpv，无需旧的 `media_kit_libs_audio`。
+
+最低工具链：Flutter 3.38 / Dart 3.10；Windows SMTC 使用 runner 内的 C++/WinRT 通道。
 
 **桌面歌词（desktop_multi_window）**
 需要在各平台 runner 里允许多窗口：

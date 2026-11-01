@@ -37,7 +37,7 @@ class TrackListPage extends StatefulWidget {
       SortField.modifiedAt,
       SortField.fileSize,
     ],
-    this.showBack = false,
+
     this.subtitle,
     this.actions = const [],
     this.searchHint = '搜索标题 / 艺术家 / 专辑（支持拼音、首字母）',
@@ -63,7 +63,7 @@ class TrackListPage extends StatefulWidget {
   final SortSpec? sortSpec;
   final ValueChanged<SortSpec>? onSortChanged;
   final List<SortField> sortFields;
-  final bool showBack;
+
   final Widget? subtitle;
   final List<Widget> actions;
   final String searchHint;
@@ -151,7 +151,7 @@ class _TrackListPageState extends State<TrackListPage> {
           PageHeader(
           title: widget.title,
           count: songs.length,
-          showBack: widget.showBack,
+
           subtitle: widget.subtitle,
           playTargets: widget.showPlayButtons ? songs : null,
           actions: [

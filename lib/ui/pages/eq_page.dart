@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../audio/audio_engine.dart';
-import '../../audio/media_kit_engine.dart';
 import '../../audio/player_service.dart';
 import '../../services/settings_service.dart';
 import '../widgets/spectrum.dart';
@@ -26,7 +25,7 @@ class EqPage extends StatelessWidget {
         children: [
           PageHeader(
             title: '均衡器',
-            showBack: true,
+
             actions: [
               Switch(
                 value: settings.eqEnabled,
@@ -59,18 +58,6 @@ class EqPage extends StatelessWidget {
                                   .textTheme
                                   .titleSmall
                                   ?.copyWith(fontWeight: FontWeight.w700)),
-                          const SizedBox(width: 10),
-                          Chip(
-                            visualDensity: VisualDensity.compact,
-                            label: Text(
-                              player.engine.supportsSpectrum &&
-                                      player.engine is! MediaKitEngine
-                                  ? '真 FFT（mpv_audio_kit 64段）'
-                                  : '试验性合成频谱（待 mpv_audio_kit 替换）',
-                            ),
-                            labelStyle: const TextStyle(fontSize: 11),
-                            backgroundColor: scheme.surfaceContainerHighest,
-                          ),
                         ],
                       ),
                       const SizedBox(height: 14),

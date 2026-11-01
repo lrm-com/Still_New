@@ -148,7 +148,7 @@ class FullscreenLyrics extends StatelessWidget {
               curve: Curves.easeOut,
               left: 0,
               right: 0,
-              top: hud ? 0 : -8,
+              top: hud ? 44 : 36,
               child: AnimatedOpacity(
                 duration: const Duration(milliseconds: 220),
                 opacity: hud ? 1 : 0,

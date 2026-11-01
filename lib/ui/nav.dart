@@ -11,6 +11,9 @@ import 'shell.dart';
 
 /// 内容区导航（底栏常驻，内容区使用独立 Navigator）
 class AppNav {
+  static final canGoBack = ValueNotifier<bool>(false);
+  static final observer = _NavigationObserver();
+
   static final GlobalKey<NavigatorState> key = GlobalKey<NavigatorState>();
 
   static NavigatorState get nav => key.currentState!;
@@ -61,4 +64,20 @@ class AppNav {
   static void pop() {
     if (nav.canPop()) nav.pop();
   }
+}
+
+class _NavigationObserver extends NavigatorObserver {
+  void _update() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      AppNav.canGoBack.value = navigator?.canPop() ?? false;
+    });
+  }
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) => _update();
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => _update();
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) => _update();
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) => _update();
 }
