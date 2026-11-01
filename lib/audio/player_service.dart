@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show Icons, IconData;
+import 'package:path/path.dart' as p;
 
 import '../core/cover_accent.dart';
 import '../models/models.dart';
@@ -76,6 +77,9 @@ class PlayerService extends ChangeNotifier {
   PlayMode get mode => _mode;
   int get sampleRate =>
       (_current?.sampleRate ?? 0) > 0 ? _current!.sampleRate : (_engine?.sampleRate ?? 0);
+
+  /// 当前解码流的位深/声道/编码兜底（文件探测失败时音轨页使用）。
+  EngineAudioInfo? get engineAudioInfo => _current == null ? null : _engine?.audioInfo;
 
   /// 带偏移后的歌词时间
   Duration get lyricPosition =>

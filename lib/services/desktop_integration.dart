@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:tray_manager/tray_manager.dart';
 
 import '../desktop_lyrics/desktop_lyrics_controller.dart';
@@ -29,6 +30,8 @@ class DesktopIntegration with TrayListener {
   bool trayAvailable = false;
   String _lastThumbKey = '';
   int _lastProgressPercent = -1;
+  bool _taskbarProgressAvailable = true;
+  bool _taskbarThumbAvailable = true;
 
   bool get _isWindows => !kIsWeb && Platform.isWindows;
 
@@ -130,21 +133,28 @@ class DesktopIntegration with TrayListener {
           song == null ? 'Still' : trackTitle,
         );
       } catch (_) {}
-      if (_isWindows) await _setThumbnailToolbar(player.playing);
+      if (_isWindows && _taskbarThumbAvailable) {
+        await _setThumbnailToolbar(player.playing);
+      }
     }
 
-    if (_isWindows) {
+    if (_isWindows && _taskbarProgressAvailable) {
       final percent = (player.progress * 100).round().clamp(0, 100);
-      if (song == null) {
-        WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress);
-      } else {
-        WindowsTaskbar.setProgressMode(player.playing
-            ? TaskbarProgressMode.normal
-            : TaskbarProgressMode.paused);
-      }
-      if (percent != _lastProgressPercent) {
-        _lastProgressPercent = percent;
-        if (song != null) WindowsTaskbar.setProgress(percent, 100);
+      try {
+        if (song == null) {
+          WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress);
+        } else {
+          WindowsTaskbar.setProgressMode(player.playing
+              ? TaskbarProgressMode.normal
+              : TaskbarProgressMode.paused);
+        }
+        if (percent != _lastProgressPercent) {
+          _lastProgressPercent = percent;
+          if (song != null) WindowsTaskbar.setProgress(percent, 100);
+        }
+      } on PlatformException catch (e) {
+        _taskbarProgressAvailable = false;
+        debugPrint('[taskbar] 进度条不可用，后续跳过：$e');
       }
     }
   }
@@ -152,7 +162,7 @@ class DesktopIntegration with TrayListener {
   /// Windows 任务栏缩略图按钮（悬停任务栏图标时出现的三个按钮）
   Future<void> _setThumbnailToolbar(bool playing) async {
     try {
-      WindowsTaskbar.setThumbnailToolbar([
+      await WindowsTaskbar.setThumbnailToolbar([
         ThumbnailToolbarButton(
           ThumbnailToolbarAssetIcon('assets/taskbar/previous.ico'),
           '上一首',
@@ -170,7 +180,11 @@ class DesktopIntegration with TrayListener {
           () => _player?.next(),
         ),
       ]);
+    } on PlatformException catch (e) {
+      _taskbarThumbAvailable = false;
+      debugPrint('[taskbar] 缩略图按钮不可用，后续跳过：$e');
     } catch (e) {
+      _taskbarThumbAvailable = false;
       debugPrint('[taskbar] 缩略图按钮设置失败：$e');
     }
   }

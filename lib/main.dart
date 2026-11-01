@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:convert' show jsonDecode;
 import 'dart:io' show exit;
+import 'dart:math' as math;
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:mpv_audio_kit/mpv_audio_kit.dart';
 import 'package:provider/provider.dart';
+import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app.dart';
@@ -84,14 +86,51 @@ Future<void> main(List<String> args) async {
   await AppLog.init();
   await windowManager.ensureInitialized();
 
+  // 默认 1280×820 是逻辑尺寸；在 1080p + 180% 缩放下物理窗口会变成
+  // 2240×1435，底栏/右侧直接跑到屏幕外。先按当前工作区收口。
+  var windowSize = const Size(1280, 820);
+  var minSize = const Size(900, 620);
+  try {
+    final display = await screenRetriever.getPrimaryDisplay();
+    final dpr = PlatformDispatcher.instance.views.isNotEmpty
+        ? PlatformDispatcher.instance.views.first.devicePixelRatio
+        : 1.0;
+    var area = (display.visiblePosition ?? Offset.zero) &
+        (display.visibleSize ?? display.size);
+    // screen_retriever 在部分 Windows/DPI 组合下会返回物理像素
+    // （scaleFactor 仍是 1.0）；此时先用 Flutter 的 DPR 换算成逻辑尺寸。
+    if ((display.scaleFactor ?? 1.0) <= 1.05 && dpr > 1.05) {
+      area = Rect.fromLTWH(
+        area.left / dpr,
+        area.top / dpr,
+        area.width / dpr,
+        area.height / dpr,
+      );
+    }
+    final maxW = math.max(480.0, area.width - 48);
+    final maxH = math.max(360.0, area.height - 48);
+    windowSize = Size(
+      math.min(1280.0, maxW),
+      math.min(820.0, maxH),
+    );
+    minSize = Size(
+      math.min(900.0, windowSize.width),
+      math.min(620.0, windowSize.height),
+    );
+    debugPrint('[main] display=${display.size} visible=${display.visibleSize} '
+        'scale=${display.scaleFactor} dpr=$dpr window=$windowSize');
+  } catch (e) {
+    debugPrint('[main] screen sizing failed: $e');
+  }
+
   // 关闭按钮交给 Dart 处理（最小化到托盘 / 退出 / 询问），
   // 否则窗口一关进程就没了，托盘等于摆设。
   await windowManager.setPreventClose(true);
 
   await windowManager.waitUntilReadyToShow(
-    const WindowOptions(
-      size: Size(1280, 820),
-      minimumSize: Size(900, 620),
+    WindowOptions(
+      size: windowSize,
+      minimumSize: minSize,
       center: true,
       title: '$kAppName $kAppVersion',
       titleBarStyle: TitleBarStyle.hidden,

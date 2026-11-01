@@ -186,8 +186,9 @@ class SettingsService extends ChangeNotifier {
   bool get lyricAutoScale => _prefs.getBool('lyricAutoScale') ?? true;
   set lyricAutoScale(bool v) => _set('lyricAutoScale', v);
 
-  /// 非当前行轻微模糊
-  bool get lyricAutoBlur => _prefs.getBool('lyricAutoBlur') ?? true;
+  /// 非当前行轻微模糊（默认关闭：Flutter 的 ImageFiltered 在桌面端代价高，
+  /// 开启后也只对相邻行生效，且不参与缩放动画）
+  bool get lyricAutoBlur => _prefs.getBool('lyricAutoBlur') ?? false;
   set lyricAutoBlur(bool v) => _set('lyricAutoBlur', v);
 
   /// 远近淡出
@@ -277,9 +278,10 @@ class SettingsService extends ChangeNotifier {
   set desktopLyricX(double v) => _set('desktopLyricX', v);
   double get desktopLyricY => _prefs.getDouble('desktopLyricY') ?? 80;
   set desktopLyricY(double v) => _set('desktopLyricY', v);
-  double get desktopLyricW => _prefs.getDouble('desktopLyricW') ?? 1100;
+  double get desktopLyricW =>
+      (_prefs.getDouble('desktopLyricW') ?? 760).clamp(360.0, 760.0);
   set desktopLyricW(double v) => _set('desktopLyricW', v);
-  double get desktopLyricH => _prefs.getDouble('desktopLyricH') ?? 190;
+  double get desktopLyricH => _prefs.getDouble('desktopLyricH') ?? 170;
   set desktopLyricH(double v) => _set('desktopLyricH', v);
 
   /// 点击主窗口关闭按钮时的行为：'ask' 每次询问 / 'tray' 最小化到托盘 / 'exit' 直接退出
@@ -308,7 +310,7 @@ class SettingsService extends ChangeNotifier {
   set desktopLyricStrokeColor(int v) => _set('desktopLyricStrokeColor', v);
 
   double get desktopLyricStrokeWidth =>
-      _prefs.getDouble('desktopLyricStrokeWidth') ?? 3;
+      _prefs.getDouble('desktopLyricStrokeWidth') ?? 0;
   set desktopLyricStrokeWidth(double v) =>
       _set('desktopLyricStrokeWidth', v.clamp(0.0, 10.0).toDouble());
 
@@ -324,7 +326,7 @@ class SettingsService extends ChangeNotifier {
       ..setDouble('lyricTranslationFontSize', 20)
       ..setInt('lyricFontWeight', 800)
       ..setBool('lyricAutoScale', true)
-      ..setBool('lyricAutoBlur', true)
+      ..setBool('lyricAutoBlur', false)
       ..setBool('lyricFadeEffect', true)
       ..setBool('lyricDistantView', true)
       ..setDouble('lyricMotionIntensity', 0.7)
@@ -353,9 +355,9 @@ class SettingsService extends ChangeNotifier {
       ..setInt('desktopLyricPlayedColor', 0xFF22FF66)
       ..setInt('desktopLyricPendingColor', 0xFFFFFFFF)
       ..setInt('desktopLyricStrokeColor', 0xCC000000)
-      ..setDouble('desktopLyricStrokeWidth', 3)
+      ..setDouble('desktopLyricStrokeWidth', 0)
       ..setBool('desktopLyricStandalone', true)
-      ..setDouble('desktopLyricPanelOpacity', 0.42)
+      ..setDouble('desktopLyricPanelOpacity', 0.58)
       ..setBool('desktopLyricOpaque', false)
       ..setDouble('desktopLyricRevealSeconds', 3);
     notifyListeners();
@@ -413,7 +415,7 @@ class SettingsService extends ChangeNotifier {
 
   /// 桌面歌词悬停时底板的不透明度（鼠标离开恒为全透明）
   double get desktopLyricPanelOpacity =>
-      _prefs.getDouble('desktopLyricPanelOpacity') ?? 0.42;
+      _prefs.getDouble('desktopLyricPanelOpacity') ?? 0.58;
   set desktopLyricPanelOpacity(double v) =>
       _set('desktopLyricPanelOpacity', v);
 

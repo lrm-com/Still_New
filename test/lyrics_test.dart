@@ -211,19 +211,19 @@ void main() {
       expect(line.words[1].endTime, ms(5700));
     });
 
-    test('computeWordSweepProgress 含 preRoll 词间预热与首词边界保护', () {
-      // 行内第 2 个词 [10500..11000]，preRoll = min(80, 500 * 0.3) = 80ms → 提前在 10420ms 起步
+    test('computeWordSweepProgress 含 300ms 提前量与首词边界保护', () {
+      // 行内第 2 个词 [10500..11000]，SPlayer 提前 300ms → 10200ms 起步
       final beforePreRoll = computeWordSweepProgress(
         wordStartMs: 10500,
         wordEndMs: 11000,
         lineStartMs: 10000,
-        currentMs: 10400,
+        currentMs: 10100,
       );
       final midPreRoll = computeWordSweepProgress(
         wordStartMs: 10500,
         wordEndMs: 11000,
         lineStartMs: 10000,
-        currentMs: 10460,
+        currentMs: 10300,
       );
       final done = computeWordSweepProgress(
         wordStartMs: 10500,

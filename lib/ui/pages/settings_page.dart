@@ -35,7 +35,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsService>();
     final library = context.watch<LibraryService>();
-    final player = context.read<PlayerService>();
+    final player = context.watch<PlayerService>();
     final theme = Theme.of(context);
 
     return Column(
@@ -610,8 +610,10 @@ class _SettingsPageState extends State<SettingsPage> {
           _SettingsRow(
             title: '桌面歌词描边色',
             desc: '使用 RGBA；A 表示不透明度',
-            control: Row(
-              mainAxisSize: MainAxisSize.min,
+            control: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 FilledButton.tonal(
                   style: FilledButton.styleFrom(
@@ -622,7 +624,6 @@ class _SettingsPageState extends State<SettingsPage> {
                   onPressed: () => settings.desktopLyricStrokeColor = 0xB3000000,
                   child: const Text('恢复默认', style: TextStyle(fontSize: 13)),
                 ),
-                const SizedBox(width: 8),
                 _ColorFieldButton(
                   color: Color(settings.desktopLyricStrokeColor),
                   allowAlpha: true,
@@ -760,7 +761,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             ),
                             child: SpectrumView(
                               engine: player.engine,
-                              playing: player.playing || !settings.showSpectrum,
+                              playing: player.playing,
                               bars: settings.spectrumBars,
                               height: 78,
                               style: settings.spectrumStyle,

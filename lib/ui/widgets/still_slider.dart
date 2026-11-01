@@ -13,7 +13,11 @@ const SliderComponentShape _m3ValueIndicatorShape =
 /// with low opacity). Handle is `var(--accent)` with a ~20px hit area.
 /// The footer seek bar in the original is a plain `<input type=range>` with
 /// 3px track and 0-sized thumb that spans edge-to-edge.
-class StillSlider extends StatelessWidget {
+///
+/// 浮标只在本滑块被按下/拖动或键盘聚焦时显示；静止时不显示——这是原项目
+/// `md-slider` 的行为，也是 Flutter `ShowValueIndicator.onlyForDiscrete`
+/// 做不到的地方（后者对离散滑块静止时也会画）。
+class StillSlider extends StatefulWidget {
   const StillSlider({
     super.key,
     required this.value,
@@ -42,19 +46,61 @@ class StillSlider extends StatelessWidget {
   final bool showValueIndicator;
 
   @override
+  State<StillSlider> createState() => _StillSliderState();
+}
+
+class _StillSliderState extends State<StillSlider> {
+  bool _dragging = false;
+  bool _focused = false;
+  late final FocusNode _focusNode;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode = FocusNode(debugLabel: 'StillSlider');
+    _focusNode.addListener(_onFocusChanged);
+  }
+
+  @override
+  void dispose() {
+    _focusNode
+      ..removeListener(_onFocusChanged)
+      ..dispose();
+    super.dispose();
+  }
+
+  void _onFocusChanged() {
+    if (!mounted) return;
+    final focused = _focusNode.hasFocus;
+    if (focused != _focused) setState(() => _focused = focused);
+  }
+
+  void _onStart(double value) {
+    setState(() => _dragging = true);
+    widget.onChangeStart?.call(value);
+  }
+
+  void _onEnd(double value) {
+    setState(() => _dragging = false);
+    widget.onChangeEnd?.call(value);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    // Compact = footer progress: 3px track, no thumb, no overlay.
-    if (compact) {
+
+    // Compact = footer progress: 3px track, no thumb, no overlay, no bubble.
+    if (widget.compact) {
       return SliderTheme(
         data: SliderThemeData(
           trackHeight: 3,
           thumbShape: RoundSliderThumbShape(
-            enabledThumbRadius: showThumb ? 4 : 0,
+            enabledThumbRadius: widget.showThumb ? 4 : 0,
             pressedElevation: 0,
             elevation: 0,
           ),
-          overlayShape: RoundSliderOverlayShape(overlayRadius: showThumb ? 12 : 0),
+          overlayShape:
+              RoundSliderOverlayShape(overlayRadius: widget.showThumb ? 12 : 0),
           activeTrackColor: scheme.primary,
           inactiveTrackColor: scheme.outlineVariant.withOpacity(0.5),
           thumbColor: scheme.primary,
@@ -63,30 +109,28 @@ class StillSlider extends StatelessWidget {
           trackShape: const RoundedRectSliderTrackShape(),
         ),
         child: Slider(
-          value: value.clamp(min, max).toDouble(),
-          min: min,
-          max: max,
-          divisions: divisions,
-          label: label,
-          onChanged: onChanged,
-          onChangeStart: onChangeStart,
-          onChangeEnd: onChangeEnd,
+          value: widget.value.clamp(widget.min, widget.max).toDouble(),
+          min: widget.min,
+          max: widget.max,
+          divisions: widget.divisions,
+          label: widget.label,
+          onChanged: widget.onChanged,
+          onChangeStart: _onStart,
+          onChangeEnd: _onEnd,
         ),
       );
     }
 
-    // Normal — M3 Rectangular bubble, aligned to original Still's md-slider.
-    // Original: 3px track, 20px handle (radius 10), overlay 20. Track colors
-    // are accent / control-track. Bubble appears while dragging.
-    // Previous Paddle pear had tip+gap; previous 4/12/24 was too thick/big.
-    final effectiveIndicator = !showValueIndicator || label == null
-        ? ShowValueIndicator.never
-        : (divisions == null
-            ? ShowValueIndicator.onlyForContinuous
-            : ShowValueIndicator.onlyForDiscrete);
+    // 静止时不画气泡；按下/拖动或键盘聚焦时才显示，连续/离散统一。
+    final indicator = widget.showValueIndicator &&
+            widget.label != null &&
+            (_dragging || _focused)
+        ? ShowValueIndicator.always
+        : ShowValueIndicator.never;
+
     return SliderTheme(
       data: SliderThemeData(
-        trackHeight: 4,
+        trackHeight: 3,
         thumbShape: const RoundSliderThumbShape(
           enabledThumbRadius: 10,
           pressedElevation: 1,
@@ -99,8 +143,8 @@ class StillSlider extends StatelessWidget {
         secondaryActiveTrackColor: scheme.primary,
         thumbColor: scheme.primary,
         overlayColor: scheme.primary.withOpacity(0.12),
-        showValueIndicator: effectiveIndicator,
-        // M3 rectangular bubble — gap-free, attached to thumb (M2 pear had tip gap).
+        showValueIndicator: indicator,
+        // M3 rectangular bubble — gap-free, attached to thumb.
         valueIndicatorShape: _m3ValueIndicatorShape,
         valueIndicatorColor: scheme.primary,
         valueIndicatorTextStyle: TextStyle(
@@ -113,14 +157,15 @@ class StillSlider extends StatelessWidget {
         tickMarkShape: const RoundSliderTickMarkShape(tickMarkRadius: 0),
       ),
       child: Slider(
-        value: value.clamp(min, max).toDouble(),
-        min: min,
-        max: max,
-        divisions: divisions,
-        label: label,
-        onChanged: onChanged,
-        onChangeStart: onChangeStart,
-        onChangeEnd: onChangeEnd,
+        value: widget.value.clamp(widget.min, widget.max).toDouble(),
+        min: widget.min,
+        max: widget.max,
+        divisions: widget.divisions,
+        label: widget.label,
+        focusNode: _focusNode,
+        onChanged: widget.onChanged,
+        onChangeStart: _onStart,
+        onChangeEnd: _onEnd,
       ),
     );
   }

@@ -108,7 +108,6 @@ class _AppShellState extends State<AppShell> {
         builder: (context, constraints) {
           np.syncShellSize(constraints.biggest);
           return Stack(
-            key: np.rootStackKey,
             children: [
           // ---------- 1. 主内容（侧栏 + 内容区，支持拖拽导入） ----------
           Positioned.fill(
@@ -197,7 +196,7 @@ class _AppShellState extends State<AppShell> {
             Positioned.fill(
               bottom: 0,
               child: TweenAnimationBuilder<double>(
-                duration: const Duration(milliseconds: 320),
+                duration: kCoverMoveDuration,
                 curve: Curves.easeOutCubic,
                 tween: Tween(begin: 0, end: 1),
                 builder: (_, t, child) => Opacity(
@@ -263,6 +262,8 @@ class _TitleBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final library = context.watch<LibraryService>();
+    final width = MediaQuery.sizeOf(context).width;
+    final compact = width < 760;
     final unreadable = context.watch<SettingsService>().warnUnreadable
         ? library.unreadableSongs.length
         : 0;
@@ -271,7 +272,7 @@ class _TitleBar extends StatelessWidget {
       child: DragToMoveArea(
         child: Row(
           children: [
-            const SizedBox(width: 14),
+            SizedBox(width: compact ? 8 : 14),
             // 应用 logo（原项目 `h-7 w-7 rounded-md object-contain`，
             // 深色模式用黑底版、浅色模式用白底版）
             ClipRRect(
@@ -286,22 +287,25 @@ class _TitleBar extends StatelessWidget {
                 filterQuality: FilterQuality.medium,
               ),
             ),
-            const SizedBox(width: 10),
-            // 原项目标题栏：应用名大号黑体 + 紧跟的小号版本号
-            Text(kAppName,
-                style: const TextStyle(
-                    fontSize: 20, fontWeight: FontWeight.w900, height: 1)),
-            const SizedBox(width: 7),
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(kAppVersion,
-                  style: TextStyle(
-                      fontSize: 11.5, color: scheme.onSurfaceVariant)),
-            ),
-            const SizedBox(width: 16),
+            if (!compact) ...[
+              const SizedBox(width: 10),
+              // 原项目标题栏：应用名大号黑体 + 紧跟的小号版本号
+              Text(kAppName,
+                  style: const TextStyle(
+                      fontSize: 20, fontWeight: FontWeight.w900, height: 1)),
+              const SizedBox(width: 7),
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(kAppVersion,
+                    style: TextStyle(
+                        fontSize: 11.5, color: scheme.onSurfaceVariant)),
+              ),
+              const SizedBox(width: 16),
+            ] else
+              const SizedBox(width: 8),
 
             // 扫描进度
-            if (library.scanning)
+            if (library.scanning && !compact)
               _TitleChip(
                 color: scheme.primary,
                 child: Row(
@@ -340,7 +344,7 @@ class _TitleBar extends StatelessWidget {
                       children: [
                         const Icon(Icons.warning_amber_rounded, size: 15),
                         const SizedBox(width: 6),
-                        Text('$unreadable 首无法读取'),
+                        Text(compact ? '$unreadable' : '$unreadable 首无法读取'),
                       ],
                     ),
                   ),
@@ -481,14 +485,15 @@ class _Sidebar extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final playlists = context.watch<PlaylistService>();
     final library = context.watch<LibraryService>();
+    final compact = MediaQuery.sizeOf(context).width < 900;
 
     return SizedBox(
-      width: 256,
+      width: compact ? 72 : 256,
       child: Column(
         children: [
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
+              padding: EdgeInsets.fromLTRB(compact ? 6 : 10, 4, compact ? 6 : 10, 10),
               children: [
                 for (final s in MainSection.values)
                   if (s.inNav)
@@ -496,61 +501,64 @@ class _Sidebar extends StatelessWidget {
                       icon: s.icon,
                       label: s.label,
                       selected: section == s,
+                      compact: compact,
                       onTap: () => onSelect(s),
                     ),
-                // ---- 我的歌单（对齐原项目：小标题 + 右侧新建圆钮 + 歌单行）----
-                const SizedBox(height: 14),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(6, 0, 2, 6),
-                  child: Row(
-                    children: [
-                      Text('我的歌单',
-                          style: Theme.of(context)
-                              .textTheme
-                              .labelSmall
-                              ?.copyWith(color: scheme.onSurfaceVariant)),
-                      const Spacer(),
-                      Tooltip(
-                        message: '新建歌单',
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(8),
-                          onTap: () => _createPlaylist(context),
-                          child: Container(
-                            height: 28,
-                            width: 28,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: scheme.outlineVariant),
+                if (!compact) ...[
+                  // ---- 我的歌单（对齐原项目：小标题 + 右侧新建圆钮 + 歌单行）----
+                  const SizedBox(height: 14),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(6, 0, 2, 6),
+                    child: Row(
+                      children: [
+                        Text('我的歌单',
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelSmall
+                                ?.copyWith(color: scheme.onSurfaceVariant)),
+                        const Spacer(),
+                        Tooltip(
+                          message: '新建歌单',
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () => _createPlaylist(context),
+                            child: Container(
+                              height: 28,
+                              width: 28,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: scheme.outlineVariant),
+                              ),
+                              child: Icon(Icons.add_rounded,
+                                  size: 16, color: scheme.onSurfaceVariant),
                             ),
-                            child: Icon(Icons.add_rounded,
-                                size: 16, color: scheme.onSurfaceVariant),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                if (playlists.playlists.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-                    child: Text('还没有歌单',
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall
-                            ?.copyWith(color: scheme.onSurfaceVariant)),
-                  ),
-                for (final pl in playlists.playlists)
-                  _PlaylistItem(
-                    name: pl.name,
-                    cover: playlists.coverOf(pl),
-                    onTap: () => AppNav.openPlaylist(pl),
-                    onContext: (pos) =>
-                        _showPlaylistMenu(context, pos, pl, playlists),
-                  ),
+                  if (playlists.playlists.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+                      child: Text('还没有歌单',
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(color: scheme.onSurfaceVariant)),
+                    ),
+                  for (final pl in playlists.playlists)
+                    _PlaylistItem(
+                      name: pl.name,
+                      cover: playlists.coverOf(pl),
+                      onTap: () => AppNav.openPlaylist(pl),
+                      onContext: (pos) =>
+                          _showPlaylistMenu(context, pos, pl, playlists),
+                    ),
+                ],
               ],
             ),
           ),
-          if (!library.scanning)
+          if (!library.scanning && !compact)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: Text('${library.songCount} 首歌曲',
@@ -596,12 +604,14 @@ class _NavItem extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.compact = false,
   });
 
   final IconData icon;
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -617,29 +627,33 @@ class _NavItem extends StatelessWidget {
           customBorder: const StadiumBorder(),
           onTap: onTap,
           child: Container(
-            height: 56,
-            alignment: Alignment.centerLeft,
-            padding: const EdgeInsets.symmetric(horizontal: 20),
+            height: compact ? 48 : 56,
+            alignment: Alignment.center,
+            padding: EdgeInsets.symmetric(horizontal: compact ? 0 : 20),
             child: Row(
+              mainAxisAlignment:
+                  compact ? MainAxisAlignment.center : MainAxisAlignment.start,
               children: [
                 Icon(icon,
                     size: 24,
                     color: selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                          fontWeight:
-                              selected ? FontWeight.w700 : FontWeight.w500,
-                          color: selected
-                              ? scheme.onSecondaryContainer
-                              : scheme.onSurfaceVariant,
-                        ),
+                if (!compact) ...[
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                            fontWeight:
+                                selected ? FontWeight.w700 : FontWeight.w500,
+                            color: selected
+                                ? scheme.onSecondaryContainer
+                                : scheme.onSurfaceVariant,
+                          ),
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),

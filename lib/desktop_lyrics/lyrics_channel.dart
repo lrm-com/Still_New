@@ -175,7 +175,7 @@ abstract final class LyricsPayloadCodec {
         'songPath': song?.path ?? '',
         'lyricId': lyrics.id,
         'title': song?.title ?? '',
-        'artist': song?.displayArtist ?? '',
+        'artist': song?.artist ?? '',
         'album': song?.album ?? '',
         'cover': song?.coverPath,
         'pureMusic': song != null && lyrics.isEmpty,

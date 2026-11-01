@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/scheduler.dart';
@@ -458,9 +459,19 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
         ((widget.weight ~/ 100) - 1).clamp(0, FontWeight.values.length - 1)];
 
     final layoutFontSize = widget.baseFontSize;
+    // 模糊只给当前行相邻两行，且这些行不参与缩放动画；
+    // 这样 ImageFiltered 的位图层在换行时不会被每帧重采样。
+    final blurSigma =
+        (!active && !widget.browsing && widget.autoBlur && intensity > 0.05 &&
+                widget.distance <= 1)
+            ? 0.85 * intensity
+            : 0.0;
+    final blurring = blurSigma > 0.05;
     final double targetScale;
     if (active) {
       targetScale = widget.activeScale;
+    } else if (blurring) {
+      targetScale = 1.0;
     } else if (!widget.browsing && widget.distant) {
       targetScale =
           (1.0 - widget.distance * 0.02 * intensity).clamp(0.88, 1.0).toDouble();
@@ -514,80 +525,81 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
 
     // 固定模糊半径（对齐原项目 `blur-[0.8px]`）：非当前行在换行时模糊半径不变，
     // 从而保留 RepaintBoundary 位图缓存，避免整屏每行重新高斯模糊。
-    final blurSigma =
-        (!active && !widget.browsing && widget.autoBlur && intensity > 0.05)
-            ? 0.85 * intensity
-            : 0.0;
 
     Widget rowContent = LayoutBuilder(
       builder: (ctx, c) {
         final bubbleMaxW = c.maxWidth * 0.78;
-        return AnimatedScale(
-          scale: targetScale,
-          alignment: origin,
+        Widget content = AnimatedOpacity(
+          opacity: targetOpacity,
           duration: const Duration(milliseconds: 420),
           curve: Curves.easeOutCubic,
-          child: AnimatedOpacity(
-            opacity: targetOpacity,
-            duration: const Duration(milliseconds: 420),
-            curve: Curves.easeOutCubic,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: bubbleMaxW,
-                minHeight: rowMinH,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: bubbleMaxW,
+              minHeight: rowMinH,
+            ),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                color: _hover
+                    ? scheme.onSurface.withOpacity(0.07)
+                    : Colors.transparent,
               ),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(16),
-                  color: _hover
-                      ? scheme.onSurface.withOpacity(0.07)
-                      : Colors.transparent,
-                ),
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  child: Column(
-                    crossAxisAlignment: widget.align,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      mainText,
-                      ClipRect(
-                        child: AnimatedAlign(
-                          duration: const Duration(milliseconds: 360),
-                          curve: Curves.easeOutCubic,
-                          alignment: switch (widget.align) {
-                            CrossAxisAlignment.center => Alignment.topCenter,
-                            CrossAxisAlignment.end => Alignment.topRight,
-                            _ => Alignment.topLeft,
-                          },
-                          heightFactor: showTran ? 1 : 0,
-                          child: AnimatedOpacity(
-                            duration: const Duration(milliseconds: 240),
-                            opacity: showTran ? 1 : 0,
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 6),
-                              child: Text(
-                                widget.line.translation ?? '',
-                                textAlign: widget.textAlign,
-                                style: TextStyle(
-                                  fontSize: widget.translationBase,
-                                  fontWeight: FontWeight.w600,
-                                  height: 1.26,
-                                  color: scheme.onSurface
-                                      .withOpacity(active ? 0.72 : 0.62),
-                                ),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                child: Column(
+                  crossAxisAlignment: widget.align,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    mainText,
+                    ClipRect(
+                      child: AnimatedAlign(
+                        duration: const Duration(milliseconds: 360),
+                        curve: Curves.easeOutCubic,
+                        alignment: switch (widget.align) {
+                          CrossAxisAlignment.center => Alignment.topCenter,
+                          CrossAxisAlignment.end => Alignment.topRight,
+                          _ => Alignment.topLeft,
+                        },
+                        heightFactor: showTran ? 1 : 0,
+                        child: AnimatedOpacity(
+                          duration: const Duration(milliseconds: 240),
+                          opacity: showTran ? 1 : 0,
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Text(
+                              widget.line.translation ?? '',
+                              textAlign: widget.textAlign,
+                              style: TextStyle(
+                                fontSize: widget.translationBase,
+                                fontWeight: FontWeight.w600,
+                                height: 1.26,
+                                color: scheme.onSurface
+                                    .withOpacity(active ? 0.72 : 0.62),
                               ),
                             ),
                           ),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
         );
+        // 模糊行不做缩放动画：缩放会让 ImageFiltered 每帧重采样整行。
+        if (!blurring) {
+          content = AnimatedScale(
+            scale: targetScale,
+            alignment: origin,
+            duration: const Duration(milliseconds: 420),
+            curve: Curves.easeOutCubic,
+            child: content,
+          );
+        }
+        return content;
       },
     );
 

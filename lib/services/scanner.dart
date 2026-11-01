@@ -43,14 +43,22 @@ class MediaScanner {
   }
 
   /// 判断旧缓存记录是否缺失音频技术参数（用于升级后无感回填位深/码率/声道/无损/创建时间）
-  static bool needsTechnicalBackfill(Song s) =>
-      s.channels <= 0 ||
-      s.lossless == null ||
-      s.sampleRate <= 0 ||
-      s.bitrate <= 0 ||
-      s.createdAt == null ||
-      (s.bitrate > 0 && s.bitrate < 5000) ||
-      (s.lossless == true && s.bitsPerSample <= 0);
+  static bool needsTechnicalBackfill(Song s) {
+    if (s.probeVersion < kAudioProbeVersion) return true;
+    if (s.channels <= 0 ||
+        s.lossless == null ||
+        s.sampleRate <= 0 ||
+        s.bitrate <= 0 ||
+        s.createdAt == null ||
+        (s.bitrate > 0 && s.bitrate < 5000) ||
+        s.tagTypes.isEmpty ||
+        s.codec.isEmpty) {
+      return true;
+    }
+    // 已知无损格式必须能给出位深；不再依赖 lossless==true（旧记录可能误写 false）。
+    if (s.bitDepthApplicable && s.bitsPerSample <= 0) return true;
+    return false;
+  }
 
   /// 递归列出目录下所有音频文件
   static Future<List<File>> listAudioFiles(String root) async {
@@ -180,6 +188,7 @@ class MediaScanner {
       channels: raw.channels,
       lossless: raw.lossless,
       tagTypes: raw.tagTypes,
+      probeVersion: kAudioProbeVersion,
       coverPath: coverPath,
       dateAdded: previous?.dateAdded ?? DateTime.now(),
       dateModified: DateTime.fromMillisecondsSinceEpoch(raw.modifiedMs),

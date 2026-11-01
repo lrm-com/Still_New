@@ -22,6 +22,9 @@ class MpvKitEngine implements AudioEngine {
   Duration _duration = Duration.zero;
   bool _playing = false;
   int _sampleRate = 44100;
+  int _channels = 0;
+  int _bitsPerSample = 0;
+  String _codec = '';
   double _volume = 100;
 
   // 真 FFT 最后一帧（lazy：stream.fft 有监听才跑）
@@ -56,6 +59,10 @@ class MpvKitEngine implements AudioEngine {
       ..add(_player.stream.audioParams.listen((p) {
         final r = p.sampleRate;
         if (r != null && r > 0) _sampleRate = r;
+        _channels = p.channelCount ?? 0;
+        _bitsPerSample = _bitsForFormat(p.format);
+        final codec = (p.codecName ?? p.codec ?? '').trim();
+        if (codec.isNotEmpty) _codec = codec;
       }))
       // mpv_audio_kit 完成通过 completed 流（非 endFile）
       ..add(_player.stream.completed.listen((done) {
@@ -118,6 +125,27 @@ class MpvKitEngine implements AudioEngine {
   bool get playing => _playing;
   @override
   int get sampleRate => _sampleRate;
+
+  @override
+  EngineAudioInfo? get audioInfo {
+    if (_sampleRate <= 0 && _channels <= 0 && _bitsPerSample <= 0 && _codec.isEmpty) {
+      return null;
+    }
+    return EngineAudioInfo(
+      sampleRate: _sampleRate,
+      channels: _channels,
+      bitsPerSample: _bitsPerSample,
+      codec: _codec,
+    );
+  }
+
+  static int _bitsForFormat(Format? format) => switch (format) {
+        Format.u8 || Format.u8Planar => 8,
+        Format.s16 || Format.s16Planar => 16,
+        Format.s32 || Format.s32Planar || Format.float32 || Format.float32Planar => 32,
+        Format.s64 || Format.s64Planar || Format.float64 || Format.float64Planar => 64,
+        _ => 0,
+      };
 
   // ----------------------------- EQ -----------------------------
   @override

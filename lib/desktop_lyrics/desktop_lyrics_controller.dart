@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../audio/player_service.dart';
@@ -51,6 +53,7 @@ class DesktopLyricsController {
   bool _pushedPlaying = false;
   int _pushedOffsetMs = 0;
   double _pushedRate = 1.0;
+  String _pushedStyleKey = '';
   int _lastPosMs = 0;
   int _lastPosWallMs = 0;
 
@@ -173,6 +176,50 @@ class DesktopLyricsController {
   }
 
   // -------------------------------------------------------- 独立进程模式（默认）
+
+  /// 把持久化几何夹到当前屏幕工作区内。
+  ///
+  /// 关键：必须“完整包含”，而不是只判断有重叠——旧版本 1080p 下
+  /// y=964、高 224 的窗口底边 1188 已经出屏，但仍被当成可见。
+  Future<Rect> _clampToVisibleScreen(SettingsService settings) async {
+    final w = math.min(settings.desktopLyricW, 760.0);
+    final h = settings.desktopLyricH.clamp(96.0, 420.0);
+    try {
+      final displays = await screenRetriever.getAllDisplays();
+      if (displays.isEmpty) return Rect.fromLTWH(settings.desktopLyricX, settings.desktopLyricY, w, h);
+      final main = await windowManager.getBounds();
+
+      Rect areaOf(Display d) {
+        final pos = d.visiblePosition ?? Offset.zero;
+        final size = d.visibleSize ?? d.size;
+        return pos & size;
+      }
+
+      Display target = displays.first;
+      for (final d in displays) {
+        if (areaOf(d).contains(main.center)) {
+          target = d;
+          break;
+        }
+      }
+      final area = areaOf(target);
+      final maxW = math.max(160.0, area.width - 16);
+      final maxH = math.max(96.0, area.height - 16);
+      final width = w.clamp(math.min(360.0, maxW), maxW).toDouble();
+      final height = h.clamp(math.min(96.0, maxH), maxH).toDouble();
+      final minX = area.left + 8;
+      final maxX = math.max(minX, area.right - width - 8);
+      final minY = area.top + 8;
+      final maxY = math.max(minY, area.bottom - height - 8);
+      final x = settings.desktopLyricX.clamp(minX, maxX).toDouble();
+      final y = settings.desktopLyricY.clamp(minY, maxY).toDouble();
+      return Rect.fromLTWH(x, y, width, height);
+    } catch (e) {
+      AppLog.write('[DesktopLyrics] 坐标夹紧失败，使用原值：$e');
+      return Rect.fromLTWH(settings.desktopLyricX, settings.desktopLyricY, w, h);
+    }
+  }
+
   Future<void> _openProcess(
     PlayerService player,
     SettingsService settings,
@@ -208,8 +255,15 @@ class DesktopLyricsController {
       position: player.position,
       settings: settings,
     );
-    final frame = '--frame=${settings.desktopLyricX},${settings.desktopLyricY},'
-        '${settings.desktopLyricW},${settings.desktopLyricH}';
+    // 先按当前屏幕工作区夹紧坐标，避免把旧 DPI/旧分辨率下保存的
+    // 窗口位置直接传给原生 CreateWindow，导致窗口落在屏幕外。
+    final frameRect = await _clampToVisibleScreen(settings);
+    settings.desktopLyricX = frameRect.left;
+    settings.desktopLyricY = frameRect.top;
+    settings.desktopLyricW = frameRect.width;
+    settings.desktopLyricH = frameRect.height;
+    final frame = '--frame=${frameRect.left},${frameRect.top},'
+        '${frameRect.width},${frameRect.height}';
     final reveal = '--reveal=${settings.desktopLyricRevealSeconds}';
     final initArg = '--init=${LyricsWire.encodeInitArg(initSnapshot)}';
     final args = [
@@ -304,6 +358,15 @@ class DesktopLyricsController {
     unawaited(_disposeIpc());
 
     if (!_desiredOpen) {
+      _settings?.desktopLyricOpen = false;
+      return;
+    }
+
+    // Windows 访问违例（0xC0000005）：重试通常只会再次崩溃，直接放弃并留下原因。
+    if (code == -1073741819) {
+      lastError = '歌词窗口渲染崩溃（0xC0000005）。可尝试关闭“桌面歌词透明/锁定”后重开，或更新显卡驱动。';
+      AppLog.write('[DesktopLyrics] 子进程访问违例，停止自动重启');
+      _desiredOpen = false;
       _settings?.desktopLyricOpen = false;
       return;
     }
@@ -457,7 +520,15 @@ class DesktopLyricsController {
     _syncTimer?.cancel();
     _syncTimer = Timer.periodic(
       const Duration(milliseconds: 500),
-      (_) => unawaited(_pushSync()),
+      (_) {
+        // SettingsService 的 notify 可能被高频 UI 覆盖/漏掉；用轻量样式指纹
+        // 兜底，保证颜色/字号/透明度在 500ms 内到达歌词窗口。
+        final s = _settings;
+        if (s != null && isOpen && _styleKey(s) != _pushedStyleKey) {
+          unawaited(_pushStyle());
+        }
+        unawaited(_pushSync());
+      },
     );
   }
 
@@ -483,6 +554,7 @@ class DesktopLyricsController {
     _pushedPlaying = player.playing;
     _pushedOffsetMs = settings.lyricOffsetMs;
     _pushedRate = settings.playbackRate;
+    _pushedStyleKey = _styleKey(settings);
     _lastPosMs = player.position.inMilliseconds;
     _lastPosWallMs = DateTime.now().millisecondsSinceEpoch;
 
@@ -529,8 +601,27 @@ class DesktopLyricsController {
   Future<void> _pushStyle() async {
     final settings = _settings;
     if (!isOpen || settings == null) return;
+    _pushedStyleKey = _styleKey(settings);
     await _sendFrame(LyricsPayloadCodec.encodeStyle(settings));
   }
+
+  String _styleKey(SettingsService s) => [
+        s.desktopLyricLocked,
+        s.desktopLyricOpaque,
+        s.desktopLyricPanelOpacity,
+        s.desktopLyricDoubleLine,
+        s.desktopLyricShowTranslation,
+        s.desktopLyricWordByWord,
+        s.desktopLyricSwitchAnimation,
+        s.desktopLyricAlign.name,
+        s.desktopLyricFontSize,
+        s.desktopLyricSecondLineScale,
+        s.desktopLyricFontWeight,
+        s.desktopLyricPlayedColor,
+        s.desktopLyricPendingColor,
+        s.desktopLyricStrokeColor,
+        s.desktopLyricStrokeWidth,
+      ].join('|');
 
   void _onPlayerChanged() {
     final player = _player;

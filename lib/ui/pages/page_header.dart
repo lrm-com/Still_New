@@ -14,6 +14,8 @@ class PageHeader extends StatelessWidget {
     this.playTargets,
     this.showBack = false,
     this.subtitle,
+    this.padding = const EdgeInsets.fromLTRB(32, 18, 24, 8),
+    this.titleStyle,
   });
 
   final String title;
@@ -22,13 +24,15 @@ class PageHeader extends StatelessWidget {
   final List<Song>? playTargets;
   final bool showBack;
   final Widget? subtitle;
+  final EdgeInsetsGeometry padding;
+  final TextStyle? titleStyle;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final player = context.read<PlayerService>();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(32, 18, 24, 8),
+      padding: padding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -53,8 +57,9 @@ class PageHeader extends StatelessWidget {
                         title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.displaySmall
-                            ?.copyWith(fontWeight: FontWeight.w700),
+                        style: titleStyle ??
+                            theme.textTheme.displaySmall
+                                ?.copyWith(fontWeight: FontWeight.w700),
                       ),
                     ),
                     if (count != null) ...[

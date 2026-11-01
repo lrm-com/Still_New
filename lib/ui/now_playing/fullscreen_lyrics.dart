@@ -15,9 +15,9 @@ import '../widgets/still_slider.dart';
 import 'lyric_dialogs.dart';
 import 'lyrics_view.dart';
 import 'now_playing_controller.dart';
+import 'cover_layer.dart' show kCoverMoveDuration, kCoverMoveCurve;
 
 const double kFooterHeight = 94;
-const double kStageTop = 64;
 
 /// 全屏歌词覆盖层（不是新路由）。底栏在它下面常驻，HUD 隐藏时底栏一起淡出。
 class FullscreenLyrics extends StatelessWidget {
@@ -31,11 +31,7 @@ class FullscreenLyrics extends StatelessWidget {
     final size = MediaQuery.sizeOf(context);
     final song = player.current;
 
-    // 舞台区域（上方 HUD 与下方底栏之间）
-    final stage = Rect.fromLTWH(
-        0, kStageTop, size.width, (size.height - kStageTop - kFooterHeight).clamp(120.0, 4000.0));
-    WidgetsBinding.instance.addPostFrameCallback((_) => np.updateStage(stage));
-
+    // 舞台几何由 NowPlayingController 直接按窗口尺寸计算，不再 post-frame 测量。
     final hud = np.hudVisible;
     final compactHud = size.width < 760;
     final quickActions = <Widget>[
@@ -124,12 +120,26 @@ class FullscreenLyrics extends StatelessWidget {
 
             // ---------------- 歌名 / 艺术家 / 专辑 ----------------
             AnimatedPositioned(
-              duration: const Duration(milliseconds: 420),
-              curve: Curves.easeOutCubic,
+              duration: kCoverMoveDuration,
+              curve: kCoverMoveCurve,
               left: np.titleRect.left,
               top: np.titleRect.top,
               width: np.titleRect.width,
-              child: _TitleBlock(layout: settings.lyricsLayout),
+              // 入场时从下方 18px 滑入并淡入，与封面 360ms 同步；
+              // 这样开关全屏时标题/艺术家不是“瞬间出现”。
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: 1),
+                duration: kCoverMoveDuration,
+                curve: kCoverMoveCurve,
+                builder: (_, t, child) => Opacity(
+                  opacity: t,
+                  child: Transform.translate(
+                    offset: Offset(0, (1 - t) * 18),
+                    child: child,
+                  ),
+                ),
+                child: _TitleBlock(layout: settings.lyricsLayout),
+              ),
             ),
 
             // ---------------- 顶部 HUD：收起 + 四种模式 ----------------
@@ -525,7 +535,34 @@ class _TitleBlock extends StatelessWidget {
     final np = context.read<NowPlayingController>();
     final song = player.current;
     final theme = Theme.of(context);
-    if (song == null) return const SizedBox.shrink();
+    if (song == null) {
+      // 空队列时也要有可点的标题区，点击即可关闭全屏（与播放中一致）。
+      return MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: np.close,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '静听',
+                style: theme.textTheme.headlineSmall
+                    ?.copyWith(fontWeight: FontWeight.w900),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '此刻有声 · 点击收起',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     final center = layout == LyricsLayout.cover ||
         layout == LyricsLayout.mixVertical;

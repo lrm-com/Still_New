@@ -8,11 +8,10 @@ import '../../services/settings_service.dart';
 /// 逐字（卡拉OK）渲染参数 —— 全屏歌词与桌面歌词共用同一套引擎。
 ///
 /// 对齐 SPlayer 逐字渲染算法：
-/// * 已唱完 (`t >= 0.999`) / 未开始 (`t <= 0.001`) 的词直接走纯色 [Text]，
-///   只有**正在扫动的那一个词**使用 [ShaderMask]，消除每帧十几个 `saveLayer` 离屏纹理开销；
-/// * 扫动边缘带约 6px 柔和羽化过渡（`calc(p - 3px) .. calc(p + 3px)`），消除生硬锯齿切边；
-/// * 开启 [preRoll] 时每个词提前 `min(80ms, wordDur * 0.3)` 启动扫动，词间衔接丝滑不断档；
-/// * 桌面歌词开启 [singleLine] 使用单行不折行排布，无上跳缩放抖动。
+/// * 行索引和词进度都提前 300ms；
+/// * 已唱/未唱按词做硬边扫动（不做逐词 `ShaderMask`/羽化）；
+/// * 桌面歌词单行不折行，词之间保留 5vh 间距；
+/// * 用 [CustomPainter] 一次布局、逐帧只重绘，不再每帧重建 N 个 `Text`。
 @immutable
 class KaraokeSpec {
   const KaraokeSpec({
@@ -32,6 +31,7 @@ class KaraokeSpec {
     this.preRoll = true,
     this.singleLine = false,
     this.enabled = true,
+    this.wordGap = 0,
   });
 
   final double fontSize;
@@ -55,10 +55,10 @@ class KaraokeSpec {
   /// 正在唱的字缩放系数
   final double scale;
 
-  /// true = 字内羽化渐变扫动；false = 整字二值切换
+  /// true = 字内渐变扫动；false = 整词二值切换
   final bool sweep;
 
-  /// SPlayer 同款词间预热衔接：`min(80ms, wordDur * 0.3)`
+  /// SPlayer 同款 300ms 提前量
   final bool preRoll;
 
   /// true = 单行水平排布不换行（桌面歌词 `nowrap` 模式）
@@ -66,6 +66,9 @@ class KaraokeSpec {
 
   /// 关掉后整行按 [KaraokeText.lineProgress] 统一染色
   final bool enabled;
+
+  /// 词块之间的额外间距（桌面歌词对以空格结尾的块给 5vh）
+  final double wordGap;
 
   KaraokeSpec copyWith({
     double? fontSize,
@@ -82,6 +85,7 @@ class KaraokeSpec {
     bool? preRoll,
     bool? singleLine,
     bool? enabled,
+    double? wordGap,
   }) =>
       KaraokeSpec(
         fontSize: fontSize ?? this.fontSize,
@@ -100,6 +104,7 @@ class KaraokeSpec {
         preRoll: preRoll ?? this.preRoll,
         singleLine: singleLine ?? this.singleLine,
         enabled: enabled ?? this.enabled,
+        wordGap: wordGap ?? this.wordGap,
       );
 
   /// 全屏歌词预设
@@ -122,10 +127,11 @@ class KaraokeSpec {
         enabled: s.lyricWordAnimation == LyricWordAnimation.auto,
       );
 
-  /// 桌面歌词预设（SPlayer 同款单行羽化扫动）
+  /// 桌面歌词预设（SPlayer 同款单行硬边扫动）
   factory KaraokeSpec.desktop(
     SettingsService s, {
     double fontScale = 1,
+    double wordGap = 0,
   }) =>
       KaraokeSpec(
         fontSize: s.desktopLyricFontSize * fontScale,
@@ -140,6 +146,7 @@ class KaraokeSpec {
         preRoll: true,
         singleLine: true,
         enabled: s.desktopLyricWordByWord,
+        wordGap: wordGap,
       );
 }
 
@@ -147,7 +154,10 @@ class KaraokeSpec {
 FontWeight fontWeightOf(int w) =>
     FontWeight.values[((w ~/ 100) - 1).clamp(0, FontWeight.values.length - 1)];
 
-/// 计算单个词的扫动进度 `0..1`（对齐 SPlayer `getWordSweepProgress`）
+/// SPlayer 的视觉提前量（毫秒）
+const int kKaraokeLeadMs = 300;
+
+/// 计算单个词的扫动进度 `0..1`（对齐 SPlayer `getYrcStyle`）
 double computeWordSweepProgress({
   required int wordStartMs,
   required int wordEndMs,
@@ -159,14 +169,14 @@ double computeWordSweepProgress({
   if (!sweep) return currentMs >= wordStartMs ? 1.0 : 0.0;
   final rawDur = wordEndMs - wordStartMs;
   if (rawDur <= 0) return currentMs >= wordStartMs ? 1.0 : 0.0;
-  final lead = preRoll ? math.min(80.0, rawDur * 0.3) : 0.0;
-  final adjStart = math.max(lineStartMs.toDouble(), wordStartMs - lead);
+  final lead = preRoll ? kKaraokeLeadMs : 0;
+  final adjStart = math.max(lineStartMs.toDouble(), wordStartMs - lead.toDouble());
   final adjDur = math.max(1.0, wordEndMs - adjStart);
   return ((currentMs - adjStart) / adjDur).clamp(0.0, 1.0);
 }
 
-/// 逐字歌词文本：有逐字时间轴就按字羽化扫动，否则整行按 [lineProgress] 染色。
-class KaraokeText extends StatelessWidget {
+/// 逐字歌词文本：有逐字时间轴就按字硬边扫动，否则整行按 [lineProgress] 染色。
+class KaraokeText extends StatefulWidget {
   const KaraokeText({
     super.key,
     required this.line,
@@ -186,210 +196,372 @@ class KaraokeText extends StatelessWidget {
   final double lineProgress;
   final String placeholder;
 
-  TextStyle get _style => TextStyle(
-        fontSize: spec.fontSize,
-        fontWeight: spec.weight,
-        height: spec.height,
-        letterSpacing: spec.letterSpacing,
-      );
+  @override
+  State<KaraokeText> createState() => _KaraokeTextState();
+}
+
+class _KaraokeTextState extends State<KaraokeText> {
+  _KaraokeLayout? _layout;
+  String? _layoutKey;
 
   @override
   Widget build(BuildContext context) {
-    final text = line.text.isEmpty ? placeholder : line.text;
+    final text = widget.line.text.isEmpty ? widget.placeholder : widget.line.text;
 
-    if (spec.enabled && line.hasWords) {
-      final lineStartMs = line.time.inMilliseconds;
-      final children = <Widget>[
-        for (final w in line.words)
-          _Word(
-            word: w,
-            lineStartMs: lineStartMs,
-            position: position,
-            spec: spec,
-            style: _style,
-          ),
-      ];
-      if (spec.singleLine) {
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: children,
-        );
-      }
-      return Wrap(
-        alignment: switch (spec.align) {
-          TextAlign.right || TextAlign.end => WrapAlignment.end,
-          TextAlign.left || TextAlign.start => WrapAlignment.start,
-          _ => WrapAlignment.center,
-        },
-        crossAxisAlignment: WrapCrossAlignment.end,
-        children: children,
+    if (!widget.spec.enabled || !widget.line.hasWords) {
+      return _SimpleFilled(
+        text: text,
+        progress: widget.spec.enabled ? widget.lineProgress : 1.0,
+        spec: widget.spec,
       );
     }
 
-    // 没有逐字数据：整行按进度染色（0 或 1 时直接走纯色快路径，免除 ShaderMask）
-    final progress = spec.enabled ? lineProgress.clamp(0.0, 1.0) : 1.0;
-    return _Filled(
-      text: text,
-      t: progress,
-      spec: spec,
-      style: _style,
-      align: spec.align,
-      singing: progress > 0.001 && progress < 0.999,
-      singleLine: spec.singleLine,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxWidth = widget.spec.singleLine
+            ? double.infinity
+            : (constraints.maxWidth.isFinite ? constraints.maxWidth : 860.0);
+        final scaler = MediaQuery.textScalerOf(context);
+        final key = [
+          identityHashCode(widget.line),
+          widget.line.words.length,
+          widget.spec.fontSize,
+          widget.spec.weight.index,
+          widget.spec.height,
+          widget.spec.letterSpacing,
+          widget.spec.singleLine,
+          widget.spec.align.name,
+          widget.spec.strokeWidth,
+          widget.spec.wordGap,
+          maxWidth,
+          scaler.scale(1.0),
+        ].join('|');
+        if (_layout == null || _layoutKey != key) {
+          _layoutKey = key;
+          _layout = _KaraokeLayout.build(
+            words: widget.line.words,
+            spec: widget.spec,
+            maxWidth: maxWidth,
+            textScaler: scaler,
+          );
+        }
+        final layout = _layout!;
+        return SizedBox(
+          width: layout.width,
+          height: layout.height,
+          child: CustomPaint(
+            painter: _KaraokePainter(
+              layout: layout,
+              position: widget.position,
+              spec: widget.spec,
+              lineProgress: widget.lineProgress,
+              lineStartMs: widget.line.time.inMilliseconds,
+            ),
+          ),
+        );
+      },
     );
   }
 }
 
-class _Word extends StatelessWidget {
-  const _Word({
+class _KaraokeLayout {
+  _KaraokeLayout({
+    required this.words,
+    required this.width,
+    required this.height,
+  });
+
+  final List<_WordLayout> words;
+  final double width;
+  final double height;
+
+  static _KaraokeLayout build({
+    required List<LyricWord> words,
+    required KaraokeSpec spec,
+    required double maxWidth,
+    required TextScaler textScaler,
+  }) {
+    final base = TextStyle(
+      fontSize: spec.fontSize,
+      fontWeight: spec.weight,
+      height: spec.height,
+      letterSpacing: spec.letterSpacing,
+    );
+    final softShadows = <Shadow>[
+      if (spec.stroke != null) Shadow(color: spec.stroke!, blurRadius: 4),
+    ];
+
+    final pendingStyle = base.copyWith(
+      color: spec.pending,
+      shadows: softShadows.isEmpty ? null : softShadows,
+    );
+    final playedStyle = base.copyWith(
+      color: spec.played,
+      shadows: softShadows.isEmpty ? null : softShadows,
+    );
+    final glowStyle = spec.glow
+        ? base.copyWith(
+            color: spec.played,
+            shadows: [
+              ...softShadows,
+              Shadow(color: spec.played.withOpacity(0.45), blurRadius: 14),
+            ],
+          )
+        : null;
+
+    final laid = <_WordLayout>[];
+    var x = 0.0, y = 0.0, lineH = 0.0;
+    for (final word in words) {
+      if (word.text.isEmpty) continue;
+      final pending = TextPainter(
+        text: TextSpan(text: word.text, style: pendingStyle),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+        textScaler: textScaler,
+      )..layout();
+      final played = TextPainter(
+        text: TextSpan(text: word.text, style: playedStyle),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+        textScaler: textScaler,
+      )..layout();
+      TextPainter? glow;
+      if (glowStyle != null) {
+        glow = TextPainter(
+          text: TextSpan(text: word.text, style: glowStyle),
+          textDirection: TextDirection.ltr,
+          maxLines: 1,
+          textScaler: textScaler,
+        )..layout();
+      }
+      TextPainter? stroke;
+      if (spec.stroke != null && spec.strokeWidth > 0) {
+        stroke = TextPainter(
+          text: TextSpan(
+            text: word.text,
+            style: base.copyWith(
+              foreground: Paint()
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = spec.strokeWidth
+                ..strokeJoin = StrokeJoin.round
+                ..color = spec.stroke!,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+          maxLines: 1,
+          textScaler: textScaler,
+        )..layout();
+      }
+
+      final w = pending.width;
+      if (!spec.singleLine &&
+          maxWidth.isFinite &&
+          x > 0 &&
+          x + w > maxWidth) {
+        y += lineH > 0 ? lineH : spec.fontSize * 1.2;
+        x = 0;
+        lineH = 0;
+      }
+      final h = pending.height;
+      laid.add(_WordLayout(
+        word: word,
+        x: x,
+        y: y,
+        width: w,
+        height: h,
+        pending: pending,
+        played: played,
+        glow: glow,
+        stroke: stroke,
+      ));
+      lineH = math.max(lineH, h);
+      x += w;
+      if (word.text.endsWith(' ') && spec.wordGap > 0) x += spec.wordGap;
+    }
+
+    if (laid.isEmpty) {
+      return _KaraokeLayout(words: const [], width: 0, height: 0);
+    }
+
+    final naturalWidth = laid.fold<double>(
+        0, (m, w) => math.max(m, w.x + w.width));
+    final alignWidth = spec.singleLine
+        ? naturalWidth
+        : math.min(maxWidth.isFinite ? maxWidth : naturalWidth, naturalWidth);
+
+    // 按 textAlign 调整每行 x；用实际内容宽而不是 maxWidth，短句气泡才会贴合文字。
+    if (spec.align != TextAlign.left && alignWidth.isFinite) {
+      final byLine = <int, List<_WordLayout>>{};
+      for (final w in laid) {
+        byLine.putIfAbsent(w.y.round(), () => []).add(w);
+      }
+      for (final line in byLine.values) {
+        final lineWidth = line.fold<double>(
+            0, (m, w) => math.max(m, w.x - line.first.x + w.width));
+        final slack = alignWidth - lineWidth;
+        final shift = spec.align == TextAlign.center
+            ? slack / 2
+            : (spec.align == TextAlign.right || spec.align == TextAlign.end
+                ? slack
+                : 0.0);
+        if (shift.abs() > 0.01) {
+          for (final w in line) {
+            w.x += shift;
+          }
+        }
+      }
+    }
+
+    final width = laid.fold<double>(
+        0, (m, w) => math.max(m, w.x + w.width));
+    final height = laid.fold<double>(
+        0, (m, w) => math.max(m, w.y + w.height));
+    return _KaraokeLayout(
+      words: laid,
+      width: width,
+      height: math.max(height, spec.fontSize * 1.1),
+    );
+  }
+}
+
+class _WordLayout {
+  _WordLayout({
     required this.word,
-    required this.lineStartMs,
-    required this.position,
-    required this.spec,
-    required this.style,
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    required this.pending,
+    required this.played,
+    this.glow,
+    this.stroke,
   });
 
   final LyricWord word;
-  final int lineStartMs;
-  final Duration position;
-  final KaraokeSpec spec;
-  final TextStyle style;
-
-  @override
-  Widget build(BuildContext context) {
-    final startMs = word.time.inMilliseconds;
-    final endMs = (word.endTime ?? word.time).inMilliseconds;
-    final t = computeWordSweepProgress(
-      wordStartMs: startMs,
-      wordEndMs: endMs,
-      lineStartMs: lineStartMs,
-      currentMs: position.inMilliseconds,
-      sweep: spec.sweep,
-      preRoll: spec.preRoll,
-    );
-    final singing = t > 0.001 && t < 0.999;
-
-    Widget child = _Filled(
-      text: word.text,
-      t: t,
-      spec: spec,
-      style: style,
-      align: TextAlign.center,
-      singing: singing,
-      singleLine: spec.singleLine,
-    );
-
-    if (singing && (spec.lift != 0 || spec.scale != 1)) {
-      final wave = math.sin(t * math.pi);
-      final dy = -spec.lift * wave;
-      final sc = 1.0 + (spec.scale - 1.0) * wave;
-      child = Transform(
-        alignment: Alignment.bottomCenter,
-        transform: Matrix4.identity()
-          ..translate(0.0, dy)
-          ..scale(sc),
-        child: child,
-      );
-    }
-    return child;
-  }
+  double x;
+  final double y;
+  final double width;
+  final double height;
+  final TextPainter pending;
+  final TextPainter played;
+  final TextPainter? glow;
+  final TextPainter? stroke;
 }
 
-/// 单段文本的「已唱 / 未唱」填充：
-/// * `t <= 0.001` 或 `t >= 0.999` 直接渲染纯色 [Text]（零 saveLayer 纹理分配）；
-/// * `0.001 < t < 0.999` 使用约 6px 羽化边缘线性渐变扫动。
-class _Filled extends StatelessWidget {
-  const _Filled({
-    required this.text,
-    required this.t,
+class _KaraokePainter extends CustomPainter {
+  _KaraokePainter({
+    required this.layout,
+    required this.position,
     required this.spec,
-    required this.style,
-    required this.align,
-    required this.singing,
-    required this.singleLine,
+    required this.lineProgress,
+    required this.lineStartMs,
+  });
+
+  final _KaraokeLayout layout;
+  final Duration position;
+  final KaraokeSpec spec;
+  final double lineProgress;
+  final int lineStartMs;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final now = position.inMilliseconds;
+
+    // 1) 待唱色 + 描边（整行）
+    for (final w in layout.words) {
+      w.stroke?.paint(canvas, Offset(w.x, w.y));
+      w.pending.paint(canvas, Offset(w.x, w.y));
+    }
+
+    // 2) 已唱色：逐词按进度裁剪；唱完的词全量覆盖。
+    for (final w in layout.words) {
+      final start = w.word.time.inMilliseconds;
+      final end = (w.word.endTime ?? w.word.time).inMilliseconds;
+      final t = computeWordSweepProgress(
+        wordStartMs: start,
+        wordEndMs: end,
+        lineStartMs: lineStartMs,
+        currentMs: now,
+        sweep: spec.sweep,
+        preRoll: spec.preRoll,
+      );
+      if (t <= 0.001) continue;
+      if (t >= 0.999) {
+        w.played.paint(canvas, Offset(w.x, w.y));
+        continue;
+      }
+      canvas.save();
+      canvas.clipRect(Rect.fromLTWH(w.x, w.y, w.width * t, w.height));
+      w.glow?.paint(canvas, Offset(w.x, w.y));
+      w.played.paint(canvas, Offset(w.x, w.y));
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_KaraokePainter old) =>
+      old.layout != layout ||
+      old.position != position ||
+      old.lineProgress != lineProgress ||
+      old.spec != spec;
+}
+
+/// 没有逐字数据时的整行染色（一个 ShaderMask；静止时纯色快路径）。
+class _SimpleFilled extends StatelessWidget {
+  const _SimpleFilled({
+    required this.text,
+    required this.progress,
+    required this.spec,
   });
 
   final String text;
-  final double t;
+  final double progress;
   final KaraokeSpec spec;
-  final TextStyle style;
-  final TextAlign align;
-  final bool singing;
-  final bool singleLine;
 
   @override
   Widget build(BuildContext context) {
-    final tc = t.clamp(0.0, 1.0);
-    final strokeColor = spec.stroke;
-    final softShadows = <Shadow>[
-      if (strokeColor != null)
-        Shadow(color: strokeColor, blurRadius: 4),
-      if (spec.glow && singing)
-        Shadow(color: spec.played.withOpacity(0.45), blurRadius: 14),
-    ];
-
-    Widget fill;
-    if (tc <= 0.001 || tc >= 0.999) {
-      final solid = tc >= 0.999 ? spec.played : spec.pending;
-      fill = Text(
+    final t = progress.clamp(0.0, 1.0).toDouble();
+    final style = TextStyle(
+      fontSize: spec.fontSize,
+      fontWeight: spec.weight,
+      height: spec.height,
+      letterSpacing: spec.letterSpacing,
+    );
+    final shadow = spec.stroke == null
+        ? null
+        : <Shadow>[Shadow(color: spec.stroke!, blurRadius: 4)];
+    if (t <= 0.001 || t >= 0.999) {
+      return Text(
         text,
-        maxLines: singleLine ? 1 : null,
-        softWrap: !singleLine,
-        textAlign: align,
+        textAlign: spec.align,
+        maxLines: spec.singleLine ? 1 : null,
+        softWrap: !spec.singleLine,
         style: style.copyWith(
-          color: solid,
-          shadows: softShadows.isEmpty ? null : softShadows,
-        ),
-      );
-    } else {
-      fill = ShaderMask(
-        blendMode: BlendMode.srcIn,
-        shaderCallback: (rect) {
-          final feather =
-              rect.width > 0 ? (3.0 / rect.width).clamp(0.015, 0.22) : 0.06;
-          final lo = (tc - feather).clamp(0.0, 1.0);
-          final hi = (tc + feather).clamp(0.0, 1.0);
-          return LinearGradient(
-            begin: Alignment.centerLeft,
-            end: Alignment.centerRight,
-            colors: [spec.played, spec.played, spec.pending, spec.pending],
-            stops: [0.0, lo, hi, 1.0],
-          ).createShader(rect);
-        },
-        child: Text(
-          text,
-          maxLines: singleLine ? 1 : null,
-          softWrap: !singleLine,
-          textAlign: align,
-          style: style.copyWith(
-            color: Colors.white,
-            shadows: softShadows.isEmpty ? null : softShadows,
-          ),
+          color: t >= 0.999 ? spec.played : spec.pending,
+          shadows: shadow,
         ),
       );
     }
-
-    if (strokeColor == null || spec.strokeWidth <= 0) return fill;
-
-    return Stack(
-      alignment: Alignment.centerLeft,
-      children: [
-        Text(
-          text,
-          maxLines: singleLine ? 1 : null,
-          softWrap: !singleLine,
-          textAlign: align,
-          style: style.copyWith(
-            foreground: Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = spec.strokeWidth
-              ..strokeJoin = StrokeJoin.round
-              ..color = strokeColor,
-          ),
-        ),
-        fill,
-      ],
+    return ShaderMask(
+      blendMode: BlendMode.srcIn,
+      shaderCallback: (rect) {
+        final feather = rect.width > 0 ? (3.0 / rect.width).clamp(0.015, 0.22) : 0.06;
+        final lo = (t - feather).clamp(0.0, 1.0);
+        final hi = (t + feather).clamp(0.0, 1.0);
+        return LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [spec.played, spec.played, spec.pending, spec.pending],
+          stops: [0.0, lo, hi, 1.0],
+        ).createShader(rect);
+      },
+      child: Text(
+        text,
+        textAlign: spec.align,
+        maxLines: spec.singleLine ? 1 : null,
+        softWrap: !spec.singleLine,
+        style: style.copyWith(color: Colors.white, shadows: shadow),
+      ),
     );
   }
 }

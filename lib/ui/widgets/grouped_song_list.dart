@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
@@ -441,9 +442,10 @@ class _PositionedScrollbarState extends State<_PositionedScrollbar> {
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: LayoutBuilder(
                   builder: (context, c) {
-                    final trackH = c.maxHeight;
-                    final thumbH = (extent * trackH).clamp(28.0, trackH);
-                    final thumbTop = fraction * (trackH - thumbH);
+                    final trackH = math.max(0.0, c.maxHeight);
+                    final minThumb = math.min(28.0, trackH);
+                    final thumbH = (extent * trackH).clamp(minThumb, trackH);
+                    final thumbTop = fraction * math.max(0.0, trackH - thumbH);
                     return Stack(
                       clipBehavior: Clip.none,
                       children: [

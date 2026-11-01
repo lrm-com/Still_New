@@ -5,10 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../audio/player_service.dart';
 import '../../models/models.dart';
 import '../../services/library_service.dart';
 import '../../services/lyrics_service.dart';
-import '../../services/scanner.dart';
 import '../../services/settings_service.dart';
 import '../nav.dart';
 import '../widgets/cover_art.dart';
@@ -28,6 +28,7 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
   List<LyricSource> _sources = const [];
   bool _loading = true;
   bool _refreshing = false;
+  String? _probeError;
 
   @override
   void initState() {
@@ -38,17 +39,28 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
   Future<void> _initLoad() async {
     final library = context.read<LibraryService>();
     final cur = library.songByPath(widget.song.path) ?? widget.song;
-    if (MediaScanner.needsTechnicalBackfill(cur) && File(cur.path).existsSync()) {
+    // 音轨页是低频操作：每次打开都从文件重探一次，避免旧缓存的“—”一直留着。
+    // 探测在 isolate 中做，单个文件通常 <10ms。
+    if (File(cur.path).existsSync()) {
       try {
         await library.refreshSongFromFile(cur.path);
-      } catch (_) {}
+      } catch (e) {
+        if (mounted) {
+          setState(() => _probeError = '音频参数读取失败：$e');
+        }
+      }
+    } else {
+      _probeError = '文件不存在，显示的是上次缓存的数据';
     }
     await _loadLyrics();
   }
 
   Future<void> _refreshFromFile() async {
     if (_refreshing) return;
-    setState(() => _refreshing = true);
+    setState(() {
+      _refreshing = true;
+      _probeError = null;
+    });
     try {
       final library = context.read<LibraryService>();
       final lyricsService = context.read<LyricsService>();
@@ -62,6 +74,7 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
       }
     } catch (e) {
       if (mounted) {
+        setState(() => _probeError = '重新读取失败：$e');
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('重新读取失败：$e')),
         );
@@ -91,18 +104,39 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final settings = context.watch<SettingsService>();
+    final player = context.watch<PlayerService>();
+    final engineInfo =
+        player.current?.path == s.path ? player.engineAudioInfo : null;
+    final effCodec = s.codec.isNotEmpty ? s.codec : (engineInfo?.codec ?? '');
+    final effSampleRate =
+        s.sampleRate > 0 ? s.sampleRate : (engineInfo?.sampleRate ?? 0);
+    final effChannels =
+        s.channels > 0 ? s.channels : (engineInfo?.channels ?? 0);
+    final effBits =
+        s.bitsPerSample > 0 ? s.bitsPerSample : (engineInfo?.bitsPerSample ?? 0);
     final selectedId = settings.lyricSourceOf(s.path);
     final selected = _sources.where((e) => e.id == selectedId).firstOrNull ??
         (_sources.isEmpty ? null : _sources.first);
+    final windowWidth = MediaQuery.sizeOf(context).width;
+    final narrowHeader = windowWidth < 760;
+    final wide = windowWidth >= 1200;
+    final innerCols = windowWidth >= 768 ? 2 : 1;
+    final lyricCols = windowWidth >= 768 ? 4 : 1;
 
     return Column(
       children: [
         PageHeader(
           title: '音轨信息',
           showBack: true,
+          padding: const EdgeInsets.fromLTRB(28, 20, 28, 4),
+          titleStyle: theme.textTheme.displaySmall?.copyWith(
+            fontSize: narrowHeader ? 30 : 42,
+            fontWeight: FontWeight.w900,
+            height: 1.05,
+          ),
           subtitle: Text(
             '查看音乐库记录、文件属性与音频编码信息',
-            style: TextStyle(color: scheme.onSurfaceVariant),
+            style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant),
           ),
           actions: [
             if (s.path.isNotEmpty)
@@ -117,7 +151,7 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                         ),
                       )
                     : const Icon(Icons.refresh_rounded, size: 17),
-                label: const Text('从文件重新读取'),
+                label: narrowHeader ? const SizedBox.shrink() : const Text('从文件重新读取'),
                 onPressed: _refreshing ? null : _refreshFromFile,
                 style: OutlinedButton.styleFrom(
                   foregroundColor: scheme.primary,
@@ -135,9 +169,7 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final contentWidth =
-                  (constraints.maxWidth - 64).clamp(0.0, double.infinity).toDouble();
-              final wide = contentWidth >= 920;
-              final lyricCols = contentWidth >= 640 ? 4 : 2;
+                  (constraints.maxWidth - 56).clamp(0.0, double.infinity).toDouble();
               const gap = 16.0;
               final halfWidth = (contentWidth - gap) / 2;
               final extension = s.extension.isEmpty
@@ -145,8 +177,31 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                   : s.extension;
 
               return ListView(
-                padding: const EdgeInsets.fromLTRB(32, 8, 32, 32),
+                padding: const EdgeInsets.fromLTRB(28, 0, 28, 112),
                 children: [
+                  if (_probeError != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 16),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: scheme.errorContainer.withOpacity(0.45),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: scheme.error.withOpacity(0.35)),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.warning_amber_rounded,
+                              size: 18, color: scheme.error),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _probeError!,
+                              style: TextStyle(fontSize: 13, color: scheme.onErrorContainer),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   // ---- 顶部概览卡片（96x96 封面 + 标题/艺术家/专辑 + 时长/扩展名）----
                   Container(
                     margin: const EdgeInsets.only(bottom: 20),
@@ -181,7 +236,7 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                               const SizedBox(height: 8),
                               _ArtistLinks(
                                 artists: s.artists,
-                                fontSize: 15.5,
+                                fontSize: 16,
                                 color: scheme.onSurfaceVariant,
                                 hoverColor: scheme.primary,
                               ),
@@ -189,7 +244,7 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                               _HoverLinkText(
                                 text: s.album.isEmpty ? 'Unknown Album' : s.album,
                                 style: TextStyle(
-                                  fontSize: 13.5,
+                                  fontSize: 14,
                                   color: scheme.onSurfaceVariant,
                                 ),
                                 hoverColor: scheme.primary,
@@ -232,21 +287,22 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                       SizedBox(
                         width: wide ? halfWidth : contentWidth,
                         child: _Section(
+                          width: wide ? halfWidth : contentWidth,
                           title: '音乐库',
-                          columns: 2,
+                          columns: innerCols,
                           items: [
                             _Item.text('标题', s.title),
                             _Item.widget(
                               '艺术家',
                               _ArtistLinks(
                                 artists: s.artists,
-                                fontSize: 15,
+                                fontSize: 16,
                                 color: scheme.onSurface,
                                 hoverColor: scheme.primary,
                               ),
                             ),
                             _Item.text('专辑', s.album),
-                            _Item.text('年份', s.year?.toString() ?? '-'),
+                            _Item.text('年份', (s.year ?? 0) <= 0 ? '-' : '${s.year}'),
                             _Item.text(
                               '音轨号',
                               s.trackNumber <= 0 ? '-' : '${s.trackNumber}',
@@ -258,8 +314,9 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                       SizedBox(
                         width: wide ? halfWidth : contentWidth,
                         child: _Section(
+                          width: wide ? halfWidth : contentWidth,
                           title: '音频',
-                          columns: 2,
+                          columns: innerCols,
                           items: [
                             _Item.text(
                               '容器',
@@ -267,14 +324,16 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                                   ? s.container
                                   : (s.extension.isNotEmpty ? s.extension : '-'),
                             ),
-                            _Item.text('编码', s.codec.isEmpty ? '-' : s.codec),
+                            _Item.text('编码', effCodec.isEmpty ? '-' : effCodec),
                             _Item.text('码率', _formatBitrate(s.bitrate)),
-                            _Item.text('采样率', _formatSampleRate(s.sampleRate)),
+                            _Item.text('采样率', _formatSampleRate(effSampleRate)),
                             _Item.text(
                               '位深',
-                              s.bitsPerSample > 0 ? '${s.bitsPerSample} bit' : '-',
+                              effBits > 0
+                                  ? '$effBits bit'
+                                  : (s.bitDepthApplicable ? '-' : '不适用（有损编码）'),
                             ),
-                            _Item.text('声道', _formatChannels(s.channels)),
+                            _Item.text('声道', _formatChannels(effChannels)),
                             _Item.text(
                               '无损',
                               s.lossless == null ? '-' : (s.lossless! ? '是' : '否'),
@@ -289,8 +348,9 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                       SizedBox(
                         width: contentWidth,
                         child: _Section(
+                          width: contentWidth,
                           title: '文件',
-                          columns: 2,
+                          columns: innerCols,
                           items: [
                             _Item.text('路径', s.path, mono: true, wide: true),
                             _Item.text('文件夹', s.dirPath, mono: true),
@@ -335,6 +395,7 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                       SizedBox(
                         width: contentWidth,
                         child: _Section(
+                          width: contentWidth,
                           title: '歌词',
                           columns: lyricCols,
                           items: [
@@ -342,7 +403,7 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                               '歌词源数量',
                               _loading || _sources.isEmpty ? '-' : '${_sources.length}',
                             ),
-                            _Item.text('当前歌词源', selected?.label ?? '-'),
+                            _Item.text('当前歌词源', selected == null ? '-' : _sourceLabel(selected)),
                             _Item.text(
                               '类型',
                               selected == null
@@ -387,15 +448,26 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
     return buf.toString();
   }
 
+  static String _sourceLabel(LyricSource s) {
+    if (s.kind == 'embedded') return '内嵌歌词';
+    final label = s.label.trim();
+    if (label.toLowerCase().contains('lrc')) return '本地 LRC';
+    return label.isEmpty ? '本地歌词' : label;
+  }
+
   static String _formatDurationDetail(Duration d) {
     final ms = d.inMilliseconds;
     if (ms <= 0) return '-';
-    return '${formatDuration(d)} (${_commas(ms)} ms)';
+    final totalSeconds = ms ~/ 1000;
+    final mm = (totalSeconds ~/ 60).toString().padLeft(2, '0');
+    final ss = (totalSeconds % 60).toString().padLeft(2, '0');
+    return '$mm:$ss (${_commas(ms)} ms)';
   }
 
   static String _formatBitrate(int bps) {
     if (bps <= 0) return '-';
-    final kbps = bps < 5000 ? bps : (bps / 1000).round();
+    // 统一按 bps 存储；不再把 <5000 的值误当 kbps（旧兼容分支会二次缩放）。
+    final kbps = (bps / 1000).round();
     if (kbps <= 0) return '-';
     return '${_commas(kbps)} kbps';
   }
@@ -556,84 +628,117 @@ class _Section extends StatelessWidget {
   const _Section({
     required this.title,
     required this.items,
+    required this.width,
     this.columns = 2,
   });
 
   final String title;
   final List<_Item> items;
+  final double width;
   final int columns;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const spacing = 16.0;
-        final cellWidth =
-            (constraints.maxWidth - spacing * (columns - 1)) / columns;
-        return Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainer.withOpacity(0.65),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Text(
-                  title,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
+    const spacing = 16.0;
+    // 卡片左右各 16px 内边距，列宽必须按“内容区”算；按外宽算会让
+    // 两列总宽多出 32px，第二列被挤到下一行。
+    final innerWidth = (width - 32).clamp(0.0, double.infinity);
+    final cellWidth = (innerWidth - spacing * (columns - 1)) / columns;
+
+    // 按 CSS Grid 的思路预先分行：wide 项独占一行，其余按 columns 分组，
+    // 行内用 IntrinsicHeight 保证同一行标签/值等高、顶部对齐。
+    final rows = <List<_Item>>[];
+    var row = <_Item>[];
+    for (final item in items) {
+      if (item.wide) {
+        if (row.isNotEmpty) {
+          rows.add(row);
+          row = [];
+        }
+        rows.add([item]);
+      } else {
+        row.add(item);
+        if (row.length == columns) {
+          rows.add(row);
+          row = [];
+        }
+      }
+    }
+    if (row.isNotEmpty) rows.add(row);
+
+    Widget cell(_Item item) {
+      final w = item.wide ? innerWidth : cellWidth;
+      return SizedBox(
+        width: w,
+        child: item.rawCell ??
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.start,
+              children: [
+                Text(
+                  item.label ?? '',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontSize: 12,
                     color: scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-              ),
-              Wrap(
-                spacing: spacing,
-                runSpacing: 16,
-                crossAxisAlignment: WrapCrossAlignment.end,
-                children: [
-                  for (final item in items)
-                    SizedBox(
-                      width: item.wide ? constraints.maxWidth : cellWidth,
-                      child: item.rawCell ??
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                item.label ?? '',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: scheme.onSurfaceVariant,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              if (item.customValue != null)
-                                item.customValue!
-                              else
-                                SelectableText(
-                                  (item.value == null || item.value!.isEmpty)
-                                      ? '-'
-                                      : item.value!,
-                                  maxLines: 3,
-                                  style: theme.textTheme.bodyLarge?.copyWith(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w600,
-                                    fontFamily: item.mono ? 'monospace' : null,
-                                  ),
-                                ),
-                            ],
-                          ),
+                const SizedBox(height: 4),
+                if (item.customValue != null)
+                  item.customValue!
+                else
+                  SelectableText(
+                    (item.value == null || item.value!.isEmpty)
+                        ? '-'
+                        : item.value!,
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      fontFamily: item.mono ? 'monospace' : null,
                     ),
+                  ),
+              ],
+            ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer.withOpacity(0.65),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              title,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          for (var r = 0; r < rows.length; r++) ...[
+            if (r > 0) const SizedBox(height: spacing),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var c = 0; c < rows[r].length; c++) ...[
+                    if (c > 0) const SizedBox(width: spacing),
+                    cell(rows[r][c]),
+                  ],
                 ],
               ),
-            ],
-          ),
-        );
-      },
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

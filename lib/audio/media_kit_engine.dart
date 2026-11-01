@@ -22,6 +22,8 @@ class MediaKitEngine implements AudioEngine {
   Duration _duration = Duration.zero;
   bool _playing = false;
   int _sampleRate = 44100;
+  int _channels = 0;
+  int _bitsPerSample = 0;
   double _volume = 100;
 
   @override
@@ -39,6 +41,8 @@ class MediaKitEngine implements AudioEngine {
       ..add(_player.stream.audioParams.listen((p) {
         final r = p.sampleRate;
         if (r != null && r > 0) _sampleRate = r;
+        _channels = p.channelCount ?? 0;
+        _bitsPerSample = _bitsForFormat(p.format);
       }))
       ..add(_player.stream.completed.listen((done) {
         if (done) _completed.add(null);
@@ -96,6 +100,24 @@ class MediaKitEngine implements AudioEngine {
   bool get playing => _playing;
   @override
   int get sampleRate => _sampleRate;
+
+  @override
+  EngineAudioInfo? get audioInfo {
+    if (_sampleRate <= 0 && _channels <= 0 && _bitsPerSample <= 0) return null;
+    return EngineAudioInfo(
+      sampleRate: _sampleRate,
+      channels: _channels,
+      bitsPerSample: _bitsPerSample,
+    );
+  }
+
+  static int _bitsForFormat(String? format) => switch (format) {
+        'u8' || 'u8p' => 8,
+        's16' || 's16p' => 16,
+        's32' || 's32p' || 'float' || 'floatp' => 32,
+        's64' || 's64p' || 'double' || 'doublep' => 64,
+        _ => 0,
+      };
 
   // ---------------------------------------------------------------- EQ ----
   @override

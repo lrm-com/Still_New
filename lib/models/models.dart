@@ -28,6 +28,7 @@ class Song {
     this.channels = 0,
     this.lossless,
     this.tagTypes = const [],
+    this.probeVersion = 0,
     this.embeddedLyrics,
     this.genre = '',
     this.unreadable = false,
@@ -58,6 +59,9 @@ class Song {
   final bool? lossless;
   final List<String> tagTypes;
 
+  /// 音频流探测逻辑版本；升级探测实现后旧缓存会按需回填。
+  final int probeVersion;
+
   final String? embeddedLyrics;
   final String genre;
 
@@ -67,6 +71,13 @@ class Song {
   String get fileName => p.basename(path);
   String get dirPath => p.dirname(path);
   String get extension => p.extension(path).replaceFirst('.', '').toUpperCase();
+
+  /// 位深是否是该格式有意义的属性（有损编码没有“位深”）。
+  bool get bitDepthApplicable {
+    if (lossless != null) return lossless!;
+    return const {'FLAC', 'WAV', 'AIFF', 'AIF', 'ALAC', 'APE', 'DSF', 'DFF'}
+        .contains(extension);
+  }
 
   List<String> get artists => splitArtists(artistsRaw);
   String get artist => artistsRaw.isEmpty ? '未知艺术家' : artistsRaw;
@@ -97,6 +108,7 @@ class Song {
         channels: channels,
         lossless: lossless,
         tagTypes: tagTypes,
+        probeVersion: probeVersion,
         embeddedLyrics: embeddedLyrics,
         genre: genre,
         unreadable: unreadable ?? this.unreadable,
@@ -143,6 +155,7 @@ class Song {
         'channels': channels,
         'lossless': lossless,
         'tagTypes': tagTypes,
+        'probeVersion': probeVersion,
         'embeddedLyrics': embeddedLyrics,
         'genre': genre,
         'unreadable': unreadable,
@@ -174,6 +187,7 @@ class Song {
         channels: j['channels'] as int? ?? 0,
         lossless: j['lossless'] as bool?,
         tagTypes: (j['tagTypes'] as List? ?? const []).cast<String>(),
+        probeVersion: j['probeVersion'] as int? ?? 0,
         embeddedLyrics: j['embeddedLyrics'] as String?,
         genre: j['genre'] as String? ?? '',
         unreadable: j['unreadable'] as bool? ?? false,

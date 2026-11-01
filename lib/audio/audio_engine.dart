@@ -46,6 +46,22 @@ const kEqPresets = <String, List<double>>{
 /// 频谱数据（0..1 的能量值）
 typedef Spectrum = Float64List;
 
+/// 播放引擎当前解码流的技术参数。
+/// 用于音轨信息页在文件探测失败时兜底（尤其是当前正在播放的歌）。
+class EngineAudioInfo {
+  const EngineAudioInfo({
+    this.sampleRate = 0,
+    this.channels = 0,
+    this.bitsPerSample = 0,
+    this.codec = '',
+  });
+
+  final int sampleRate;
+  final int channels;
+  final int bitsPerSample;
+  final String codec;
+}
+
 /// 音频引擎接口。当前唯一后端是 libmpv：格式覆盖广，EQ 通过
 /// `af=anequalizer` 实现。没有 FFT 数据时不得使用合成动画冒充频谱。
 abstract class AudioEngine {
@@ -73,6 +89,9 @@ abstract class AudioEngine {
 
   /// 采样率（UI 右下角显示）
   int get sampleRate;
+
+  /// 当前解码流参数（无音频/未就绪时为 null）
+  EngineAudioInfo? get audioInfo;
 
   /// 均衡器
   bool get supportsEq;

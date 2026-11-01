@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
 
 import '../../audio/player_service.dart';
@@ -17,7 +16,8 @@ const Curve kCoverMoveCurve = Curves.easeOutCubic;
 ///
 /// 单驱动同步位移/圆角/阴影：
 /// * 仅在「展开/收起全屏」或「切换歌词布局」时播放 360ms 过渡动画；
-/// * 窗口缩放 / 最大化 / 首次槽位测量时直接贴合目标矩形，杜绝滞后与飞入标题栏。
+/// * 几何完全由 [NowPlayingController] 基于窗口逻辑尺寸计算，窗口缩放/最大化
+///   时直接贴合目标矩形，不再依赖底栏槽位的异步测量。
 class CoverLayer extends StatefulWidget {
   const CoverLayer({super.key});
 
@@ -33,6 +33,7 @@ class _CoverLayerState extends State<CoverLayer>
   CoverPlacement? _to;
   bool? _wasOpen;
   LyricsLayout? _lastLayout;
+  Size? _lastShellSize;
 
   CoverPlacement? _pending;
   bool _scheduled = false;
@@ -55,7 +56,11 @@ class _CoverLayerState extends State<CoverLayer>
     CoverPlacement next, {
     required bool isOpen,
     required LyricsLayout layout,
+    required Size shellSize,
   }) {
+    final sizeChanged = _lastShellSize != null && _lastShellSize != shellSize;
+    _lastShellSize = shellSize;
+
     if (_to == null || _wasOpen == null || _lastLayout == null) {
       _from = next;
       _to = next;
@@ -69,8 +74,19 @@ class _CoverLayerState extends State<CoverLayer>
     _wasOpen = isOpen;
     _lastLayout = layout;
 
+    // 窗口尺寸变化：立即吸附到新几何，绝不保留旧槽位/旧舞台。
+    if (sizeChanged) {
+      _pending = null;
+      _ctrl
+        ..stop()
+        ..value = 1;
+      _from = next;
+      _to = next;
+      return;
+    }
+
     if (!modeChanged) {
-      // 窗口缩放 / 最大化 / 槽位微调：不触发过渡动画，若正在开合动画中则实时修正终点
+      // 布局未变时只更新终点；正在播开合动画则让它继续，否则直接吸附。
       _to = next;
       if (!_ctrl.isAnimating) {
         _from = next;
@@ -124,16 +140,18 @@ class _CoverLayerState extends State<CoverLayer>
   @override
   Widget build(BuildContext context) {
     final np = context.watch<NowPlayingController>();
+    // 订阅窗口尺寸：窗口 resize 时 CoverLayer 必须重建，不能依赖 const 短路。
+    final shellSize = MediaQuery.sizeOf(context);
     final cover = context.select<PlayerService, String?>(
       (p) => p.current?.coverPath,
     );
     final scheme = Theme.of(context).colorScheme;
-    final placement = np.placement;
 
     _syncPlacement(
-      placement,
+      np.placement,
       isOpen: np.isOpen,
       layout: np.layout,
+      shellSize: shellSize,
     );
 
     if (_from == null || _to == null) {
@@ -162,10 +180,9 @@ class _CoverLayerState extends State<CoverLayer>
           width: curRect.width,
           height: curRect.height,
           child: GestureDetector(
-            // 底栏封面只负责“开”，不负责“关”（关由标题/艺术家承担）
-            onTap: () {
-              if (!np.isOpen) np.open();
-            },
+            // 与播放中一致：点击封面在“开/关全屏”之间切换。
+            // 空队列时这是关闭全屏的主要入口之一。
+            onTap: np.toggle,
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
               child: Container(
@@ -218,65 +235,4 @@ class _Placeholder extends StatelessWidget {
           ),
         ),
       );
-}
-
-/// 底栏里的封面「空槽」：只负责占位并上报自己在根 Stack 内的局部矩形，真正的封面由 [CoverLayer] 绘制。
-class FooterCoverSlot extends StatefulWidget {
-  const FooterCoverSlot({super.key, this.size = 56});
-  final double size;
-
-  @override
-  State<FooterCoverSlot> createState() => _FooterCoverSlotState();
-}
-
-class _FooterCoverSlotState extends State<FooterCoverSlot> {
-  final GlobalKey _key = GlobalKey();
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _report());
-  }
-
-  void _report() {
-    if (!mounted) return;
-    final box = _key.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null || !box.attached) return;
-    if (!box.hasSize) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _report());
-      return;
-    }
-
-    final np = context.read<NowPlayingController>();
-    RenderBox? rootStackBox =
-        np.rootStackKey.currentContext?.findRenderObject() as RenderBox?;
-
-    // 兜底：若 rootStackKey 尚未挂载（如独立组件测试），向上遍历取最外层 RenderStack，
-    // 绝不能在遇到底栏自身的局部 RenderStack 时提前 break。
-    if (rootStackBox == null || !rootStackBox.attached || !rootStackBox.hasSize) {
-      RenderObject? cur = box.parent;
-      while (cur != null) {
-        if (cur is RenderStack) {
-          rootStackBox = cur;
-        }
-        cur = cur.parent;
-      }
-    }
-
-    final Offset offset;
-    if (rootStackBox != null && rootStackBox.attached && rootStackBox.hasSize) {
-      offset = box.localToGlobal(Offset.zero, ancestor: rootStackBox);
-    } else {
-      offset = box.localToGlobal(Offset.zero);
-    }
-    np.updateFooterSlot(offset & box.size);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // 订阅窗口尺寸：即使父级 BottomBar 为 const，窗口缩放 / 最大化 / 全屏切换时也会重新上报槽位坐标
-    MediaQuery.sizeOf(context);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _report());
-    return SizedBox(key: _key, width: widget.size, height: widget.size);
-  }
 }

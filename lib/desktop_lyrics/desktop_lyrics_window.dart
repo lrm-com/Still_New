@@ -46,16 +46,20 @@ Future<void> runDesktopLyricsProcess(List<String> args) async {
 
   _revealSeconds = _parseReveal(args);
   final channel = SocketLyricsChannel();
+  final windowConfigured = Completer<void>();
 
   // 立即启动 Flutter 渲染树（首帧即渲染 `--init=` 中的真实歌词与样式）
   runApp(DesktopLyricsWindow(
     channel: channel,
     initialState: ipcArgs.initPayload,
+    windowConfigured: windowConfigured.future,
   ));
 
   // 并行完成控制通道握手与原生窗口属性配置
   unawaited(_connectControlChannel(ipcArgs, channel));
-  unawaited(_configureLyricsWindow(args));
+  unawaited(_configureLyricsWindow(args).whenComplete(() {
+    if (!windowConfigured.isCompleted) windowConfigured.complete();
+  }));
 }
 
 Future<void> _connectControlChannel(
@@ -93,7 +97,12 @@ Future<void> _configureLyricsWindow(List<String> args) async {
   try {
     AppLog.write('[lyrics] stage=window');
     await windowManager.ensureInitialized();
-    final rect = await _safeFrame(_parseFrame(args));
+    // 必须先走一次 waitUntilReadyToShow：window_manager 的 Windows 实现
+    // 会在这里创建 ITaskbarList COM 对象；否则随后 setSkipTaskbar 解引用
+    // 空 taskbar_ 指针，直接 0xC0000005。
+    await windowManager.waitUntilReadyToShow();
+    // 坐标已由主进程按当前屏幕工作区夹紧；子进程不再重新查显示器。
+    final rect = _parseFrame(args);
     AppLog.write('[lyrics] frame=$rect reveal=$_revealSeconds');
 
     await windowManager.setAsFrameless();
@@ -123,36 +132,6 @@ double _parseReveal(List<String> args) {
   return 3;
 }
 
-/// 若保存坐标落在已拔出的副屏区域外，自动拉回主显示器底部居中位置（对齐 SPlayer 默认位）
-Future<Rect> _safeFrame(Rect rect) async {
-  try {
-    final displays = await screenRetriever.getAllDisplays();
-    if (displays.isEmpty) return rect;
-    bool visible(Rect r) {
-      for (final d in displays) {
-        final area = (d.visiblePosition ?? Offset.zero) & d.size;
-        if (area.overlaps(r.deflate(8))) return true;
-      }
-      return false;
-    }
-
-    if (visible(rect)) return rect;
-    final primary = await screenRetriever.getPrimaryDisplay();
-    final area =
-        (primary.visiblePosition ?? Offset.zero) & (primary.visibleSize ?? primary.size);
-    final w = rect.width.clamp(360.0, area.width).toDouble();
-    final h = rect.height.clamp(96.0, area.height).toDouble();
-    return Rect.fromLTWH(
-      area.left + (area.width - w) / 2,
-      math.max(area.top + 24, area.bottom - h - 72),
-      w,
-      h,
-    );
-  } catch (_) {
-    return rect;
-  }
-}
-
 /// `--frame=x,y,w,h`
 Rect _parseFrame(List<String> args) {
   for (final a in args) {
@@ -169,7 +148,7 @@ Rect _parseFrame(List<String> args) {
 // 桌面歌词窗口主体
 // ============================================================================
 
-const double _kPanelRadius = 16;
+const double _kPanelRadius = 18;
 const Color _kPanelBase = Color(0xFF0A0D16);
 
 class DesktopLyricsWindow extends StatefulWidget {
@@ -177,10 +156,12 @@ class DesktopLyricsWindow extends StatefulWidget {
     super.key,
     required this.channel,
     this.initialState,
+    this.windowConfigured,
   });
 
   final LyricsChannel channel;
   final Map<String, dynamic>? initialState;
+  final Future<void>? windowConfigured;
 
   @override
   State<DesktopLyricsWindow> createState() => _DesktopLyricsWindowState();
@@ -202,6 +183,7 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
   bool _cursorInside = false;
   bool _revealing = true;
   bool _windowListenerAttached = false;
+  bool _windowConfigured = false;
 
   /// 顶栏矩形（锁定时在穿透区里为顶栏「挖洞」保留解锁按钮可点击）
   final GlobalKey _topBarKey = GlobalKey();
@@ -210,10 +192,10 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
   // ---- 歌曲与整首歌词数据 ----
   String _title = '';
   String _artist = '';
+  String _album = '';
   String? _cover;
   bool _pureMusic = false;
   bool _synced = false;
-  bool _hasTranslation = false;
   List<LyricLine> _lines = const [];
 
   // ---- 本地高精度播放时钟 ----
@@ -255,10 +237,7 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
     _attachWindowListener();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _send('ready');
-      AppLog.write('[lyrics] stage=ready（首帧已出）');
-      _syncCursorWatcher();
-      _applyLock();
+      _finishStartup();
     });
 
     if (_revealSeconds <= 0) {
@@ -283,6 +262,21 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
       windowManager.addListener(this);
       _windowListenerAttached = true;
     } catch (_) {}
+  }
+
+  /// 等窗口配置完成 + show 之后再发 ready/应用穿透，避免在
+  /// setBounds / setAsFrameless / show 过程中切换 WS_EX_LAYERED 造成竞态崩溃。
+  Future<void> _finishStartup() async {
+    try {
+      await widget.windowConfigured;
+    } catch (_) {}
+    if (!mounted) return;
+    _windowConfigured = true;
+    _send('ready');
+    AppLog.write('[lyrics] stage=ready（首帧已出）');
+    _syncCursorWatcher();
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    if (mounted) _applyLock();
   }
 
   @override
@@ -415,10 +409,10 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
   void _applySongMap(Map<String, dynamic> m) {
     _title = (m['title'] ?? '').toString();
     _artist = (m['artist'] ?? '').toString();
+    _album = (m['album'] ?? '').toString();
     _cover = m['cover'] as String?;
     _pureMusic = m['pureMusic'] == true;
     _synced = m['synced'] == true;
-    _hasTranslation = m['hasTranslation'] == true;
     final rawLines = m['lines'];
     if (rawLines is List) {
       _lines = [
@@ -483,8 +477,8 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
     _applyStyleMap(m);
     _title = (m['title'] ?? '').toString();
     _artist = (m['artist'] ?? '').toString();
+    _album = (m['album'] ?? '').toString();
     _cover = m['cover'] as String?;
-    _hasTranslation = m['hasTranslation'] == true;
     _playing = m['playing'] == true;
     final curText = m['lyric'] as String? ?? '';
     final tran = m['translation'] as String?;
@@ -622,7 +616,7 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
   }
 
   Future<void> _applyLock() async {
-    if (!_canDriveWindow) return;
+    if (!_canDriveWindow || !_windowConfigured) return;
 
     if (!_locked) {
       if (_lastRegion == 'normal') return;
@@ -708,11 +702,12 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
     final showTopBar = _chromeVisible;
 
     final secondSize = _fontSize * _secondLineScale;
+    // 固定槽位：第 2 行 top = 1.9×字号；窗口只需容纳两行 + 顶栏。
     final wantedLyricsH = _doubleLine
-        ? _fontSize * 1.42 + secondSize * 1.42 + 16
-        : _fontSize * 1.50 + 14;
+        ? _fontSize * 1.9 + secondSize * 1.35 + 12
+        : _fontSize * 1.45 + 14;
     WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _ensureHeight(16 + 38 + 8 + wantedLyricsH + 16),
+      (_) => _ensureHeight(84 + wantedLyricsH),
     );
 
     return MaterialApp(
@@ -726,13 +721,19 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
           onExit: (_) => _hideChrome(),
           child: Padding(
             padding: const EdgeInsets.all(6),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(_kPanelRadius),
-              child: BackdropFilter(
-                filter: showPanel && !_opaque
-                    ? ImageFilter.blur(sigmaX: 14, sigmaY: 14)
-                    : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
-                child: AnimatedContainer(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: SizedBox(
+                  height: double.infinity,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(_kPanelRadius),
+                    child: BackdropFilter(
+                      filter: showPanel && !_opaque
+                          ? ImageFilter.blur(sigmaX: 18, sigmaY: 18)
+                          : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
+                      child: AnimatedContainer(
                   duration: const Duration(milliseconds: 180),
                   curve: Curves.easeOut,
                   decoration: BoxDecoration(
@@ -759,7 +760,7 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
                             ? null
                             : (_) => _reportGeometry(),
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 44, 20, 12),
+                          padding: const EdgeInsets.fromLTRB(14, 60, 14, 12),
                           child: DesktopLyricsStage(
                             title: _title,
                             artist: _artist,
@@ -785,25 +786,23 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
 
                       // 2. 顶部悬浮控制栏（SPlayer 胶囊工具条，支持锁定悬停时单点挖洞解锁）
                       Positioned(
-                        top: 6,
-                        left: 12,
-                        right: 12,
+                        top: 12,
+                        left: 14,
+                        right: 14,
                         child: IgnorePointer(
                           ignoring: !showTopBar,
                           child: AnimatedOpacity(
                             duration: const Duration(milliseconds: 160),
                             opacity: showTopBar ? 1.0 : 0.0,
-                            child: Center(
-                              child: KeyedSubtree(
-                                key: _topBarKey,
-                                child: _HoverControlPill(
+                            child: KeyedSubtree(
+                              key: _topBarKey,
+                              child: _DesktopLyricTopBar(
                                   title: _title,
                                   artist: _artist,
+                                  album: _album,
                                   cover: _cover,
                                   playing: _playing,
                                   locked: _locked,
-                                  hasTranslation: _hasTranslation,
-                                  showTranslation: _showTranslation,
                                   canDrag: !_locked && _canDriveWindow,
                                   onCommand: _send,
                                   onDragEnd: _reportGeometry,
@@ -812,7 +811,6 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
                             ),
                           ),
                         ),
-                      ),
 
                       // 3. 右下角窗口缩放握把
                       if (showPanel && !_locked && _canDriveWindow)
@@ -843,20 +841,22 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
             ),
           ),
         ),
+        ),
+        ),
+      ),
       ),
     );
   }
 }
 
-class _HoverControlPill extends StatelessWidget {
-  const _HoverControlPill({
+class _DesktopLyricTopBar extends StatelessWidget {
+  const _DesktopLyricTopBar({
     required this.title,
     required this.artist,
+    required this.album,
     required this.cover,
     required this.playing,
     required this.locked,
-    required this.hasTranslation,
-    required this.showTranslation,
     required this.canDrag,
     required this.onCommand,
     required this.onDragEnd,
@@ -864,130 +864,248 @@ class _HoverControlPill extends StatelessWidget {
 
   final String title;
   final String artist;
+  final String album;
   final String? cover;
   final bool playing;
   final bool locked;
-  final bool hasTranslation;
-  final bool showTranslation;
   final bool canDrag;
   final void Function(String method, [dynamic args]) onCommand;
   final VoidCallback onDragEnd;
 
   @override
   Widget build(BuildContext context) {
-    // 锁定状态下仅展示轻量「解锁」胶囊，避免遮挡视线且支持直接点击解锁
-    if (locked) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(
-          color: Colors.black.withOpacity(0.58),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: Colors.white24),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _PillIconButton(
-              icon: Icons.lock_rounded,
-              tooltip: '点击解锁桌面歌词',
-              active: true,
-              onTap: () => onCommand('lock-toggle'),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onPanStart: canDrag ? (_) => windowManager.startDragging() : null,
-      onPanEnd: canDrag ? (_) => onDragEnd() : null,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: Colors.black.withOpacity(0.46),
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: Colors.white.withOpacity(0.16)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _PillIconButton(
-              icon: Icons.music_note_rounded,
-              tooltip: title.isEmpty
-                  ? '显示主界面'
-                  : (artist.isEmpty ? title : '$title - $artist'),
-              onTap: () => onCommand('main'),
-            ),
-            const SizedBox(width: 2),
-            _PillIconButton(
-              icon: Icons.skip_previous_rounded,
-              tooltip: '上一曲',
-              onTap: () => onCommand('previous'),
-            ),
-            _PillIconButton(
-              icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              tooltip: playing ? '暂停' : '播放',
-              iconSize: 20,
-              onTap: () => onCommand('play-pause'),
-            ),
-            _PillIconButton(
-              icon: Icons.skip_next_rounded,
-              tooltip: '下一曲',
-              onTap: () => onCommand('next'),
-            ),
-            if (hasTranslation) ...[
-              const SizedBox(width: 2),
-              _PillIconButton(
-                icon: Icons.translate_rounded,
-                tooltip: showTranslation ? '隐藏译文' : '显示译文',
-                active: showTranslation,
-                onTap: () => onCommand('translation-toggle'),
+    return LayoutBuilder(builder: (context, constraints) {
+      final w = constraints.maxWidth;
+      final sideWidth = (w - 140).clamp(100.0, w * 0.42);
+      return GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onPanStart: canDrag ? (_) => windowManager.startDragging() : null,
+        onPanEnd: canDrag ? (_) => onDragEnd() : null,
+        child: SizedBox(
+          height: 40,
+          child: Stack(
+            children: [
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: sideWidth,
+                child: _Meta(
+                  title: title,
+                  artist: artist,
+                  album: album,
+                  cover: cover,
+                  onTap: () => onCommand('main'),
+                ),
+              ),
+              Positioned.fill(
+                child: Align(
+                  alignment: Alignment.center,
+                  child: _PlaybackControls(
+                    playing: playing,
+                    onCommand: onCommand,
+                  ),
+                ),
+              ),
+              Positioned(
+                right: 0,
+                top: 0,
+                bottom: 0,
+                child: _WindowControls(
+                  locked: locked,
+                  onCommand: onCommand,
+                ),
               ),
             ],
-            const SizedBox(width: 2),
-            _PillIconButton(
-              icon: Icons.lock_open_rounded,
-              tooltip: '锁定桌面歌词（鼠标穿透）',
-              onTap: () => onCommand('lock-toggle'),
+          ),
+        ),
+      );
+    });
+  }
+}
+
+class _Meta extends StatelessWidget {
+  const _Meta({
+    required this.title,
+    required this.artist,
+    required this.album,
+    required this.cover,
+    required this.onTap,
+  });
+
+  final String title;
+  final String artist;
+  final String album;
+  final String? cover;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(8),
+                color: Colors.white.withOpacity(0.10),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: cover != null && cover!.isNotEmpty
+                  ? Image.file(
+                      File(cover!),
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => _coverPlaceholder(),
+                    )
+                  : _coverPlaceholder(),
             ),
-            _PillIconButton(
-              icon: Icons.settings_outlined,
-              tooltip: '桌面歌词设置',
-              onTap: () => onCommand('desktop-settings'),
-            ),
-            _PillIconButton(
-              icon: Icons.close_rounded,
-              tooltip: '关闭桌面歌词',
-              onTap: () => onCommand('close'),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title.isEmpty ? '静听' : title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                      height: 1.15,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    [artist, album].where((s) => s.isNotEmpty).join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Colors.white.withOpacity(0.66),
+                      height: 1.15,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
       ),
     );
   }
+
+  Widget _coverPlaceholder() => Icon(
+        Icons.music_note_rounded,
+        size: 22,
+        color: Colors.white.withOpacity(0.66),
+      );
 }
 
-class _PillIconButton extends StatefulWidget {
-  const _PillIconButton({
+class _PlaybackControls extends StatelessWidget {
+  const _PlaybackControls({required this.playing, required this.onCommand});
+  final bool playing;
+  final void Function(String method, [dynamic args]) onCommand;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _TopBarButton(
+            icon: Icons.skip_previous_rounded,
+            tooltip: '上一曲',
+            size: 30,
+            iconSize: 16,
+            onTap: () => onCommand('previous'),
+          ),
+          const SizedBox(width: 8),
+          _TopBarButton(
+            icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            tooltip: playing ? '暂停' : '播放',
+            size: 36,
+            iconSize: 18,
+            background: Colors.white.withOpacity(0.16),
+            onTap: () => onCommand('play-pause'),
+          ),
+          const SizedBox(width: 8),
+          _TopBarButton(
+            icon: Icons.skip_next_rounded,
+            tooltip: '下一曲',
+            size: 30,
+            iconSize: 16,
+            onTap: () => onCommand('next'),
+          ),
+        ],
+      );
+}
+
+class _WindowControls extends StatelessWidget {
+  const _WindowControls({required this.locked, required this.onCommand});
+  final bool locked;
+  final void Function(String method, [dynamic args]) onCommand;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _TopBarButton(
+            icon: locked ? Icons.lock_rounded : Icons.lock_open_rounded,
+            tooltip: locked ? '解锁桌面歌词（取消鼠标穿透）' : '锁定桌面歌词（鼠标穿透）',
+            size: 28,
+            iconSize: 16,
+            active: locked,
+            onTap: () => onCommand('lock-toggle'),
+          ),
+          const SizedBox(width: 6),
+          _TopBarButton(
+            icon: Icons.settings_outlined,
+            tooltip: '桌面歌词设置',
+            size: 28,
+            iconSize: 16,
+            onTap: () => onCommand('desktop-settings'),
+          ),
+          const SizedBox(width: 6),
+          _TopBarButton(
+            icon: Icons.close_rounded,
+            tooltip: '关闭桌面歌词',
+            size: 28,
+            iconSize: 16,
+            onTap: () => onCommand('close'),
+          ),
+        ],
+      );
+}
+
+class _TopBarButton extends StatefulWidget {
+  const _TopBarButton({
     required this.icon,
     required this.tooltip,
     required this.onTap,
-    this.iconSize = 16,
+    required this.size,
+    required this.iconSize,
+    this.background,
     this.active = false,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
+  final double size;
   final double iconSize;
+  final Color? background;
   final bool active;
 
   @override
-  State<_PillIconButton> createState() => _PillIconButtonState();
+  State<_TopBarButton> createState() => _TopBarButtonState();
 }
 
-class _PillIconButtonState extends State<_PillIconButton> {
+class _TopBarButtonState extends State<_TopBarButton> {
   bool _hover = false;
 
   @override
@@ -1002,15 +1120,19 @@ class _PillIconButtonState extends State<_PillIconButton> {
         child: GestureDetector(
           onTap: widget.onTap,
           child: Container(
-            width: 28,
-            height: 28,
+            width: widget.size,
+            height: widget.size,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: _hover
-                  ? Colors.white.withOpacity(0.18)
-                  : (widget.active
-                      ? Colors.white.withOpacity(0.14)
-                      : Colors.transparent),
+              color: widget.background ??
+                  (_hover
+                      ? Colors.white.withOpacity(0.16)
+                      : Colors.white.withOpacity(0.08)),
+              border: Border.all(
+                color: _hover
+                    ? Colors.white.withOpacity(0.42)
+                    : Colors.white.withOpacity(0.16),
+              ),
             ),
             child: Icon(
               widget.icon,
@@ -1079,14 +1201,13 @@ class DesktopLyricsStage extends StatelessWidget {
   final Color strokeColor;
   final double strokeWidth;
 
-  Alignment _alignmentForLine(int lineIndex, {bool singleIdle = false}) {
+  Alignment _alignmentForLine(int lineIndex) {
     return switch (align) {
       DesktopLyricAlign.left => Alignment.centerLeft,
       DesktopLyricAlign.center => Alignment.center,
       DesktopLyricAlign.right => Alignment.centerRight,
-      DesktopLyricAlign.both => singleIdle
-          ? Alignment.center
-          : (lineIndex.isEven ? Alignment.centerLeft : Alignment.centerRight),
+      DesktopLyricAlign.both =>
+        lineIndex.isEven ? Alignment.centerLeft : Alignment.centerRight,
     };
   }
 
@@ -1127,26 +1248,30 @@ class DesktopLyricsStage extends StatelessWidget {
             constraints.maxHeight.isFinite ? constraints.maxHeight : 130.0;
         final subScale = secondLineScale.clamp(0.4, 1.0);
         final desiredH = doubleLine
-            ? fontSize * 1.34 + fontSize * subScale * 1.34 + 8.0
-            : fontSize * 1.36;
+            ? fontSize * 1.9 + fontSize * subScale * 1.35 + 8.0
+            : fontSize * 1.45;
         final fit = desiredH > maxH && maxH > 32
             ? (maxH / desiredH).clamp(0.50, 1.0)
             : 1.0;
         final effFontSize = fontSize * fit;
         final weight = fontWeightOf(fontWeight);
 
-        return ValueListenableBuilder<Duration>(
-          valueListenable: clock,
-          builder: (context, realPos, _) {
+        // 只在“换行”时重建舞台；逐字进度由激活行内部的
+        // ValueListenableBuilder 驱动，避免每帧重建两行。
+        return _StageClock(
+          clock: clock,
+          activeIndexAt: _activeIndexAt,
+          builder: (idx) {
             final slots = _buildSlots(
-              realPos: realPos,
+              idx: idx,
               effFontSize: effFontSize,
               subScale: subScale,
               weight: weight,
             );
             return _SPlayerTransitionStage(
               slots: slots,
-              rowHeight: effFontSize * 1.36,
+              rowHeight: effFontSize * 1.35,
+              secondLineTop: effFontSize * 1.9,
               subScale: subScale,
               switchAnimation: switchAnimation,
             );
@@ -1157,14 +1282,14 @@ class DesktopLyricsStage extends StatelessWidget {
   }
 
   List<_StageSlot> _buildSlots({
-    required Duration realPos,
+    required int idx,
     required double effFontSize,
     required double subScale,
     required FontWeight weight,
   }) {
     // 1. 空闲占位：『Still 桌面歌词』
     if (lines.isEmpty && title.isEmpty) {
-      final a = _alignmentForLine(0, singleIdle: true);
+      final a = _alignmentForLine(0);
       return [
         _StageSlot(
           id: 'idle-placeholder',
@@ -1185,55 +1310,32 @@ class DesktopLyricsStage extends StatelessWidget {
       ];
     }
 
-    // 2. 纯音乐 / 暂无歌词：『歌名 - 歌手』+『纯音乐，请欣赏』
+    // 2. 纯音乐 / 暂无歌词：SPlayer 只显示一行提示，不再叠歌名。
     if (pureMusic || lines.isEmpty) {
-      final a0 = _alignmentForLine(0);
-      final a1 = _alignmentForLine(1);
+      final a = _alignmentForLine(0);
       return [
         _StageSlot(
-          id: 'pure-banner',
+          id: 'pure-hint',
           slot: 0,
-          align: a0,
+          align: a,
           scale: 1.0,
           opacity: 1.0,
           child: _StaticStrokedLine(
-            text: _songBanner,
+            text: pureMusic ? '纯音乐，请欣赏' : '暂无歌词',
             fontSize: effFontSize,
             weight: weight,
             color: playedColor,
             strokeColor: strokeColor,
             strokeWidth: strokeWidth,
-            align: a0,
+            align: a,
           ),
         ),
-        if (doubleLine)
-          _StageSlot(
-            id: 'pure-sub',
-            slot: 1,
-            align: a1,
-            scale: subScale,
-            opacity: 0.85,
-            child: _StaticStrokedLine(
-              text: pureMusic ? '纯音乐，请欣赏' : '暂无歌词',
-              fontSize: effFontSize,
-              weight: weight,
-              color: pendingColor,
-              strokeColor: strokeColor,
-              strokeWidth: strokeWidth,
-              align: a1,
-            ),
-          ),
       ];
     }
 
-    final idx = _activeIndexAt(realPos.inMilliseconds);
-
-    // 3. 前奏阶段：第 0 槽显示『歌名 - 歌手』，第 1 槽预显第 0 行歌词 `0-orig`
+    // 3. 前奏阶段：SPlayer 只显示『歌名 - 歌手』，不预显第一句。
     if (idx < 0) {
-      final bannerAlign = align == DesktopLyricAlign.both
-          ? Alignment.centerRight
-          : _alignmentForLine(0);
-      final firstAlign = _alignmentForLine(0);
+      final bannerAlign = _alignmentForLine(0);
       return [
         _StageSlot(
           id: 'intro-banner',
@@ -1251,28 +1353,6 @@ class DesktopLyricsStage extends StatelessWidget {
             align: bannerAlign,
           ),
         ),
-        if (doubleLine)
-          _StageSlot(
-            id: '0-orig',
-            slot: 1,
-            align: firstAlign,
-            scale: subScale,
-            opacity: 0.84,
-            child: _KaraokeOrPreviewLine(
-              line: lines.first,
-              active: false,
-              position: const Duration(milliseconds: -1),
-              fontSize: effFontSize,
-              weight: weight,
-              playedColor: playedColor,
-              pendingColor: pendingColor,
-              strokeColor: strokeColor,
-              strokeWidth: strokeWidth,
-              wordByWord: wordByWord,
-              align: firstAlign,
-              textAlign: _textAlignFor(firstAlign),
-            ),
-          ),
       ];
     }
 
@@ -1290,7 +1370,7 @@ class DesktopLyricsStage extends StatelessWidget {
           child: _KaraokeOrPreviewLine(
             line: cur,
             active: synced,
-            position: realPos,
+            clock: clock,
             fontSize: effFontSize,
             weight: weight,
             playedColor: playedColor,
@@ -1319,7 +1399,7 @@ class DesktopLyricsStage extends StatelessWidget {
           child: _KaraokeOrPreviewLine(
             line: cur,
             active: synced,
-            position: realPos,
+            clock: clock,
             fontSize: effFontSize,
             weight: weight,
             playedColor: playedColor,
@@ -1363,7 +1443,7 @@ class DesktopLyricsStage extends StatelessWidget {
         child: _KaraokeOrPreviewLine(
           line: cur,
           active: synced,
-          position: realPos,
+          clock: clock,
           fontSize: effFontSize,
           weight: weight,
           playedColor: playedColor,
@@ -1385,7 +1465,7 @@ class DesktopLyricsStage extends StatelessWidget {
           child: _KaraokeOrPreviewLine(
             line: next,
             active: false,
-            position: const Duration(milliseconds: -1),
+            clock: clock,
             fontSize: effFontSize,
             weight: weight,
             playedColor: playedColor,
@@ -1398,6 +1478,62 @@ class DesktopLyricsStage extends StatelessWidget {
           ),
         ),
     ];
+  }
+}
+
+class _StageClock extends StatefulWidget {
+  const _StageClock({
+    required this.clock,
+    required this.activeIndexAt,
+    required this.builder,
+  });
+
+  final ValueListenable<Duration> clock;
+  final int Function(int realMs) activeIndexAt;
+  final Widget Function(int index) builder;
+
+  @override
+  State<_StageClock> createState() => _StageClockState();
+}
+
+class _StageClockState extends State<_StageClock> {
+  int _index = -2;
+
+  @override
+  void initState() {
+    super.initState();
+    _index = widget.activeIndexAt(widget.clock.value.inMilliseconds);
+    widget.clock.addListener(_onTick);
+  }
+
+  @override
+  void didUpdateWidget(covariant _StageClock old) {
+    super.didUpdateWidget(old);
+    if (old.clock != widget.clock) {
+      old.clock.removeListener(_onTick);
+      widget.clock.addListener(_onTick);
+      _index = widget.activeIndexAt(widget.clock.value.inMilliseconds);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.clock.removeListener(_onTick);
+    super.dispose();
+  }
+
+  void _onTick() {
+    final next = widget.activeIndexAt(widget.clock.value.inMilliseconds);
+    if (next != _index && mounted) {
+      setState(() => _index = next);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final idx = widget.activeIndexAt(widget.clock.value.inMilliseconds);
+    if (idx != _index) _index = idx;
+    return widget.builder(_index);
   }
 }
 
@@ -1445,12 +1581,14 @@ class _SPlayerTransitionStage extends StatefulWidget {
   const _SPlayerTransitionStage({
     required this.slots,
     required this.rowHeight,
+    required this.secondLineTop,
     required this.subScale,
     required this.switchAnimation,
   });
 
   final List<_StageSlot> slots;
   final double rowHeight;
+  final double secondLineTop;
   final double subScale;
   final bool switchAnimation;
 
@@ -1472,23 +1610,16 @@ class _SPlayerTransitionStageState extends State<_SPlayerTransitionStage> {
   }
 
   double _slotY(int slot, int slotCount, double maxH) {
-    final mainH = widget.rowHeight;
-    if (slotCount <= 1) {
-      return math.max(0.0, (maxH - mainH) * 0.5);
-    }
-    final subVisualH = mainH * widget.subScale;
-    final gap = (mainH * 0.10).clamp(2.0, 8.0);
-    final totalH = mainH + gap + subVisualH;
-    final top0 = math.max(0.0, (maxH - totalH) * 0.5);
-    if (slot == 0) return top0;
-    return top0 + mainH + gap - (mainH - subVisualH) * 0.5;
+    // SPlayer：槽 0 固定在 top 0，槽 1 固定在 fontSize*1.9。
+    if (slot <= 0) return 0;
+    return widget.secondLineTop;
   }
 
   void _reconcile(double maxH) {
     _lastMaxH = maxH;
     final targets = widget.slots;
     final slotCount = targets.length;
-    final step = widget.rowHeight * 0.82;
+    final step = widget.rowHeight;
 
     if (!widget.switchAnimation) {
       for (final e in _entries.values) {
@@ -1635,7 +1766,7 @@ class _KaraokeOrPreviewLine extends StatefulWidget {
   const _KaraokeOrPreviewLine({
     required this.line,
     required this.active,
-    required this.position,
+    required this.clock,
     required this.fontSize,
     required this.weight,
     required this.playedColor,
@@ -1649,7 +1780,7 @@ class _KaraokeOrPreviewLine extends StatefulWidget {
 
   final LyricLine line;
   final bool active;
-  final Duration position;
+  final ValueListenable<Duration> clock;
   final double fontSize;
   final FontWeight weight;
   final Color playedColor;
@@ -1673,7 +1804,7 @@ class _KaraokeOrPreviewLineState extends State<_KaraokeOrPreviewLine> {
     super.dispose();
   }
 
-  void _syncOverflowScroll() {
+  void _syncOverflowScroll(Duration position) {
     if (!_hScroll.hasClients) return;
     final maxExt = _hScroll.position.maxScrollExtent;
     if (maxExt <= 1.0) return;
@@ -1683,19 +1814,20 @@ class _KaraokeOrPreviewLineState extends State<_KaraokeOrPreviewLine> {
       return;
     }
 
-    // SPlayer 超长行横向自动跟滚：进度过 30% 起步，行尾前预留最高 2000ms 阅读停留
+    // SPlayer：可用终点 = 行尾 - 2s；进度过 30% 后线性滚动到行尾。
     final startMs = widget.line.time.inMilliseconds.toDouble();
     final endMs = (widget.line.endTime?.inMilliseconds ??
             (widget.line.time.inMilliseconds + 4500))
         .toDouble();
-    final durMs = math.max(1500.0, endMs - startMs);
-    final delayMs = durMs * 0.30;
-    final tailHoldMs = math.min(2000.0, durMs * 0.25);
-    final travelMs = math.max(400.0, durMs - delayMs - tailHoldMs);
-    final t =
-        ((widget.position.inMilliseconds - (startMs + delayMs)) / travelMs)
-            .clamp(0.0, 1.0);
-    final target = maxExt * Curves.easeInOut.transform(t);
+    final end = math.max(startMs + 0.001, endMs - 2000.0);
+    final progress =
+        ((position.inMilliseconds - startMs) / (end - startMs)).clamp(0.0, 1.0);
+    if (progress <= 0.30) {
+      if (_hScroll.offset != 0.0) _hScroll.jumpTo(0.0);
+      return;
+    }
+    final ratio = (progress - 0.30) / 0.70;
+    final target = (maxExt * ratio).roundToDouble();
     if ((target - _hScroll.offset).abs() > 0.4) {
       _hScroll.jumpTo(target);
     }
@@ -1703,11 +1835,37 @@ class _KaraokeOrPreviewLineState extends State<_KaraokeOrPreviewLine> {
 
   @override
   Widget build(BuildContext context) {
-    WidgetsBinding.instance.addPostFrameCallback((_) => _syncOverflowScroll());
+    final wordGap = MediaQuery.sizeOf(context).height * 0.05;
 
-    final lineProgress = widget.active
-        ? (widget.wordByWord ? widget.line.progressAt(widget.position) : 1.0)
-        : 0.0;
+    Widget lineAt(Duration position) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _syncOverflowScroll(position);
+      });
+      final lineProgress = widget.active
+          ? (widget.wordByWord ? widget.line.progressAt(position) : 1.0)
+          : 0.0;
+      return KaraokeText(
+        line: widget.line,
+        position: position,
+        lineProgress: lineProgress,
+        spec: KaraokeSpec(
+          fontSize: widget.fontSize,
+          weight: widget.weight,
+          played: widget.playedColor,
+          pending: widget.pendingColor,
+          stroke: widget.strokeColor,
+          strokeWidth: widget.strokeWidth,
+          align: widget.textAlign,
+          lift: 0,
+          scale: 1.0,
+          sweep: true,
+          preRoll: true,
+          singleLine: true,
+          enabled: widget.active ? widget.wordByWord : true,
+          wordGap: wordGap,
+        ),
+      );
+    }
 
     return Align(
       alignment: widget.align,
@@ -1715,28 +1873,12 @@ class _KaraokeOrPreviewLineState extends State<_KaraokeOrPreviewLine> {
         controller: _hScroll,
         scrollDirection: Axis.horizontal,
         physics: const NeverScrollableScrollPhysics(),
-        child: KaraokeText(
-          line: widget.line,
-          position: widget.active
-              ? widget.position
-              : const Duration(milliseconds: -1),
-          lineProgress: lineProgress,
-          spec: KaraokeSpec(
-            fontSize: widget.fontSize,
-            weight: widget.weight,
-            played: widget.playedColor,
-            pending: widget.pendingColor,
-            stroke: widget.strokeColor,
-            strokeWidth: widget.strokeWidth,
-            align: widget.textAlign,
-            lift: 0,
-            scale: 1.0,
-            sweep: true,
-            preRoll: true,
-            singleLine: true,
-            enabled: widget.active ? widget.wordByWord : true,
-          ),
-        ),
+        child: widget.active
+            ? ValueListenableBuilder<Duration>(
+                valueListenable: widget.clock,
+                builder: (_, pos, __) => lineAt(pos),
+              )
+            : lineAt(const Duration(milliseconds: -1)),
       ),
     );
   }

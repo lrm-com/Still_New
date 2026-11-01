@@ -10,6 +10,10 @@ import 'package:path/path.dart' as p;
 /// 无损标记（lossless）、容器/编码（container/codec）、标签类型（tagTypes），
 /// 以及在 WAV / AIFF / ALAC / M4A / AAC / APE / DSF / VBR MP3 上缺失码率或采样率的问题。
 /// 全程使用 [RandomAccessFile] 按块读取头尾几 KB，无需将整首无损音频读入内存。
+///
+/// 每次修改解析逻辑时递增 [kAudioProbeVersion]，旧音乐库会按需回填。
+const int kAudioProbeVersion = 2;
+
 class AudioProbeResult {
   const AudioProbeResult({
     this.container = '',
@@ -532,7 +536,7 @@ class AudioProbe {
       }
 
       return AudioProbeResult(
-        container: codec,
+        container: 'MPEG',
         codec: codec,
         bitrate: bitrate,
         sampleRate: sr,
@@ -609,7 +613,7 @@ class AudioProbe {
         boxSize = end - pos;
       }
       if (boxSize < headerLen) break;
-      final boxEnd = (pos + boxSize).clamp(pos, math.min(end, fileLen));
+      final boxEnd = (pos + boxSize).clamp(pos, math.min(end, fileLen)).toInt();
       final bodyStart = pos + headerLen;
       final bodyLen = boxEnd - bodyStart;
 

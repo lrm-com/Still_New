@@ -87,7 +87,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   Win32Window::Point origin(win_x, win_y);
   Win32Window::Size size(win_w, win_h);
   const wchar_t* title = is_desktop_lyrics ? L"Still 桌面歌词" : L"Still 1.0.2";
-  if (!window.Create(title, origin, size, is_desktop_lyrics)) {
+  // 桌面歌词沿用 stock 顶层窗口（WS_OVERLAPPEDWINDOW），再由 window_manager
+  // 做无边框/透明/置顶；不要用 WS_POPUP + DwmExtendFrameIntoClientArea，
+  // 这个组合在首帧后切换 layered 样式时容易触发 Windows 访问违例。
+  if (!window.Create(title, origin, size, false)) {
     ::CoUninitialize();
     return EXIT_FAILURE;
   }
