@@ -147,7 +147,10 @@ Rect _parseFrame(List<String> args) {
 // 桌面歌词窗口主体
 // ============================================================================
 
-const double _kPanelRadius = 18;
+const double _kPanelRadius = 12;
+
+/// 鼠标静止多久后收起悬停背景（SPlayer 是 1000ms）。
+const Duration _kHoverIdle = Duration(milliseconds: 1000);
 const Color _kPanelBase = Color(0xFF0A0D16);
 
 class DesktopLyricsWindow extends StatefulWidget {
@@ -175,10 +178,11 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
   StreamSubscription<Map<String, dynamic>>? _sub;
   Timer? _cursorTimer;
   Timer? _revealTimer;
+  Timer? _hoverTimer;
   Timer? _geometryDebounce;
 
   bool _visible = true;
-  bool _chrome = false;
+  bool _hovering = false;
   bool _cursorInside = false;
   bool _revealing = true;
   bool _windowListenerAttached = false;
@@ -205,7 +209,8 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
   // ---- 外观与行为设置 ----
   bool _locked = false;
   bool _opaque = false;
-  double _panelOpacity = 0.42;
+  double _panelOpacity = 0.32;
+  double _backdropBlur = 0;
   bool _doubleLine = true;
   bool _showTranslation = true;
   bool _wordByWord = true;
@@ -281,6 +286,7 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
     _sub?.cancel();
     _cursorTimer?.cancel();
     _revealTimer?.cancel();
+    _hoverTimer?.cancel();
     _geometryDebounce?.cancel();
     if (_windowListenerAttached) {
       windowManager.removeListener(this);
@@ -305,7 +311,7 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
     );
   }
 
-  bool get _chromeVisible => _chrome || (_revealing && !_locked);
+  bool get _chromeVisible => _hovering || (_revealing && !_locked);
 
   Future<void> _checkCompositor() async {
     if (!_canDriveWindow) return;
@@ -324,7 +330,11 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
       if (_visible != vis) {
         setState(() {
           _visible = vis;
-          if (!vis) _chrome = false;
+          if (!vis) {
+            _hoverTimer?.cancel();
+            _hovering = false;
+            _revealing = false;
+          }
         });
         _syncTicker();
         _syncCursorWatcher();
@@ -429,6 +439,9 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
         ((m['panelOpacity'] as num?)?.toDouble() ?? _panelOpacity)
             .clamp(0.0, 1.0)
             .toDouble();
+    _backdropBlur = ((m['backdropBlur'] as num?)?.toDouble() ?? _backdropBlur)
+        .clamp(0.0, 24.0)
+        .toDouble();
     _doubleLine = m['doubleLine'] != false;
     _showTranslation = m['showTranslation'] != false;
     _wordByWord = m['wordByWord'] != false;
@@ -539,15 +552,34 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
 
   // ------------------------------------------------------------ 悬停与鼠标穿透
 
+  /// 鼠标移动 / 进入：显示「淡淡的悬停背景 + 顶栏」，并在 1s 无移动后收起。
+  /// 与 SPlayer 一致：锁定态同样响应（只用于露出解锁按钮），但不显示底板。
   void _poke() {
-    if (!mounted || _chrome) return;
-    setState(() => _chrome = true);
-    _applyLock();
+    if (!mounted) return;
+    final wasVisible = _hovering || _revealing;
+    if (!wasVisible) {
+      setState(() {
+        _hovering = true;
+        _revealing = false;
+      });
+      _applyLock();
+    }
+    _hoverTimer?.cancel();
+    _hoverTimer = Timer(_kHoverIdle, () {
+      if (!mounted) return;
+      _hideChrome();
+    });
   }
 
   void _hideChrome() {
     if (!mounted) return;
-    if (_chrome) setState(() => _chrome = false);
+    _hoverTimer?.cancel();
+    if (_hovering || _revealing) {
+      setState(() {
+        _hovering = false;
+        _revealing = false;
+      });
+    }
     _applyLock();
   }
 
@@ -599,11 +631,11 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
     }
 
     final holes = <Rect>[];
-    if (_chrome) {
+    if (_hovering) {
       final rect = _topBarRect();
       if (rect == null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _locked && _chrome) _applyLock();
+          if (mounted && _locked && _hovering) _applyLock();
         });
       } else {
         holes.add(rect);
@@ -671,7 +703,9 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
 
   @override
   Widget build(BuildContext context) {
-    final showPanel = (_chromeVisible && !_locked) || _opaque;
+    // 悬停才出现的「淡淡一层」背景；锁定态只露出顶栏与解锁按钮。
+    // 打开后的 3s 自动展示只显示顶栏，不再整块变暗。
+    final showPanel = (_hovering && !_locked) || _opaque;
     final showTopBar = _chromeVisible;
 
     final secondSize = _fontSize * _secondLineScale;
@@ -702,124 +736,142 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
                   height: double.infinity,
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(_kPanelRadius),
-                    child: BackdropFilter(
-                      filter: showPanel && !_opaque
-                          ? ImageFilter.blur(sigmaX: 18, sigmaY: 18)
-                          : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
+                    child: _BackdropBlurLayer(
+                      sigma: showPanel && !_opaque ? _backdropBlur : 0,
                       child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  curve: Curves.easeOut,
-                  decoration: BoxDecoration(
-                    color: _opaque
-                        ? _kPanelBase
-                        : (showPanel
-                            ? _kPanelBase.withOpacity(_panelOpacity)
-                            : Colors.transparent),
-                    borderRadius: BorderRadius.circular(_kPanelRadius),
-                    border: showPanel
-                        ? Border.all(color: Colors.white.withOpacity(0.16))
-                        : null,
-                  ),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      // 1. 拖拽层 + SPlayer 同款双行/逐字歌词舞台
-                      GestureDetector(
-                        behavior: HitTestBehavior.translucent,
-                        onPanStart: (_locked || !_canDriveWindow)
-                            ? null
-                            : (_) => windowManager.startDragging(),
-                        onPanEnd: (_locked || !_canDriveWindow)
-                            ? null
-                            : (_) => _reportGeometry(),
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 60, 14, 12),
-                          child: DesktopLyricsStage(
-                            title: _title,
-                            artist: _artist,
-                            pureMusic: _pureMusic,
-                            synced: _synced,
-                            lines: _lines,
-                            clock: _clock,
-                            doubleLine: _doubleLine,
-                            showTranslation: _showTranslation,
-                            wordByWord: _wordByWord,
-                            switchAnimation: _switchAnimation,
-                            align: _align,
-                            fontSize: _fontSize,
-                            secondLineScale: _secondLineScale,
-                            fontWeight: _fontWeight,
-                            playedColor: Color(_playedColor),
-                            pendingColor: Color(_pendingColor),
-                            strokeColor: Color(_strokeColor),
-                            strokeWidth: _strokeWidth,
-                          ),
+                        duration: const Duration(milliseconds: 250),
+                        curve: Curves.easeOut,
+                        decoration: BoxDecoration(
+                          color: _opaque
+                              ? _kPanelBase
+                              : (showPanel
+                                  ? _kPanelBase.withOpacity(_panelOpacity)
+                                  : Colors.transparent),
+                          borderRadius: BorderRadius.circular(_kPanelRadius),
+                          border: showPanel
+                              ? Border.all(color: Colors.white.withOpacity(0.10))
+                              : null,
                         ),
-                      ),
-
-                      // 2. 顶部悬浮控制栏（SPlayer 胶囊工具条，支持锁定悬停时单点挖洞解锁）
-                      Positioned(
-                        top: 12,
-                        left: 14,
-                        right: 14,
-                        child: IgnorePointer(
-                          ignoring: !showTopBar,
-                          child: AnimatedOpacity(
-                            duration: const Duration(milliseconds: 160),
-                            opacity: showTopBar ? 1.0 : 0.0,
-                            child: KeyedSubtree(
-                              key: _topBarKey,
-                              child: _DesktopLyricTopBar(
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            // 1. 拖拽层 + SPlayer 同款双行/逐字歌词舞台
+                            GestureDetector(
+                              behavior: HitTestBehavior.translucent,
+                              onPanStart: (_locked || !_canDriveWindow)
+                                  ? null
+                                  : (_) => windowManager.startDragging(),
+                              onPanEnd: (_locked || !_canDriveWindow)
+                                  ? null
+                                  : (_) => _reportGeometry(),
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(14, 60, 14, 12),
+                                child: DesktopLyricsStage(
                                   title: _title,
                                   artist: _artist,
-                                  album: _album,
-                                  cover: _cover,
-                                  playing: _playing,
-                                  locked: _locked,
+                                  pureMusic: _pureMusic,
+                                  synced: _synced,
+                                  lines: _lines,
+                                  clock: _clock,
+                                  doubleLine: _doubleLine,
                                   showTranslation: _showTranslation,
-                                  hasTranslation: _lines.any((line) => line.hasTranslation),
-                                  canDrag: !_locked && _canDriveWindow,
-                                  onCommand: _send,
-                                  onDragEnd: _reportGeometry,
+                                  wordByWord: _wordByWord,
+                                  switchAnimation: _switchAnimation,
+                                  align: _align,
+                                  fontSize: _fontSize,
+                                  secondLineScale: _secondLineScale,
+                                  fontWeight: _fontWeight,
+                                  playedColor: Color(_playedColor),
+                                  pendingColor: Color(_pendingColor),
+                                  strokeColor: Color(_strokeColor),
+                                  strokeWidth: _strokeWidth,
                                 ),
                               ),
                             ),
-                          ),
-                        ),
 
-                      // 3. 右下角窗口缩放握把
-                      if (showPanel && !_locked && _canDriveWindow)
-                        Positioned(
-                          right: 2,
-                          bottom: 2,
-                          child: MouseRegion(
-                            cursor: SystemMouseCursors.resizeDownRight,
-                            child: GestureDetector(
-                              onPanStart: (_) => windowManager
-                                  .startResizing(ResizeEdge.bottomRight),
-                              onPanEnd: (_) => _reportGeometry(),
-                              child: const Padding(
-                                padding: EdgeInsets.all(4),
-                                child: Icon(
-                                  Icons.south_east_rounded,
-                                  size: 13,
-                                  color: Colors.white54,
+                            // 2. 顶部悬浮控制栏（SPlayer 胶囊工具条，支持锁定悬停时单点挖洞解锁）
+                            Positioned(
+                              top: 12,
+                              left: 14,
+                              right: 14,
+                              child: IgnorePointer(
+                                ignoring: !showTopBar,
+                                child: AnimatedOpacity(
+                                  duration: const Duration(milliseconds: 160),
+                                  opacity: showTopBar ? 1.0 : 0.0,
+                                  child: KeyedSubtree(
+                                    key: _topBarKey,
+                                    child: _DesktopLyricTopBar(
+                                        title: _title,
+                                        artist: _artist,
+                                        album: _album,
+                                        cover: _cover,
+                                        playing: _playing,
+                                        locked: _locked,
+                                        showTranslation: _showTranslation,
+                                        hasTranslation: _lines.any((line) => line.hasTranslation),
+                                        canDrag: !_locked && _canDriveWindow,
+                                        onCommand: _send,
+                                        onDragEnd: _reportGeometry,
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
-                          ),
+
+                            // 3. 右下角窗口缩放握把
+                            if (showPanel && !_locked && _canDriveWindow)
+                              Positioned(
+                                right: 2,
+                                bottom: 2,
+                                child: MouseRegion(
+                                  cursor: SystemMouseCursors.resizeDownRight,
+                                  child: GestureDetector(
+                                    onPanStart: (_) => windowManager
+                                        .startResizing(ResizeEdge.bottomRight),
+                                    onPanEnd: (_) => _reportGeometry(),
+                                    child: const Padding(
+                                      padding: EdgeInsets.all(4),
+                                      child: Icon(
+                                        Icons.south_east_rounded,
+                                        size: 13,
+                                        color: Colors.white54,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
-                    ],
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
           ),
         ),
-        ),
-        ),
       ),
-      ),
+    );
+  }
+}
+
+/// 只为「玻璃感」单独开的一个附件：sigma <= 0.05 时**完全不建层**。
+/// 之前无条件套 BackdropFilter（即使 sigma 0）会在透明置顶窗口里
+/// 每帧对桌面做一次全窗模糊。
+class _BackdropBlurLayer extends StatelessWidget {
+  const _BackdropBlurLayer({required this.sigma, required this.child});
+
+  final double sigma;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = sigma.clamp(0.0, 24.0).toDouble();
+    if (s <= 0.05) return child;
+    return BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: s, sigmaY: s),
+      child: child,
     );
   }
 }
@@ -1842,6 +1894,7 @@ class _KaraokeOrPreviewLineState extends State<_KaraokeOrPreviewLine> {
         line: widget.line,
         position: position,
         lineProgress: lineProgress,
+        syntheticFallback: widget.active && widget.wordByWord,
         spec: KaraokeSpec(
           fontSize: widget.fontSize,
           weight: widget.weight,

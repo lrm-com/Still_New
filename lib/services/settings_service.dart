@@ -35,10 +35,17 @@ enum LyricPosition { left('左对齐'), center('居中'), right('右对齐');
   final String label;
 }
 
-enum LyricWordAnimation { off('关闭'), auto('自动（有逐字数据时启用）');
+enum LyricWordAnimation {
+  off('关闭'),
+  auto('自动（有逐字数据时启用）'),
+  // 追加在末尾：历史版本按 enum.index 持久化，不能插到前面。
+  always('始终（无逐字数据时按字均分扫动）');
 
   const LyricWordAnimation(this.label);
   final String label;
+
+  bool get enabled => this != LyricWordAnimation.off;
+  bool get forceSynthetic => this == LyricWordAnimation.always;
 }
 
 /// 桌面歌词对齐方式（对齐 SPlayer：`left` / `center` / `right` / `both` 两端交替）
@@ -218,6 +225,39 @@ class SettingsService extends ChangeNotifier {
   set lyricMotionIntensity(double v) =>
       _set('lyricMotionIntensity', v.clamp(0.0, 1.0).toDouble());
 
+  /// 非当前行模糊的最大半径（逻辑像素，对齐 BetterLyrics 的 0~5px 区间）。
+  double get lyricMaxBlur =>
+      (_prefs.getDouble('lyricMaxBlur') ?? 4.0).clamp(0.0, 8.0).toDouble();
+  set lyricMaxBlur(double v) =>
+      _set('lyricMaxBlur', v.clamp(0.0, 8.0).toDouble());
+
+  /// 歌词区上下边缘羽化比例（0 = 关闭；0.25 = 上下各羽化 1/4 高度）。
+  double get lyricEdgeFeather =>
+      (_prefs.getDouble('lyricEdgeFeather') ?? 0.10).clamp(0.0, 0.25).toDouble();
+  set lyricEdgeFeather(double v) =>
+      _set('lyricEdgeFeather', v.clamp(0.0, 0.25).toDouble());
+
+  /// 首尾句边界吸附：开启后不再用 padding 制造空白，首句贴顶、末句贴底。
+  bool get lyricAnchorClamp => _prefs.getBool('lyricAnchorClamp') ?? true;
+  set lyricAnchorClamp(bool v) => _set('lyricAnchorClamp', v);
+
+  /// 歌词行间距（逻辑像素，加在行高之外）。
+  double get lyricLineSpacing =>
+      (_prefs.getDouble('lyricLineSpacing') ?? 6.0).clamp(0.0, 40.0).toDouble();
+  set lyricLineSpacing(double v) =>
+      _set('lyricLineSpacing', v.clamp(0.0, 40.0).toDouble());
+
+  /// 前奏 / 间奏指示器（BetterLyrics 的 gap indicator）。
+  bool get lyricGapIndicator => _prefs.getBool('lyricGapIndicator') ?? true;
+  set lyricGapIndicator(bool v) => _set('lyricGapIndicator', v);
+
+  /// 已唱/未唱颜色：0 = 跟随主题（与桌面歌词的拾色器共用同一套存取方式）。
+  int get lyricPlayedColor => _prefs.getInt('lyricPlayedColor') ?? 0;
+  set lyricPlayedColor(int v) => _set('lyricPlayedColor', v);
+
+  int get lyricPendingColor => _prefs.getInt('lyricPendingColor') ?? 0;
+  set lyricPendingColor(int v) => _set('lyricPendingColor', v);
+
   /// Fullscreen HUD idle timeout in milliseconds.
   int get lyricHudHideDelayMs =>
       (_prefs.getInt('lyricHudHideDelayMs') ?? 1600).clamp(0, 10000).toInt();
@@ -342,6 +382,13 @@ class SettingsService extends ChangeNotifier {
       ..setBool('lyricFadeEffect', true)
       ..setBool('lyricDistantView', true)
       ..setDouble('lyricMotionIntensity', 0.7)
+      ..setDouble('lyricMaxBlur', 4)
+      ..setDouble('lyricEdgeFeather', 0.10)
+      ..setBool('lyricAnchorClamp', true)
+      ..setDouble('lyricLineSpacing', 6)
+      ..setBool('lyricGapIndicator', true)
+      ..setInt('lyricPlayedColor', 0)
+      ..setInt('lyricPendingColor', 0)
       ..setInt('lyricWordAnimation', LyricWordAnimation.auto.index)
       ..setBool('lyricBackgroundBlur', true)
       ..setDouble('lyricBackgroundBlurStrength', 1)
@@ -369,7 +416,8 @@ class SettingsService extends ChangeNotifier {
       ..setInt('desktopLyricStrokeColor', 0xCC000000)
       ..setDouble('desktopLyricStrokeWidth', 0)
       ..setBool('desktopLyricStandalone', true)
-      ..setDouble('desktopLyricPanelOpacity', 0.58)
+      ..setDouble('desktopLyricPanelOpacity', 0.32)
+      ..setDouble('desktopLyricBackdropBlur', 0)
       ..setBool('desktopLyricOpaque', false)
       ..setDouble('desktopLyricRevealSeconds', 3);
     notifyListeners();
@@ -425,11 +473,24 @@ class SettingsService extends ChangeNotifier {
       _prefs.getBool('desktopLyricStandalone') ?? true;
   set desktopLyricStandalone(bool v) => _set('desktopLyricStandalone', v);
 
-  /// 桌面歌词悬停时底板的不透明度（鼠标离开恒为全透明）
+  /// 桌面歌词悬停时底板的不透明度（鼠标离开恒为全透明）。
+  /// 默认 0.32：对齐 SPlayer 的「悬停淡淡一层背景」，而不是整窗玻璃面板。
   double get desktopLyricPanelOpacity =>
-      _prefs.getDouble('desktopLyricPanelOpacity') ?? 0.58;
+      (_prefs.getDouble('desktopLyricPanelOpacity') ?? 0.32)
+          .clamp(0.0, 1.0)
+          .toDouble();
   set desktopLyricPanelOpacity(double v) =>
-      _set('desktopLyricPanelOpacity', v);
+      _set('desktopLyricPanelOpacity', v.clamp(0.0, 1.0).toDouble());
+
+  /// 桌面歌词悬停底板背后的桌面模糊半径（0 = 关闭）。
+  /// BackdropFilter 在透明置顶窗口里等于每帧对桌面做一次全窗模糊，
+  /// 默认关闭；需要玻璃感时再开。
+  double get desktopLyricBackdropBlur =>
+      (_prefs.getDouble('desktopLyricBackdropBlur') ?? 0.0)
+          .clamp(0.0, 24.0)
+          .toDouble();
+  set desktopLyricBackdropBlur(double v) =>
+      _set('desktopLyricBackdropBlur', v.clamp(0.0, 24.0).toDouble());
 
   /// 歌词窗口背景不透明（没有桌面合成器的环境下透明会变成黑块，此时打开它）
   bool get desktopLyricOpaque => _prefs.getBool('desktopLyricOpaque') ?? false;

@@ -119,51 +119,61 @@ class _AppShellState extends State<AppShell> {
           Positioned.fill(
             key: const ValueKey('shell-content'),
             bottom: kBottomBarHeight,
-            child: DropTarget(
-              onDragEntered: (_) => setState(() => _dragging = true),
-              onDragExited: (_) => setState(() => _dragging = false),
-              onDragDone: _onDrop,
-              child: Column(
-              children: [
-                if (np.isOpen)
-                  const SizedBox(height: 44)
-                else
-                  const _TitleBar(),
-                Expanded(
-                  child: Row(
+            // 全屏歌词打开时：整块内容不参与布局/绘制（Offstage 不是透明，是真的不画），
+            // 同时停掉页面自己的 Ticker。此前 Stack 会把它连同覆盖层一起每帧重画。
+            child: RepaintBoundary(
+              child: TickerMode(
+                enabled: !np.isOpen,
+                child: Offstage(
+                  offstage: np.isOpen,
+                  child: DropTarget(
+                    onDragEntered: (_) => setState(() => _dragging = true),
+                    onDragExited: (_) => setState(() => _dragging = false),
+                    onDragDone: _onDrop,
+                    child: Column(
                     children: [
-                      _Sidebar(section: _section, onSelect: _select),
+                      if (np.isOpen)
+                        const SizedBox(height: 44)
+                      else
+                        const _TitleBar(),
                       Expanded(
-                        child: ClipRRect(
-                          borderRadius:
-                              const BorderRadius.only(topLeft: Radius.circular(16)),
-                          child: Container(
-                            color: scheme.surface,
-                            child: Navigator(
-                              key: AppNav.key,
-                              observers: [AppNav.observer],
-                              onGenerateRoute: (routeSettings) {
-                                if (routeSettings.name == '/eq') {
-                                  return MaterialPageRoute(
-                                      builder: (_) => const EqPage());
-                                }
-                                return PageRouteBuilder(
-                                  transitionDuration:
-                                      const Duration(milliseconds: 220),
-                                  pageBuilder: (_, a, __) => FadeTransition(
-                                    opacity: a,
-                                    child: _SectionHost(section: _section),
+                        child: Row(
+                          children: [
+                            _Sidebar(section: _section, onSelect: _select),
+                            Expanded(
+                              child: ClipRRect(
+                                borderRadius:
+                                    const BorderRadius.only(topLeft: Radius.circular(16)),
+                                child: Container(
+                                  color: scheme.surface,
+                                  child: Navigator(
+                                    key: AppNav.key,
+                                    observers: [AppNav.observer],
+                                    onGenerateRoute: (routeSettings) {
+                                      if (routeSettings.name == '/eq') {
+                                        return MaterialPageRoute(
+                                            builder: (_) => const EqPage());
+                                      }
+                                      return PageRouteBuilder(
+                                        transitionDuration:
+                                            const Duration(milliseconds: 220),
+                                        pageBuilder: (_, a, __) => FadeTransition(
+                                          opacity: a,
+                                          child: _SectionHost(section: _section),
+                                        ),
+                                      );
+                                    },
                                   ),
-                                );
-                              },
+                                ),
+                              ),
                             ),
-                          ),
+                          ],
                         ),
                       ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-                ],
               ),
             ),
           ),
@@ -207,18 +217,20 @@ class _AppShellState extends State<AppShell> {
             Positioned.fill(
               key: const ValueKey('fullscreen-lyrics'),
               bottom: 0,
-              child: TweenAnimationBuilder<double>(
-                duration: kCoverMoveDuration,
-                curve: Curves.easeOutCubic,
-                tween: Tween(begin: 0, end: 1),
-                builder: (_, t, child) => Opacity(
-                  opacity: t,
-                  child: Transform.translate(
-                    offset: Offset(0, (1 - t) * 24),
-                    child: child,
+              child: RepaintBoundary(
+                child: TweenAnimationBuilder<double>(
+                  duration: kCoverMoveDuration,
+                  curve: Curves.easeOutCubic,
+                  tween: Tween(begin: 0, end: 1),
+                  builder: (_, t, child) => Opacity(
+                    opacity: t,
+                    child: Transform.translate(
+                      offset: Offset(0, (1 - t) * 24),
+                      child: child,
+                    ),
                   ),
+                  child: const FullscreenLyrics(),
                 ),
-                child: const FullscreenLyrics(),
               ),
             ),
 
@@ -228,11 +240,13 @@ class _AppShellState extends State<AppShell> {
             left: 0,
             right: 0,
             bottom: 0,
-            child: BottomBar(),
+            child: RepaintBoundary(child: BottomBar()),
           ),
 
           // ---------- 4. 共享封面（四个落点之间位移） ----------
-          const CoverLayer(key: ValueKey('shared-cover')),
+          const RepaintBoundary(
+            child: CoverLayer(key: ValueKey('shared-cover')),
+          ),
             ],
             ),
           );

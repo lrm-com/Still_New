@@ -29,7 +29,13 @@ class _SettingsPageState extends State<SettingsPage> {
 
   // 原项目设置页仅三个分页（个性化 / 歌词设置 / 关于）；「音频」为
   // 用户额外要求的 EQ / 频谱设置，属有意新增。
-  static const _tabs = ['个性化', '歌词设置', '音频', '关于'];
+  // 视觉对齐参考截图：图标在上、文字在下的竖向 rail，选中态胶囊只包图标。
+  static const List<_SettingsTab> _tabs = [
+    _SettingsTab('个性化', Icons.palette_outlined),
+    _SettingsTab('歌词', Icons.queue_music_rounded),
+    _SettingsTab('音频', Icons.graphic_eq_rounded),
+    _SettingsTab('关于', Icons.info_outline_rounded),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -46,53 +52,11 @@ class _SettingsPageState extends State<SettingsPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(32, 4, 0, 24),
-                child: SizedBox(
-                  width: 180,
-                  child: Material(
-                    color: theme.colorScheme.surfaceContainerHigh
-                        .withOpacity(0.6),
-                    borderRadius: BorderRadius.circular(14),
-                    child: Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          for (var i = 0; i < _tabs.length; i++)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 4),
-                              child: Material(
-                                color: _tab == i
-                                    ? theme.colorScheme.secondaryContainer
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(10),
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(10),
-                                  onTap: () => setState(() => _tab = i),
-                                  child: Container(
-                                    width: double.infinity,
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 10),
-                                    child: Text(
-                                      _tabs[i],
-                                      style: TextStyle(
-                                        fontWeight: _tab == i
-                                            ? FontWeight.w700
-                                            : FontWeight.w500,
-                                        color: _tab == i
-                                            ? theme
-                                                .colorScheme.onSecondaryContainer
-                                            : null,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
+                padding: const EdgeInsets.fromLTRB(24, 4, 0, 24),
+                child: _SettingsRail(
+                  tabs: _tabs,
+                  index: _tab,
+                  onSelected: (i) => setState(() => _tab = i),
                 ),
               ),
               Expanded(
@@ -334,8 +298,8 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           _SettingsRow(
-            title: '悬停底板不透明度',
-            desc: '鼠标离开恒为全透明；悬停时底板深浅',
+            title: '悬停背景不透明度',
+            desc: '解锁后鼠标悬停/移动时出现的淡背景深浅；鼠标静止 1 秒或离开后淡出',
             control: SizedBox(
               width: 220,
               child: StillSlider(
@@ -349,10 +313,27 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           _SettingsRow(
+            title: '悬停背板模糊',
+            desc: '对桌面做毛玻璃；透明置顶窗口里每帧都要全窗模糊，默认关闭',
+            control: SizedBox(
+              width: 220,
+              child: StillSlider(
+                min: 0,
+                max: 24,
+                divisions: 12,
+                value: settings.desktopLyricBackdropBlur,
+                label: settings.desktopLyricBackdropBlur <= 0.05
+                    ? '关闭'
+                    : '${settings.desktopLyricBackdropBlur.round()}px',
+                onChanged: (v) => settings.desktopLyricBackdropBlur = v,
+              ),
+            ),
+          ),
+          _SettingsRow(
             title: '打开后先显形',
             desc: settings.desktopLyricRevealSeconds <= 0
-                ? '关闭（打开后立刻全透明）'
-                : '打开后 ${settings.desktopLyricRevealSeconds.toStringAsFixed(0)} 秒内显示面板',
+                ? '关闭（打开后不显示顶栏，仅悬停时出现）'
+                : '打开后 ${settings.desktopLyricRevealSeconds.toStringAsFixed(0)} 秒内显示顶栏（不再整块变暗）',
             control: SizedBox(
               width: 220,
               child: StillSlider(
@@ -672,6 +653,115 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
+
+class _SettingsTab {
+  const _SettingsTab(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
+
+/// 设置页左侧分栏（对齐截图）：深色圆角竖排 rail，图标在上、文字在下，
+/// 选中态只给图标套一个胶囊。
+class _SettingsRail extends StatelessWidget {
+  const _SettingsRail({
+    required this.tabs,
+    required this.index,
+    required this.onSelected,
+  });
+
+  final List<_SettingsTab> tabs;
+  final int index;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: 180,
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh.withOpacity(0.6),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < tabs.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _SettingsRailItem(
+                tab: tabs[i],
+                selected: index == i,
+                onTap: () => onSelected(i),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsRailItem extends StatelessWidget {
+  const _SettingsRailItem({
+    required this.tab,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final _SettingsTab tab;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final fg = selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant;
+    return SizedBox(
+      width: 76,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOut,
+                  width: 68,
+                  height: 56,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: selected ? scheme.secondaryContainer : Colors.transparent,
+                    borderRadius: BorderRadius.circular(18),
+                    border: selected
+                        ? Border.all(color: scheme.primary.withOpacity(0.18))
+                        : null,
+                  ),
+                  child: Icon(tab.icon, size: 26, color: fg),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  tab.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    color: fg,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class _Section extends StatelessWidget {
   const _Section({required this.title});
@@ -1296,23 +1386,95 @@ class FullscreenLyricsSettingsPanel extends StatelessWidget {
           ),
           _SettingsRow(
             title: '逐字高亮',
-            desc: '增强歌词存在逐字时间时，按播放进度高亮当前行文字',
+            desc: '自动＝有逐字时间轴才扫动；始终＝普通 LRC 也按字均分扫动',
             control: _MenuSelect<LyricWordAnimation>(
               value: settings.lyricWordAnimation,
               options: const [
                 _MenuOption(value: LyricWordAnimation.auto, label: '自动'),
+                _MenuOption(value: LyricWordAnimation.always, label: '始终'),
                 _MenuOption(value: LyricWordAnimation.off, label: '关闭'),
               ],
               onChanged: (v) => settings.lyricWordAnimation = v,
             ),
           ),
+          _SettingsRow(
+            title: '已唱文字颜色',
+            desc: '当前行已唱过的字与静态歌词的颜色',
+            control: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _ColorFieldButton(
+                  color: Color(settings.lyricPlayedColor == 0
+                      ? theme.colorScheme.onSurface.value
+                      : settings.lyricPlayedColor),
+                  onPick: (c) => settings.lyricPlayedColor = c.value,
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: settings.lyricPlayedColor == 0
+                      ? null
+                      : () => settings.lyricPlayedColor = 0,
+                  child: const Text('跟随主题'),
+                ),
+              ],
+            ),
+          ),
+          _SettingsRow(
+            title: '未唱文字颜色',
+            desc: '当前行还没唱到的字',
+            control: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _ColorFieldButton(
+                  color: Color(settings.lyricPendingColor == 0
+                      ? theme.colorScheme.onSurface.withOpacity(0.42).value
+                      : settings.lyricPendingColor),
+                  onPick: (c) => settings.lyricPendingColor = c.value,
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: settings.lyricPendingColor == 0
+                      ? null
+                      : () => settings.lyricPendingColor = 0,
+                  child: const Text('跟随主题'),
+                ),
+              ],
+            ),
+          ),
           _EffectRow(
             icon: Icons.blur_on_rounded,
             title: '模糊效果',
-            desc: '对非当前行启用轻微模糊',
+            desc: '非当前行按离焦点行的距离逐渐模糊（越远越糊）',
             checked: settings.lyricAutoBlur,
             onChanged: (v) => settings.lyricAutoBlur = v,
           ),
+          if (settings.lyricAutoBlur)
+            _SettingsRow(
+              title: '模糊半径',
+              desc: '最远一行使用的最大模糊半径（BetterLyrics 默认 5px）',
+              control: SizedBox(
+                width: 250,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: StillSlider(
+                        min: 0,
+                        max: 8,
+                        divisions: 16,
+                        value: settings.lyricMaxBlur,
+                        label: '${settings.lyricMaxBlur.toStringAsFixed(1)}px',
+                        onChanged: (v) => settings.lyricMaxBlur = v,
+                      ),
+                    ),
+                    SizedBox(
+                      width: 48,
+                      child: Text('${settings.lyricMaxBlur.toStringAsFixed(1)}px',
+                          textAlign: TextAlign.right),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           _EffectRow(
             icon: Icons.gradient_rounded,
             title: '淡出效果',
@@ -1350,6 +1512,80 @@ class FullscreenLyricsSettingsPanel extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
+          ),
+          _SettingsRow(
+            title: '上下边缘羽化',
+            desc: '歌词靠近上下边缘时淡进背景，避免被硬切一刀',
+            control: SizedBox(
+              width: 250,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: StillSlider(
+                      min: 0,
+                      max: 0.25,
+                      divisions: 25,
+                      value: settings.lyricEdgeFeather,
+                      label: settings.lyricEdgeFeather <= 0.005
+                          ? '关闭'
+                          : '${(settings.lyricEdgeFeather * 100).round()}%',
+                      onChanged: (v) => settings.lyricEdgeFeather = v,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 48,
+                    child: Text(
+                      settings.lyricEdgeFeather <= 0.005
+                          ? '关闭'
+                          : '${(settings.lyricEdgeFeather * 100).round()}%',
+                      textAlign: TextAlign.right,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          _SettingsRow(
+            title: '首尾边界吸附',
+            desc: '开启后首句贴顶、末句贴底，不再用留白把焦点行钉在中间',
+            control: Switch(
+              value: settings.lyricAnchorClamp,
+              onChanged: (v) => settings.lyricAnchorClamp = v,
+            ),
+          ),
+          _SettingsRow(
+            title: '歌词行间距',
+            desc: '行与行之间额外的垂直间距',
+            control: SizedBox(
+              width: 250,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: StillSlider(
+                      min: 0,
+                      max: 40,
+                      divisions: 20,
+                      value: settings.lyricLineSpacing,
+                      label: '${settings.lyricLineSpacing.round()}px',
+                      onChanged: (v) => settings.lyricLineSpacing = v,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 48,
+                    child: Text('${settings.lyricLineSpacing.round()}px',
+                        textAlign: TextAlign.right),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          _SettingsRow(
+            title: '间奏指示器',
+            desc: '前奏 / 长间奏时在焦点行位置显示三个呼吸圆点',
+            control: Switch(
+              value: settings.lyricGapIndicator,
+              onChanged: (v) => settings.lyricGapIndicator = v,
             ),
           ),
           _SettingsRow(

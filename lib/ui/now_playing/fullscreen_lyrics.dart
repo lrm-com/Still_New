@@ -1,6 +1,3 @@
-import 'dart:io';
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -16,6 +13,7 @@ import '../widgets/popover.dart';
 import 'lyric_dialogs.dart';
 import 'lyrics_view.dart';
 import 'now_playing_controller.dart';
+import 'cover_blur.dart';
 import 'cover_layer.dart' show kCoverMoveDuration, kCoverMoveCurve;
 
 const double kFooterHeight = 94;
@@ -81,14 +79,17 @@ class FullscreenLyrics extends StatelessWidget {
           children: [
             // ---------------- 背景：封面大图 + 模糊 ----------------
             Positioned.fill(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 500),
-                child: _Background(
-                  key: ValueKey(song?.path ?? song?.coverPath ?? 'none'),
-                  cover: song?.coverPath,
-                  blur: settings.lyricBackgroundBlur,
-                  blurStrength: settings.lyricBackgroundBlurStrength,
-                  style: settings.lyricsBackgroundStyle,
+              // 背景自成一层：歌词滚动 / 逐字扫动 / HUD 淡入淡出都不再连带重绘它。
+              child: RepaintBoundary(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 280),
+                  child: _Background(
+                    key: ValueKey(song?.path ?? song?.coverPath ?? 'none'),
+                    cover: song?.coverPath,
+                    blur: settings.lyricBackgroundBlur,
+                    blurStrength: settings.lyricBackgroundBlurStrength,
+                    style: settings.lyricsBackgroundStyle,
+                  ),
                 ),
               ),
             ),
@@ -315,12 +316,13 @@ class _Background extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final hasCover = cover != null && cover!.isNotEmpty;
-    // 先把封面降采样至 160px 宽再做高斯模糊：像素量减少约 99.7%，模糊质感完全一致且零掉帧
-    final sigma = blur ? 14.0 * blurStrength : 0.0;
+    // 模糊在 128px 的小图上**离线烘焙**（CoverBlurCache），渲染期只做一次放大。
+    // 以前是在铺满窗口的图层上跑 14σ 高斯，4K 下一帧就是千万元素级的多 pass 卷积。
+    final sigma = blur ? 2.0 + 3.0 * blurStrength : 0.0;
     return Stack(
       fit: StackFit.expand,
       children: [
-        Container(color: scheme.surface),
+        ColoredBox(color: scheme.surface),
         if (style == LyricsBackgroundStyle.gradient)
           DecoratedBox(
             decoration: BoxDecoration(
@@ -336,25 +338,10 @@ class _Background extends StatelessWidget {
             ),
           ),
         if (style == LyricsBackgroundStyle.cover && hasCover)
-          RepaintBoundary(
-            child: ImageFiltered(
-              enabled: sigma > 0.05,
-              imageFilter: ImageFilter.blur(
-                sigmaX: sigma,
-                sigmaY: sigma,
-                tileMode: TileMode.decal,
-              ),
-              child: Image(
-                image: ResizeImage(
-                  FileImage(File(cover!)),
-                  width: blur ? 160 : 960,
-                ),
-                fit: BoxFit.cover,
-                filterQuality: FilterQuality.medium,
-                gaplessPlayback: true,
-                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-              ),
-            ),
+          BlurredCoverBackground(
+            path: cover,
+            sigma: sigma,
+            fallbackColor: scheme.surface,
           ),
         if (style == LyricsBackgroundStyle.cover)
           DecoratedBox(

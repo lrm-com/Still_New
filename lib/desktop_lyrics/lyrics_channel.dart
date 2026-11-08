@@ -151,6 +151,7 @@ abstract final class LyricsPayloadCodec {
         'locked': s.desktopLyricLocked,
         'opaque': s.desktopLyricOpaque,
         'panelOpacity': s.desktopLyricPanelOpacity,
+        'backdropBlur': s.desktopLyricBackdropBlur,
         'doubleLine': s.desktopLyricDoubleLine,
         'showTranslation': s.desktopLyricShowTranslation,
         'wordByWord': s.desktopLyricWordByWord,

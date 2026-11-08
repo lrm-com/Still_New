@@ -49,7 +49,7 @@ def report(path: pathlib.Path, msg: str) -> None:
 MEMBER_RE = re.compile(
     r"""^\s*(?:@\w+\s+)*                      # 注解
         (?:static\s+|final\s+|late\s+|const\s+)*
-        (?:[\w<>,\s\?\[\]]+?\s+)?              # 返回类型
+        (?:[\w<>,\s\?\[\]\.]+?\s+)?            # 返回类型（允许 ui.Image 这类带命名空间前缀）
         (get\s+)?(?P<name>\w+)
         \s*(?:=>|\(|\{|=|;)                    # 成员结尾
     """,

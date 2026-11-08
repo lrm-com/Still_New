@@ -108,14 +108,18 @@ class _SpectrumViewState extends State<SpectrumView>
   Widget build(BuildContext context) {
     return SizedBox(
       height: widget.height,
-      child: CustomPaint(
-        painter: _SpectrumPainter(
-          values: _values,
-          peaks: widget.peakHold ? _peaks : null,
-          color: widget.color ?? Theme.of(context).colorScheme.primary,
-          style: widget.style,
+      // 每帧 setState 的 CustomPaint 必须自成一层，否则会把整窗（背景 / 列表 /
+      // 歌词）一起标脏，4K 下相当于每帧重画 800 万像素。
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: _SpectrumPainter(
+            values: _values,
+            peaks: widget.peakHold ? _peaks : null,
+            color: widget.color ?? Theme.of(context).colorScheme.primary,
+            style: widget.style,
+          ),
+          size: Size.infinite,
         ),
-        size: Size.infinite,
       ),
     );
   }

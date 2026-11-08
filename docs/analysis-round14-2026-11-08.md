@@ -423,3 +423,75 @@ class _RailItem extends StatelessWidget {
   - `BetterLyrics.WinUI3/Renderer/EdgeFadeMaskRenderer.cs`（四边羽化百分比）
 - SPlayer
   - `src/views/DesktopLyric/index.vue`（hover 状态机 + `background-color: rgba(0,0,0,.6)` + 0.3s 过渡）
+
+---
+
+## 8. 本版实现记录（v1.1.0-dev.1）
+
+### 8.1 三个待拍板点的处理
+
+| 问题 | 结论 | 对应开关 |
+| --- | --- | --- |
+| 首尾句是否吸附 | **做吸附**：默认开启，`top/bottomSpacer` 直接归零，用 `_scrollTo` 的 `clamp(min,max)` 让首句贴顶、末句贴底 | 设置 → 歌词 →「首尾边界吸附」(`lyricAnchorClamp`) |
+| 边缘羽化实现 | `ShaderMask`（`BlendMode.dstIn`，四段 stop）**默认 10%**；关掉即完全不建层 | 「上下边缘羽化」(`lyricEdgeFeather`) |
+| 桌面歌词悬停背景 | 默认 32% 深底 + 圆角 12 + `white@0.10` 描边，**背板模糊默认关闭**（0），需要玻璃感再开 | 「悬停背景不透明度」/「悬停背板模糊」 |
+
+### 8.2 逐字（BetterLyrics `WordByWordEffectMode`）
+
+- `LyricWordAnimation` 追加 `always`（**必须追加在末尾**，历史版本按 `index` 持久化）。
+- 普通 LRC + `always`：`KaraokeText.synthesizeWords()` 按「行时长 ÷ 字符数」均分，
+  CJK 按字、拉丁按字形簇（`package:characters`）；行尾时间缺失时按 4s 兜底。
+- 全屏歌词与桌面歌词共用同一套合成逻辑。
+
+### 8.3 GPU（对应第 4、5 条反馈）
+
+1. **封面背景模糊改为离屏烘焙**（`lib/ui/now_playing/cover_blur.dart`）：
+   解码即缩到 128px（`targetWidth`）→ 在 `PictureRecorder` 里跑一次 `ImageFilter.blur` →
+   渲染期只有一次双线性放大。**运行时不再有全窗口径的高斯**，`RepaintBoundary` 也不会
+   因为歌词滚动而被连带重算。缓存 4 张，换歌只多一次几毫秒的离屏绘制。
+2. **隐藏的页面栈不再绘制**：`shell.dart` 主内容改为
+   `RepaintBoundary → TickerMode(!isOpen) → Offstage(isOpen)`，全屏歌词打开时上面
+   768px 宽的主内容既不布局也不画，页面自己的 Ticker 一起停掉。
+3. **每个高频组件自成一层**：封面背景、全屏覆盖层、底栏、共享封面、进度条、
+   时间标签、频谱 `CustomPaint`、每一行歌词都是 `RepaintBoundary`。
+4. **HUD / 频谱隐藏即停表**：`HudVisibility` 内加 `TickerMode(enabled: visible)`。
+5. **逐行模糊收窄**：只有离焦点行 `distance <= 3` 且 `sigma > 0.12` 才建
+   `ImageFiltered`；模糊行同时跳过 `AnimatedScale`（避免每帧重采样），
+   sigma 用 320ms `TweenAnimationBuilder` 过渡。
+6. **逐字辉光改为 keyframe**：`saveLayer` 只覆盖单个词，`glowAlpha` 在 0→25% / 75%→100%
+   之间淡入淡出，`<= 0.02` 直接不画。
+
+### 8.4 桌面歌词（第 2 条：参考 SPlayer）
+
+- 状态机从「`_chrome` 布尔」换成 `_hovering` + 1s 空闲 `Timer`：
+  鼠标移动即显示「淡背景 + 顶栏」，静止 1 秒或离开就淡出（`_kHoverIdle`）。
+- 底板：圆角 18→12、`_kPanelBase.withOpacity(0.32)`、`white@0.10` 描边、250ms 过渡。
+- 锁定态不显示底板，只保留「悬停挖洞露出解锁按钮」的原有行为。
+- `BackdropFilter` 只在 `desktopLyricBackdropBlur > 0.05` 时才挂载（透明置顶窗口里
+  它是每帧一次全窗桌面模糊，默认必须关）。
+
+### 8.5 设置页（第 6 条）
+
+左侧分栏改为「图标在上、文字在下」的竖向 rail（180px、`surfaceContainerHigh@0.6`、
+圆角 20、选中项 68×56 胶囊 + 文字加粗），标签「歌词设置」精简为「歌词」。
+
+### 8.6 版本号（第 3 条）
+
+`1.1.0-dev.1` 已同步到：`pubspec.yaml`(`1.1.0-dev.1+103`)、`lib/main.dart`(`kAppVersion`)、
+`windows/runner/Runner.rc`(`1,1,0,1` + 字符串)、`windows/runner/main.cpp`(窗口标题)、
+`README.md`、`docs/branding.md`、`docs/alignment.md`。
+
+### 8.7 本地必须补跑
+
+沙箱内没有 Flutter/Dart SDK，本次只做了 `python3 tools/check.py` 静态自检与人工走查。
+请在本地执行：
+
+```bash
+dart format lib test        # 本次改动有几处缩进是手写的
+flutter analyze
+flutter test
+flutter build windows --release
+```
+
+重点回归：全屏歌词首尾句贴边、逐字 `始终` 模式、间奏圆点、桌面歌词悬停 1s 淡出、
+设置页 rail 选中态、以及任务管理器里「进/出全屏」与「切换页面」的 GPU 占用。
