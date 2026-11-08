@@ -105,8 +105,9 @@ class _LyricsViewState extends State<LyricsView>
     _timeline.sync(positionMs: rawPos.inMilliseconds + _offsetMs,
         playing: _playing, rate: _rate, force: forceSnap);
     final position = Duration(milliseconds: _timeline.positionMs);
-    if (!duringBuild) _clock.value = position;
-    else {
+    if (!duringBuild) {
+      _clock.value = position;
+    } else {
       // Publish only after this layout/build pass; coalesced to the latest clock.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -119,8 +120,11 @@ class _LyricsViewState extends State<LyricsView>
     if (_lyrics.synced && _lyrics.lines.isNotEmpty) {
       final idx = _lyrics.indexAt(position);
       if (idx != _activeIndex && mounted) {
-        if (duringBuild) _activeIndex = idx;
-        else setState(() => _activeIndex = idx);
+        if (duringBuild) {
+          _activeIndex = idx;
+        } else {
+          setState(() => _activeIndex = idx);
+        }
       }
       if (!duringBuild) _syncGap(position);
     }

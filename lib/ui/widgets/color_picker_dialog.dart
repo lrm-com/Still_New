@@ -138,7 +138,7 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
                     Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(8),
                       gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
-                        colors: [Colors.red, Colors.yellow, Colors.lime, Colors.cyan, Colors.blue, const Color(0xFFFF00FF), Colors.red]),
+                        colors: [Colors.red, Colors.yellow, Colors.lime, Colors.cyan, Colors.blue, Color(0xFFFF00FF), Colors.red]),
                     ))),
                     Positioned(top: ((1 - _hsv.hue / 360) * box.maxHeight - 4).clamp(0.0, box.maxHeight - 8).toDouble(), left: -3, right: -3,
                       child: IgnorePointer(child: Container(height: 8, decoration: BoxDecoration(color: hueColor, border: Border.all(color: Colors.white, width: 2), borderRadius: BorderRadius.circular(6))))),

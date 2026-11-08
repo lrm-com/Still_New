@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
-import 'package:characters/characters.dart';
+// 注意：不需要 import 'package:characters/characters.dart' ——
+// flutter/material.dart 已经导出了 String.characters（逐字形簇切分要用它）。
 import 'package:flutter/material.dart';
 
 import '../../models/models.dart';

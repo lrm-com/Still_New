@@ -701,3 +701,27 @@ top_fwd.dart（顶层函数前向引用）         → 0 处 ✔
 flutter analyze
 flutter build windows --debug
 ```
+
+---
+
+## 11. analyze 清理（13 条 info）
+
+`flutter build` 只剩 `LNK1168`（`still.exe` 被占用，非代码问题），
+`flutter analyze` 从「0 error」进一步清到 **0 issue**。
+
+| # | 规则 | 位置 | 处理 |
+|---|---|---|---|
+| 1 | `unnecessary_string_interpolations` | `desktop_integration.dart:150` | `'${cond ? a : '…'}'` → 直接三元表达式（仅为去掉一层无意义插值，逻辑等价） |
+| 2–4 | `curly_braces_in_flow_control_structures` | `lyrics_view.dart:108/122/123` | `if/else` 单语句补大括号（**我上一轮写 `_reanchor` 时留下的**） |
+| 5 | `unnecessary_const` | `color_picker_dialog.dart:141` | 列表已有 `const` 上下文，删掉元素上的 `const` |
+| 6 | `unnecessary_import` | `karaoke_text.dart:3` | 删 `package:characters/characters.dart`。已核实 `flutter/widgets.dart` 第 15 行 `export 'package:characters/characters.dart'`，`material.dart` 又导出 `widgets.dart`，所以 `String.characters` 仍可用（**我上一轮加的 import**） |
+| 7 | `unnecessary_import` | `native_slider_indicator.dart:2` | 删 `flutter/rendering.dart`（`material` 已覆盖 `RenderBox` / `TextPainter` 等） |
+| 8 | `library_private_types_in_public_api` | `native_slider_indicator.dart:21` | `_NativeIndicatorRender` → `NativeSliderIndicatorRender`（公开）。`updateRenderObject` 是 public API，其参数类型不能是私有类；Flutter 自身的 `RenderXxx` 也都是公开的 |
+| 9–13 | `prefer_const_declarations` | `test/audio_probe_test.dart:33-36,65` | `final` → `const`（字面量常量） |
+
+### 11.1 没有删 `pubspec.yaml` 的 `characters` 依赖
+
+`lib/core/search.dart` 与 `lib/core/sorting.dart` 也 import 了 `package:characters`，
+但它们**没有** import `flutter`，`characters` 是 `.characters` 扩展的唯一来源
+（这正是 analyzer 没有对这两个文件报 `unnecessary_import` 的原因）。
+只有 `karaoke_text.dart` 因为同时 import 了 `material` 才是多余的。
