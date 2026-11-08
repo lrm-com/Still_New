@@ -1,7 +1,7 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:provider/provider.dart';
 
 import '../../desktop_lyrics/desktop_lyrics_window.dart';
@@ -136,8 +136,7 @@ class _DesktopPreview extends StatefulWidget {
   State<_DesktopPreview> createState() => _DesktopPreviewState();
 }
 
-class _DesktopPreviewState extends State<_DesktopPreview>
-    with SingleTickerProviderStateMixin {
+class _DesktopPreviewState extends State<_DesktopPreview> with WidgetsBindingObserver {
   static const int _kLoopDurationMs = 9600;
   static final List<LyricLine> _kSampleLines = [
     LyricLine(
@@ -191,21 +190,52 @@ class _DesktopPreviewState extends State<_DesktopPreview>
     ),
   ];
 
-  late final Ticker _ticker;
+  Timer? _timer;
+  final Stopwatch _watch = Stopwatch();
+  bool _tickerEnabled = true;
+  bool _appVisible = true;
   final ValueNotifier<Duration> _clock = ValueNotifier(Duration.zero);
 
   @override
   void initState() {
     super.initState();
-    _ticker = createTicker((elapsed) {
-      final ms = elapsed.inMilliseconds % _kLoopDurationMs;
-      _clock.value = Duration(milliseconds: ms);
-    })..start();
+    WidgetsBinding.instance.addObserver(this);
+    final state = WidgetsBinding.instance.lifecycleState;
+    _appVisible = state != AppLifecycleState.hidden &&
+        state != AppLifecycleState.paused && state != AppLifecycleState.detached;
+    _watch.start();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tickerEnabled = TickerMode.of(context);
+    _syncTimer();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appVisible = state != AppLifecycleState.hidden &&
+        state != AppLifecycleState.paused && state != AppLifecycleState.detached;
+    _syncTimer();
+  }
+
+  void _syncTimer() {
+    if (_tickerEnabled && _appVisible) {
+      _timer ??= Timer.periodic(const Duration(milliseconds: 33), (_) {
+        _clock.value = Duration(milliseconds: _watch.elapsedMilliseconds % _kLoopDurationMs);
+      });
+    } else {
+      _timer?.cancel();
+      _timer = null;
+    }
   }
 
   @override
   void dispose() {
-    _ticker.dispose();
+    _timer?.cancel();
+    _watch.stop();
+    WidgetsBinding.instance.removeObserver(this);
     _clock.dispose();
     super.dispose();
   }

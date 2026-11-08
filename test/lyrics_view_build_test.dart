@@ -26,6 +26,28 @@ class _LyricsPlayer extends PlayerService {
 }
 
 void main() {
+  testWidgets('solid background avoids the full viewport feather mask', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final settings = await SettingsService.create();
+    settings.lyricsBackgroundStyle = LyricsBackgroundStyle.solid;
+    settings.lyricEdgeFeather = 0.1;
+    final player = _LyricsPlayer(settings);
+    await tester.pumpWidget(MultiProvider(providers: [
+      ChangeNotifierProvider<SettingsService>.value(value: settings),
+      ChangeNotifierProvider<PlayerService>.value(value: player),
+    ], child: const MaterialApp(home: Scaffold(body: SizedBox(
+      width: 600, height: 500, child: LyricsView())))));
+    await tester.pump();
+    expect(find.byType(ShaderMask), findsNothing);
+    settings.lyricsBackgroundStyle = LyricsBackgroundStyle.gradient;
+    await tester.pump();
+    expect(find.byType(ShaderMask), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    player.dispose();
+    settings.dispose();
+  });
+
   testWidgets('opening lyrics and changing offset/source does not setState during layout', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final settings = await SettingsService.create();

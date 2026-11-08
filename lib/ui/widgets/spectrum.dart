@@ -1,8 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 
 import '../../audio/audio_engine.dart';
 import '../../services/settings_service.dart';
@@ -39,41 +39,58 @@ class SpectrumView extends StatefulWidget {
   State<SpectrumView> createState() => _SpectrumViewState();
 }
 
-class _SpectrumViewState extends State<SpectrumView>
-    with SingleTickerProviderStateMixin {
-  late final Ticker _ticker;
+class _SpectrumViewState extends State<SpectrumView> with WidgetsBindingObserver {
+  Timer? _timer;
+  bool _tickerEnabled = true;
+  bool _appVisible = true;
   late Float64List _values = Float64List(widget.bars);
   late Float64List _peaks = Float64List(widget.bars);
 
   @override
   void initState() {
     super.initState();
-    _ticker = createTicker(_onTick);
-    if (widget.engine.supportsSpectrum && widget.playing) _ticker.start();
+    WidgetsBinding.instance.addObserver(this);
+    final state = WidgetsBinding.instance.lifecycleState;
+    _appVisible = state != AppLifecycleState.hidden &&
+        state != AppLifecycleState.paused && state != AppLifecycleState.detached;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tickerEnabled = TickerMode.of(context);
+    _syncTimer();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appVisible = state != AppLifecycleState.hidden &&
+        state != AppLifecycleState.paused && state != AppLifecycleState.detached;
+    _syncTimer();
+  }
+
+  void _syncTimer() {
+    final shouldSample = _tickerEnabled && _appVisible &&
+        widget.engine.supportsSpectrum && widget.playing;
+    if (shouldSample) {
+      _timer ??= Timer.periodic(const Duration(milliseconds: 33), (_) => _onTick());
+    } else {
+      _timer?.cancel();
+      _timer = null;
+    }
   }
 
   @override
   void didUpdateWidget(covariant SpectrumView old) {
     super.didUpdateWidget(old);
-    if (old.bars != widget.bars) {
+    if (old.bars != widget.bars || !widget.playing) {
       _values = Float64List(widget.bars);
       _peaks = Float64List(widget.bars);
     }
-    final shouldTick = widget.engine.supportsSpectrum && widget.playing;
-    final wasTicking = old.engine.supportsSpectrum && old.playing;
-    if (shouldTick != wasTicking) {
-      if (shouldTick) {
-        if (!_ticker.isActive) _ticker.start();
-      } else {
-        if (_ticker.isActive) _ticker.stop();
-        _values = Float64List(widget.bars);
-        _peaks = Float64List(widget.bars);
-        if (mounted) setState(() {});
-      }
-    }
+    _syncTimer();
   }
 
-  void _onTick(Duration elapsed) {
+  void _onTick() {
     final real = widget.engine.readSpectrum(widget.bars);
     final next = Float64List(widget.bars);
     if (real != null && real.length == widget.bars) {
@@ -100,7 +117,8 @@ class _SpectrumViewState extends State<SpectrumView>
 
   @override
   void dispose() {
-    _ticker.dispose();
+    _timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
@@ -108,14 +126,18 @@ class _SpectrumViewState extends State<SpectrumView>
   Widget build(BuildContext context) {
     return SizedBox(
       height: widget.height,
-      child: CustomPaint(
-        painter: _SpectrumPainter(
-          values: _values,
-          peaks: widget.peakHold ? _peaks : null,
-          color: widget.color ?? Theme.of(context).colorScheme.primary,
-          style: widget.style,
+      // 每帧 setState 的 CustomPaint 必须自成一层，否则会把整窗（背景 / 列表 /
+      // 歌词）一起标脏，4K 下相当于每帧重画 800 万像素。
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: _SpectrumPainter(
+            values: _values,
+            peaks: widget.peakHold ? _peaks : null,
+            color: widget.color ?? Theme.of(context).colorScheme.primary,
+            style: widget.style,
+          ),
+          size: Size.infinite,
         ),
-        size: Size.infinite,
       ),
     );
   }

@@ -14,7 +14,13 @@ class HudVisibility extends StatelessWidget {
       child: AnimatedOpacity(
         duration: const Duration(milliseconds: 220),
         opacity: visible ? 1 : 0,
-        child: child,
+        // 停表必须放在 AnimatedOpacity **里面**：TickerMode 会 mute 子树的
+        // Ticker，如果连 AnimatedOpacity 自己也被 mute，淡出会停在半路，
+        // HUD 永远是半透明而不是真的消失。
+        child: TickerMode(
+          enabled: visible,
+          child: child,
+        ),
       ),
     ),
   );

@@ -609,6 +609,7 @@ class DesktopLyricsController {
         s.desktopLyricLocked,
         s.desktopLyricOpaque,
         s.desktopLyricPanelOpacity,
+        s.desktopLyricBackdropBlur,
         s.desktopLyricDoubleLine,
         s.desktopLyricShowTranslation,
         s.desktopLyricWordByWord,

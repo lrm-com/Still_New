@@ -114,13 +114,16 @@ class _FooterProgress extends StatelessWidget {
     return SizedBox(
       height: 4,
       width: double.infinity,
-      child: ValueListenableBuilder<double>(
-        valueListenable: player.progressNotifier,
-        builder: (_, progress, __) => StillSlider(
-          compact: true, showThumb: false,
-          value: progress.clamp(0.0, 1.0).toDouble(),
-          label: formatDuration(duration * progress),
-          onChanged: hasSong ? (v) => player.seek(duration * v) : null,
+      // 进度条每个 position 回调都会重建；自成一层，避免连带整窗重绘。
+      child: RepaintBoundary(
+        child: ValueListenableBuilder<double>(
+          valueListenable: player.progressNotifier,
+          builder: (_, progress, __) => StillSlider(
+            compact: true, showThumb: false,
+            value: progress.clamp(0.0, 1.0).toDouble(),
+            label: formatDuration(duration * progress),
+            onChanged: hasSong ? (v) => player.seek(duration * v) : null,
+          ),
         ),
       ),
     );
@@ -265,14 +268,16 @@ class _PositionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final player = context.read<PlayerService>();
-    return ValueListenableBuilder<Duration>(
-      valueListenable: player.positionNotifier,
-      builder: (_, position, __) => Text(
-        formatDuration(position),
-        style: Theme.of(context)
-            .textTheme
-            .labelSmall
-            ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+    return RepaintBoundary(
+      child: ValueListenableBuilder<Duration>(
+        valueListenable: player.positionNotifier,
+        builder: (_, position, __) => Text(
+          formatDuration(position),
+          style: Theme.of(context)
+              .textTheme
+              .labelSmall
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+        ),
       ),
     );
   }

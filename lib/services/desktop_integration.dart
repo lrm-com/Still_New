@@ -147,7 +147,9 @@ class DesktopIntegration with TrayListener {
     final song = player.current;
     final trackTitle = song == null
         ? 'Still'
-        : '${song.artistsRaw.isEmpty ? song.title : '${song.artistsRaw} - ${song.title}'}';
+        : (song.artistsRaw.isEmpty
+            ? song.title
+            : '${song.artistsRaw} - ${song.title}');
     final windowTitle = song == null ? 'Still' : '$trackTitle｜Still';
     try {
       await windowManager.setTitle(windowTitle);

@@ -30,10 +30,10 @@ void main() {
     bd.setUint16(0, 4096); // min block
     bd.setUint16(2, 4096); // max block
     // sampleRate = 96000 (0x17700), channels = 2 (ch-1 = 1), bps = 24 (bps-1 = 23 = 0x17), totalSamples = 960000 (10s)
-    final sr = 96000;
-    final chMinus1 = 1;
-    final bpsMinus1 = 23;
-    final totalSamples = 960000;
+    const sr = 96000;
+    const chMinus1 = 1;
+    const bpsMinus1 = 23;
+    const totalSamples = 960000;
     si[10] = (sr >> 12) & 0xFF;
     si[11] = (sr >> 4) & 0xFF;
     si[12] = ((sr & 0x0F) << 4) | ((chMinus1 & 0x07) << 1) | ((bpsMinus1 >> 4) & 0x01);
@@ -62,7 +62,7 @@ void main() {
   });
 
   test('探测 WAV PCM（44.1kHz / 16bit / 立体声 / 1411.2kbps）', () {
-    final dataLen = 44100 * 4 * 2; // 2 秒立体声 16-bit PCM
+    const dataLen = 44100 * 4 * 2; // 2 秒立体声 16-bit PCM
     final buf = Uint8List(44 + dataLen);
     final bd = ByteData.sublistView(buf);
     buf.setRange(0, 4, 'RIFF'.codeUnits);

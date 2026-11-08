@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+// 注意：不需要 import 'package:characters/characters.dart' ——
+// flutter/material.dart 已经导出了 String.characters（逐字形簇切分要用它）。
 import 'package:flutter/material.dart';
 
 import '../../models/models.dart';
@@ -184,6 +186,7 @@ class KaraokeText extends StatefulWidget {
     required this.spec,
     this.lineProgress = 0,
     this.placeholder = '♪',
+    this.syntheticFallback = false,
   });
 
   final LyricLine line;
@@ -195,6 +198,31 @@ class KaraokeText extends StatefulWidget {
   /// 没有逐字时间轴时的整行进度 0..1
   final double lineProgress;
   final String placeholder;
+
+  /// 歌词源没有逐字时间轴时，按「行时长 ÷ 字符数」均分合成逐字时间
+  /// （BetterLyrics 的 `WordByWordEffectMode.Always`）。
+  final bool syntheticFallback;
+
+  /// 把一个普通歌词行拆成等时的字符序列。CJK 按字，拉丁按字形簇。
+  static List<LyricWord> synthesizeWords(LyricLine line) {
+    final text = line.text;
+    if (text.isEmpty) return const [];
+    final startMs = line.time.inMilliseconds;
+    final endMs =
+        (line.endTime ?? line.time + const Duration(seconds: 4)).inMilliseconds;
+    final total = math.max(1, endMs - startMs);
+    final chars = text.characters.toList(growable: false);
+    if (chars.isEmpty) return const [];
+    return [
+      for (var i = 0; i < chars.length; i++)
+        LyricWord(
+          time: Duration(milliseconds: startMs + (total * i) ~/ chars.length),
+          endTime: Duration(
+              milliseconds: startMs + (total * (i + 1)) ~/ chars.length),
+          text: chars[i],
+        ),
+    ];
+  }
 
   @override
   State<KaraokeText> createState() => _KaraokeTextState();
@@ -208,10 +236,19 @@ class _KaraokeTextState extends State<KaraokeText> {
   Widget build(BuildContext context) {
     final text = widget.line.text.isEmpty ? widget.placeholder : widget.line.text;
 
-    if (!widget.spec.enabled || !widget.line.hasWords) {
+    if (!widget.spec.enabled) {
+      return _SimpleFilled(text: text, progress: 1.0, spec: widget.spec);
+    }
+
+    final words = widget.line.hasWords
+        ? widget.line.words
+        : (widget.syntheticFallback
+            ? KaraokeText.synthesizeWords(widget.line)
+            : const <LyricWord>[]);
+    if (words.isEmpty) {
       return _SimpleFilled(
         text: text,
-        progress: widget.spec.enabled ? widget.lineProgress : 1.0,
+        progress: widget.lineProgress,
         spec: widget.spec,
       );
     }
@@ -224,7 +261,8 @@ class _KaraokeTextState extends State<KaraokeText> {
         final scaler = MediaQuery.textScalerOf(context);
         final key = [
           identityHashCode(widget.line),
-          widget.line.words.length,
+          words.length,
+          widget.syntheticFallback && !widget.line.hasWords,
           widget.spec.fontSize,
           widget.spec.weight.index,
           widget.spec.height,
@@ -239,7 +277,7 @@ class _KaraokeTextState extends State<KaraokeText> {
         if (_layout == null || _layoutKey != key) {
           _layoutKey = key;
           _layout = _KaraokeLayout.build(
-            words: widget.line.words,
+            words: words,
             spec: widget.spec,
             maxWidth: maxWidth,
             textScaler: scaler,
@@ -492,7 +530,21 @@ class _KaraokePainter extends CustomPainter {
       }
       canvas.save();
       canvas.clipRect(Rect.fromLTWH(w.x, w.y, w.width * t, w.height));
-      w.glow?.paint(canvas, Offset(w.x, w.y));
+      final glow = w.glow;
+      if (glow != null) {
+        // 正在唱的这个词的辉光按 keyframe 淡入淡出（0→25% 进，75%→100% 出），
+        // 而不是随裁剪硬跳；saveLayer 只覆盖单个词，代价可忽略。
+        final glowAlpha =
+            math.min((t / 0.25).clamp(0.0, 1.0), ((1 - t) / 0.25).clamp(0.0, 1.0));
+        if (glowAlpha > 0.02) {
+          canvas.saveLayer(
+            Rect.fromLTWH(w.x - 8, w.y - 8, w.width + 16, w.height + 16),
+            Paint()..color = const Color(0xFFFFFFFF).withOpacity(glowAlpha.toDouble()),
+          );
+          glow.paint(canvas, Offset(w.x, w.y));
+          canvas.restore();
+        }
+      }
       w.played.paint(canvas, Offset(w.x, w.y));
       canvas.restore();
     }
