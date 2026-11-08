@@ -495,3 +495,126 @@ flutter build windows --release
 
 重点回归：全屏歌词首尾句贴边、逐字 `始终` 模式、间奏圆点、桌面歌词悬停 1s 淡出、
 设置页 rail 选中态、以及任务管理器里「进/出全屏」与「切换页面」的 GPU 占用。
+
+---
+
+## 9. 回归事故复盘（v1.1.0-dev.1 打开即卡死 → v1.1.0-dev.2 修复）
+
+### 9.1 现象
+
+窗口能出来、有圆角、无标题栏、整屏一块均匀的暗褐底、正中间一个大号音符，**点什么都没反应**。
+
+### 9.2 根因（代码确认 + 截图像素取证）
+
+本版为了降低 GPU 占用，在 `shell.dart` 的根 `Stack` 里给四层各自加了 `RepaintBoundary`：
+
+```dart
+Stack(children: [
+  Positioned.fill(child: RepaintBoundary(child: Offstage(child: …主内容…))),
+  RepaintBoundary(child: FullscreenLyrics()),
+  Positioned(child: RepaintBoundary(child: BottomBar())),
+  const RepaintBoundary(                     // ← 致命
+    child: CoverLayer(key: ValueKey('shared-cover')),
+  ),
+])
+```
+
+而 `CoverLayer` 的 `build` 最终产出的是 **`Positioned(...)`**（`cover_layer.dart:203`）。
+`Positioned` 是 `ParentDataWidget<StackParentData>`，**必须直接是 Stack 的子节点**。
+中间夹一个 `RepaintBoundary`（`RenderObjectWidget`）之后：
+
+* `Positioned` 的 `ParentDataElement` 会沿**子树向下**找最近的 RenderObject 去写
+  `StackParentData`（`ParentDataElement._applyParentData` → `renderObjectAttachingChild`），
+  而它找到的是 `MouseRegion` 的 `RenderMouseRegion`（更上面一层已被 `RepaintBoundary` 截断）；
+* `RenderStack` 真正布局的直接子节点是 `RenderRepaintBoundary`，它的父数据**从没被写过**，
+  于是 `StackParentData.isPositioned == false`（`stack.dart:242`：`left/top/right/bottom/width/height`
+  全为 null）；
+* 结果：按「非 positioned 子节点」布局 —— `StackFit.loose` 的 `BoxConstraints()`（0..窗口尺寸）
+  一路透传下去。`_Placeholder` 是 `Container(alignment: center)`，`Align` 在**有界**约束下
+  直接撑满 `constraints.biggest` → 占位块铺满整个窗口；
+* 图标尺寸 `(c.maxWidth * 0.42).clamp(16, 120)` 里 `c.maxWidth` 变成窗口宽 →
+  恒等于 **120 上限**，正是截图里那个大音符；
+* 它还是 `Stack` 的**最后一层**，所以把侧栏 / 标题栏 / 底栏全部盖住；
+  `GestureDetector` 一并铺满 → 吃掉所有点击。点下去其实会调 `np.open()`，
+  但歌词覆盖层在它**下面**（第 2 层 vs 第 4 层），所以依然什么都看不见 ——
+  「完全不动」由此而来。
+
+**为什么没有红屏、日志里也没有东西** —— 这里要分构建模式，两者表现不同：
+
+| 构建模式 | 走到的代码 | 表现 |
+|---|---|---|
+| **debug**（用户截图就是这种） | `RenderObjectElement._updateParentData` 的 `assert(() { if (!debugIsValidRenderObject(...)) { applyParentData = false; throw FlutterError('Incorrect use of ParentDataWidget.'); } … }())` 命中；异常被**就地 catch** 后仅 `_reportException`（框架注释写明：故意不激活 `ErrorWidget`），并且 `applyParentData = false` 跳过了写入 | **没有红屏**，只往控制台打一行错误；布局按 §9.2 变形 → 就是截图那个满屏音符 |
+| **release** | `assert` 整块被剥掉 → `applyParentData = true` → `Positioned.applyParentData` 里的 `renderObject.parentData! as StackParentData` 对 `BoxParentData` 强转 → **`TypeError`**，由上层 `ComponentElement.performRebuild` 的 `catch` 兜成 `ErrorWidget` | 封面整块变成错误占位 |
+
+也就是说：**同一行代码，debug 下静默毁掉布局，release 下直接炸掉封面子树**。
+用户截图是 debug 运行（开发时最常跑的就是这个），所以看到的是「安静地错」。
+两种模式对用户来说都是「一打开就废了」，修复方式相同。
+
+> 附带结论：`app.dart` 里 `darkTheme` 的 `surfaceContainerHighest` 在未开「纯黑」时来自
+> `ColorScheme.fromSeed(effectiveSeed)`。截图底色 `#3D3230`（R>G>B、色相约 11° 的暖褐）
+> 说明用户用的是「跟随封面 / 跟随系统」取色；默认种子 `#008B8B` 是青色，不会出现这个颜色。
+> 这进一步确认那块底就是 `_Placeholder` 的 `surfaceContainerHighest`。
+
+### 9.3 截图像素取证（闭环证据）
+
+对用户截图（2226×1428）做测量：
+
+| 观测量 | 实测 | 代码预期 | 结论 |
+|---|---|---|---|
+| 占位底主色占比 | `#3D3230` 占 **99.59%** | `_Placeholder` 的 `scheme.surfaceContainerHighest` | ✔ 是它 |
+| 音符字形 bbox | 104 × 157 px，中心 (1113.5, 715.0) | `Icon(music_note_rounded)` | ✔ 是它 |
+| 字形中心 vs 窗口中心 | (1113.5,715.0) vs (1113,714) | `_Placeholder` 用 `Alignment.center` | ✔ 居中 |
+| 字形宽高比 | 104 : 157 = 1 : 1.51 | Material `music_note_rounded` 字形比例 | ✔ |
+| 图标尺寸 | 高 157 px ÷ 缩放 | `clamp(16,120)` 上限 120 逻辑 px | 缩放 ≈ 1.31（125%，接近 130% DPI） |
+| 圆角半径 | 拟合 38 px；38 ÷ 1.31 ≈ **29 逻辑 px** | cover 布局 `radius: 24` / 混合 `16–18` / 底栏 `10` | 与「满屏 cover 布局」相容 |
+| 窗口内其它 UI | 侧栏 / 标题栏 / 底栏 / 进度条 **一个都没有** | 它们都该常驻 | 只能是被最后一层整块盖住 |
+
+> 缩放比在两处独立测算下不完全一致（图标反推 ≈1.31，圆角反推 ≈1.6），
+> 原因是截图经过了二次缩放（用户发到聊天工具里常被重采样），
+> 以及窗口实际 DPI 与 `devicePixelRatio` 不完全相同。
+> 但「主色 = surfaceContainerHighest、字形 = music_note_rounded、居中、120 逻辑 px 上限、
+> 除它之外没有任何 UI」这五点同时成立，只可能是 `CoverLayer` 的 `_Placeholder`
+> 被当成非 positioned 子节点铺满 Stack —— 也就是 §9.2 的那条链路。
+
+### 9.4 修复
+
+1. `shell.dart`：**移除** `CoverLayer` 外面的那层 `RepaintBoundary`，让它重新直接挂在 `Stack` 下，
+   并加注释说明「任何 RenderObjectWidget 包住它都会让封面铺满全屏」。
+2. `cover_layer.dart`：把这层重绘隔离**下沉到 `Positioned` 内部**（`Positioned → HudVisibility →
+   GestureDetector → MouseRegion → RepaintBoundary → Container`），GPU 分层的收益保留，
+   ParentData 链路不再被打断。
+3. `hud_visibility.dart`：顺手修一个同源的隐藏 bug —— `TickerMode` 原本包在 `AnimatedOpacity`
+   **外面**，会把它自己的淡出动画一起 mute，导致 HUD 永远停在半透明、从不真正消失。
+   现在 `AnimatedOpacity → TickerMode → child`。
+4. `tools/check.py` 新增第 8 项静态检查：**「`RepaintBoundary`/`Padding`/`TickerMode` 等
+   RenderObjectWidget 不能包住会产出 `Positioned` 的组件」**。检测器先用 `State<T> → T`
+   反查谁可能产出 `Positioned`，再扫描所有 `Wrapper(child: ThatWidget(...))` 形态。
+   已用「回滚到 bug 版本」验证过它会报错并以 exit 1 退出（`lib/ui/shell.dart: 第 251 行…`），
+   修复后通过 —— 不是空转的检查。
+5. `main.dart` 启动加固（避免以后任何一步 `await` 挂死又变成「亮着不动的窗口」）：
+   * `FlutterError.onError` / `PlatformDispatcher.onError` 全部落 `AppLog`；
+   * 每个关键阶段（写日志 / 窗口管理器 / 读屏幕 / 读设置 / 扫描音乐库 / 读歌单 /
+     音频引擎 / 托盘 / 媒体控制）各自 `.timeout(...)`，并 `enterStage()` 重置**分阶段看门狗**；
+   * 任何超时或异常 → `_BootFailureApp` 显示阶段名 + 异常 + 日志路径（可复制），
+     而不是留一个死窗口；
+   * 看门狗预算按阶段重置，而不是一个固定总时长 —— 音乐库首次扫描本来就可能十几秒，
+     固定总额会误伤正常启动。
+
+### 9.5 教训
+
+1. **`Positioned` 只能直接放在 `Stack` 下。** 给子树加 `RepaintBoundary` 时，要确认被包的
+   组件**自身**产出的不是 `Positioned`（本项目里就是 `CoverLayer`：它的 `build` 返回
+   `AnimatedBuilder`，但 `builder` 里返回的是 `Positioned` —— 只看 `return` 的第一层会漏掉）。
+2. **这类错误在 debug 下静默、在 release 下炸子树。** debug 的 `assert` 会就地 catch 掉
+   `FlutterError` 且**故意不激活 `ErrorWidget`**（`framework.dart` 里
+   `RenderObjectElement._updateParentData`），所以日志之外没有任何提示 ——
+   「没红屏」完全不能说明「没问题」。
+3. **静态检查必须能被证伪。** `tools/check.py` 第 8 项一开始写错过两版（先只看 `build`
+   顶层 `return`，后忘了 `State<T>` → `T` 的映射），两次都「通过」了 —— 也就是假通过。
+   最终版本用「回滚到 bug 代码」验证：它会报出
+   `lib/ui/shell.dart: 第 251 行 …` 并 `exit 1`，恢复修复后通过。**没被证伪过的检查等于没有**。
+4. **「窗口亮着但不动」永远不能是最终状态。** 现在每个启动阶段都有超时 +
+   分阶段看门狗，失败时弹 `_BootFailureApp`（阶段名 + 异常 + 日志路径，可复制），
+   并且 `FlutterError.onError` / `PlatformDispatcher.onError` 全部落 `AppLog`。
+5. **Windows runner 是 GUI 子系统程序**，`stdout/debugPrint` 没有落点。
+   任何「为什么没反应却没报错」的问题，第一步都应该是确认异常有没有被写进日志文件。

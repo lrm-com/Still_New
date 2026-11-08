@@ -1,4 +1,4 @@
-# Still 1.1.0-dev.1
+# Still 1.1.0-dev.2
 
 一个用 Flutter 写的 **本地音乐播放器**，Material Design 3，支持 Windows / Linux / macOS，可切换深浅色模式。
 设计参考 Salt Player、SPlayer、coriander_player。

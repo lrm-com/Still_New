@@ -244,9 +244,11 @@ class _AppShellState extends State<AppShell> {
           ),
 
           // ---------- 4. 共享封面（四个落点之间位移） ----------
-          const RepaintBoundary(
-            child: CoverLayer(key: ValueKey('shared-cover')),
-          ),
+          // CoverLayer 自己返回 Positioned，必须是 Stack 的直接子节点：
+          // 外面再套任何 RenderObjectWidget（RepaintBoundary / Padding …）都会让
+          // ParentData 失效 —— 封面会被当成普通子节点拉满窗口并盖住整个 UI。
+          // 它的重绘隔离放在 CoverLayer 内部（见 cover_layer.dart）。
+          const CoverLayer(key: ValueKey('shared-cover')),
             ],
             ),
           );

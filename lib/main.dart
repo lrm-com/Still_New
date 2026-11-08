@@ -27,7 +27,7 @@ import 'services/system_accent.dart';
 import 'ui/now_playing/now_playing_controller.dart';
 
 const String kAppName = 'Still';
-const String kAppVersion = '1.1.0-dev.1';
+const String kAppVersion = '1.1.0-dev.2';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -78,14 +78,71 @@ Future<void> main(List<String> args) async {
     return;
   }
 
-  // Native library initialization is handled below with a visible failure state.
-  await AppLog.init();
-  await windowManager.ensureInitialized();
+  // ---- 主窗口 ----
+  // 全局未捕获异常一律落日志。GUI 子系统下 stderr 常被丢弃，
+  // 「打开没反应、也没有报错」几乎都是异常没被记录。
+  FlutterError.onError = (details) {
+    AppLog.write('[main] FlutterError: ${details.exceptionAsString()}\n'
+        '${details.informationCollector?.call().map((n) => n.toString()).join('\n') ?? ''}');
+    FlutterError.presentError(details);
+  };
+  PlatformDispatcher.instance.onError = (e, st) {
+    AppLog.write('[main] 未捕获异常：$e\n$st');
+    return true;
+  };
+
+  // 启动看门狗：窗口一旦已经显示出来，就绝不允许它停在「一片空白 / 一个音符」
+  // 而没有任何提示。任何一步 await 卡住（插件通道、原生库、初始化）都会在
+  // 超时后顶上一个可读的错误界面，而不是让用户对着活窗口干等。
+  //
+  // 计时按**阶段**重置：音乐库扫描本来就可能跑十几秒，固定一个总超时会误伤
+  // 正常启动。每进入一个阶段就重置倒计时，并在超时时报告当前阶段名。
+  var booted = false;
+  var bootStage = '准备';
+  Timer? bootWatchdog;
+  const bootStageBudget = Duration(seconds: 30);
+
+  void armWatchdog() {
+    bootWatchdog?.cancel();
+    bootWatchdog = Timer(bootStageBudget, () {
+      bootFail(bootStage, '该阶段 ${bootStageBudget.inSeconds}s 内没有返回。');
+    });
+  }
+
+  void enterStage(String stage) {
+    bootStage = stage;
+    if (!booted) armWatchdog();
+  }
+
+  void bootFail(String stage, Object? error) {
+    if (booted) return;
+    booted = true;
+    bootWatchdog?.cancel();
+    AppLog.write('[main] 启动失败于 $stage: $error');
+    runApp(_BootFailureApp(stage: stage, error: error));
+  }
+
+  // 插件通道在个别 Windows/DPI 组合下会一直不返回 —— 每个关键 await 都加超时，
+  // 超时就走 bootFail 给出可读界面，而不是留下一个「亮着但不动」的窗口。
+  enterStage('写日志');
+  try {
+    await AppLog.init().timeout(const Duration(seconds: 5));
+  } catch (e) {
+    // 日志初始化失败本身不该阻断启动。
+  }
+  enterStage('初始化窗口管理器');
+  try {
+    await windowManager.ensureInitialized().timeout(const Duration(seconds: 10));
+  } catch (e) {
+    bootFail('窗口管理器初始化', e);
+    return;
+  }
 
   // 默认 1280×820 是逻辑尺寸；在 1080p + 180% 缩放下物理窗口会变成
   // 2240×1435，底栏/右侧直接跑到屏幕外。先按当前工作区收口。
   var windowSize = const Size(1280, 820);
   var minSize = const Size(900, 620);
+  enterStage('读取屏幕信息');
   try {
     final display = await screenRetriever.getPrimaryDisplay();
     final dpr = PlatformDispatcher.instance.views.isNotEmpty
@@ -121,7 +178,12 @@ Future<void> main(List<String> args) async {
 
   // 关闭按钮交给 Dart 处理（最小化到托盘 / 退出 / 询问），
   // 否则窗口一关进程就没了，托盘等于摆设。
-  await windowManager.setPreventClose(true);
+  try {
+    await windowManager.setPreventClose(true)
+        .timeout(const Duration(seconds: 5));
+  } catch (e) {
+    AppLog.write('[main] setPreventClose 失败：$e');
+  }
 
   await windowManager.waitUntilReadyToShow(
     WindowOptions(
@@ -136,10 +198,26 @@ Future<void> main(List<String> args) async {
       await windowManager.show();
       await windowManager.focus();
     },
-  );
+  ).timeout(const Duration(seconds: 10), onTimeout: () {
+    AppLog.write('[main] waitUntilReadyToShow 超时，仍继续启动');
+  });
 
-  final settings = await SettingsService.create();
-  final systemAccent = await readSystemAccentColor();
+  late final SettingsService settings;
+  enterStage('读取设置');
+  try {
+    settings = await SettingsService.create()
+        .timeout(const Duration(seconds: 10));
+  } catch (e) {
+    bootFail('读取设置（SharedPreferences）', e);
+    return;
+  }
+  Color? systemAccent;
+  try {
+    systemAccent = await readSystemAccentColor()
+        .timeout(const Duration(seconds: 5));
+  } catch (_) {
+    // 取色失败就用默认种子色。
+  }
   if (systemAccent != null) settings.systemAccent = systemAccent;
   // Keep "跟随系统" live while the application is running (accent changes are
   // infrequent; a low-rate poll avoids adding platform-specific event plumbing).
@@ -155,30 +233,46 @@ Future<void> main(List<String> args) async {
   final playlists = PlaylistService(library);
   final player = PlayerService(settings, lyricsService);
 
-  await library.init();
-  await playlists.init();
+  enterStage('扫描音乐库');
+  try {
+    await library.init().timeout(const Duration(seconds: 30));
+  } catch (e) {
+    bootFail('扫描音乐库', e);
+    return;
+  }
+  enterStage('读取歌单');
+  try {
+    await playlists.init().timeout(const Duration(seconds: 10));
+  } catch (e) {
+    bootFail('读取歌单', e);
+    return;
+  }
+  enterStage('初始化音频引擎');
   try {
     MpvAudioKit.ensureInitialized();
-    await player.init();
+    await player.init().timeout(const Duration(seconds: 30));
   } catch (e, stack) {
     AppLog.write('[Audio] 初始化失败: $e\n$stack');
-    runApp(MaterialApp(
-      home: Scaffold(
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: SelectableText('音频引擎初始化失败，请检查原生库安装。\n$e'),
-          ),
-        ),
-      ),
-    ));
+    bootFail('音频引擎初始化（请检查原生库安装）', e);
     return;
   }
 
   // 托盘 + Windows 任务栏缩略图按钮 / 进度
-  await DesktopIntegration.instance.init(player, settings);
+  enterStage('初始化托盘与任务栏');
+  try {
+    await DesktopIntegration.instance.init(player, settings)
+        .timeout(const Duration(seconds: 10));
+  } catch (e) {
+    AppLog.write('[main] 托盘集成失败，继续启动：$e');
+  }
   // 系统媒体传输控制（媒体键 / 系统「正在播放」卡片）
-  await MediaControlService.instance.init(player);
+  enterStage('初始化媒体控制');
+  try {
+    await MediaControlService.instance.init(player)
+        .timeout(const Duration(seconds: 10));
+  } catch (e) {
+    AppLog.write('[main] 媒体控制失败，继续启动：$e');
+  }
 
   runApp(
     MultiProvider(
@@ -193,9 +287,84 @@ Future<void> main(List<String> args) async {
       child: const StillApp(),
     ),
   );
+  booted = true;
+  bootWatchdog?.cancel();
 
   // 若上次会话或设置项开启了「默认开启桌面歌词」，在主界面挂载后自动拉起桌面歌词窗口
   if (settings.desktopLyricOpen) {
     unawaited(DesktopLyricsController.instance.open(player, settings));
+  }
+}
+
+/// 启动失败 / 超时时的可读界面。
+///
+/// 以前这些分支只有 `debugPrint`：Windows runner 是 GUI 子系统程序，stdout 没有
+/// 落点，于是用户看到的就是「窗口亮了、什么都没画、点也点不动」。宁可给一段
+/// 能复制的错误文字，也不要让窗口看起来像卡死。
+///
+/// 注意：`Theme.of(context)` **不能**写在 `MaterialApp` 上方 —— 这里拆成两层，
+/// 外层只负责给主题，内层才读 `Theme`。错误界面里再抛一次异常就彻底没救了。
+class _BootFailureApp extends StatelessWidget {
+  const _BootFailureApp({required this.stage, this.error});
+
+  final String stage;
+  final Object? error;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF008B8B),
+          brightness: Brightness.dark,
+        ),
+        useMaterial3: true,
+      ),
+      home: _BootFailureBody(stage: stage, error: error),
+    );
+  }
+}
+
+class _BootFailureBody extends StatelessWidget {
+  const _BootFailureBody({required this.stage, this.error});
+
+  final String stage;
+  final Object? error;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final logPath = AppLog.path;
+    return Scaffold(
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(32),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('$kAppName 启动失败', style: theme.textTheme.headlineSmall),
+                const SizedBox(height: 16),
+                SelectableText('阶段：$stage'),
+                if (error != null) ...[
+                  const SizedBox(height: 12),
+                  SelectableText('错误：$error'),
+                ],
+                if (logPath != null) ...[
+                  const SizedBox(height: 12),
+                  SelectableText('日志：$logPath'),
+                ],
+                const SizedBox(height: 16),
+                Text('把这段文字或日志文件发出来即可定位。',
+                    style: theme.textTheme.bodySmall),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

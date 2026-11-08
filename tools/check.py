@@ -293,3 +293,79 @@ if problems:
         print("  ✗", p)
     sys.exit(1)
 print("✓ 未发现问题（含类名.成员 静态访问校验）")
+
+
+# ------------------------------- 8. Stack 子节点不能把 Positioned 包进 RenderObjectWidget
+# 真实事故（v1.1.0-dev.1）：`RepaintBoundary(child: CoverLayer())`，而 `CoverLayer.build`
+# 最终产出的是 `Positioned(...)`。`Positioned` 是 Stack 的 ParentDataWidget，必须**直接**
+# 是 Stack 的子节点。中间夹一层 RepaintBoundary / Padding / TickerMode 之后，Stack 拿不到
+# ParentData，于是把这个子节点当普通 tightly-constrained 子节点铺满整个 Stack：
+#   封面占位块被拉到全窗口大小 → 盖住整个界面、吃掉所有点击，
+#   表现就是「一打开软件满屏一个音符、完全点不动」。
+RENDER_BOX_WRAPPERS = (
+    "RepaintBoundary", "Padding", "TickerMode", "SizedBox", "Container",
+    "Opacity", "AnimatedOpacity", "ClipRect", "ClipRRect", "ConstrainedBox",
+    "ColoredBox", "DecoratedBox", "Align", "Center", "FittedBox", "Transform",
+    "ExcludeSemantics", "IgnorePointer", "Focus", "MouseRegion", "Semantics",
+    "SafeArea", "Builder", "LayoutBuilder",
+)
+
+
+def _close_index(src: str, open_idx: int) -> int:
+    depth = 0
+    for i in range(open_idx, len(src)):
+        if src[i] == "{":
+            depth += 1
+        elif src[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+    return len(src) - 1
+
+
+def check_positioned_wrapping() -> None:
+    sources = {p: strip_noise(p.read_text(encoding="utf-8")) for p in DART_FILES}
+
+    # 组件类里任何位置可能出现 `return Positioned(` / `=> Positioned(` 都算
+    # （CoverLayer 的 Positioned 藏在 AnimatedBuilder 的 builder 闭包里）。
+    emits_positioned: set[str] = set()
+    for src in sources.values():
+        for m in re.finditer(r"\bclass\s+(\w+)\b[^{]*\{", src):
+            end = _close_index(src, m.end() - 1)
+            body = src[m.end() : end]
+            if not re.search(r"(?:\breturn|=>)\s*Positioned\s*\(", body):
+                continue
+            cls = m.group(1)
+            # State 子类：Positioned 是 State<T>.build 产出的，真正被实例化的是 T
+            # （extends 子句在类头里，不在 body 里）
+            sm = re.search(r"extends\s+\w*State\s*<\s*(\w+)\s*>", m.group(0))
+            emits_positioned.add(sm.group(1) if sm else cls)
+    if emits_positioned:
+        print("   ↳ 可能产出 Positioned 的本地组件：" + ", ".join(sorted(emits_positioned)))
+
+    for path, src in sources.items():
+        for wrapper in RENDER_BOX_WRAPPERS:
+            for m in re.finditer(
+                r"(?<![\w.])" + wrapper + r"\s*\(\s*(?:key\s*:\s*[^,]+,\s*)?child\s*:\s*"
+                r"(?:const\s+|repaintBoundary\s*:\s*[^,]+,\s*)?([A-Z]\w+)\s*\(",
+                src,
+            ):
+                child_cls = m.group(1)
+                if child_cls not in emits_positioned:
+                    continue
+                line = src[: m.start()].count("\n") + 1
+                report(
+                    path,
+                    f"第 {line} 行：`{wrapper}(child: {child_cls}(...))` 包住了会产出 "
+                    f"Positioned 的组件 —— Stack 丢失 ParentData，子节点被拉满整屏"
+                    f"（v1.1.0-dev.1「一打开就卡住」的根因）",
+                )
+
+
+check_positioned_wrapping()
+if problems:
+    print(f"\n发现 {len(problems)} 个问题：")
+    for p in problems:
+        print("  ✗", p)
+    sys.exit(1)
+print("✓ 未发现 Positioned 被 RenderObjectWidget 包裹的错误")

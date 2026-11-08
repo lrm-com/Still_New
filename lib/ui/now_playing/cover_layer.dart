@@ -208,39 +208,45 @@ class _CoverLayerState extends State<CoverLayer>
           child: HudVisibility(
             visible: !np.isOpen || np.layout.takesFooterCoverSlot || np.hudVisible,
             child: GestureDetector(
-            // Only the footer cover opens the overlay. Stage artwork is not a close button.
-            onTap: !np.isOpen || !np.layout.takesFooterCoverSlot ? np.open : null,
-            child: MouseRegion(
-              cursor: !np.isOpen || !np.layout.takesFooterCoverSlot
-                  ? SystemMouseCursors.click : SystemMouseCursors.basic,
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(curRadius),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.32),
-                      blurRadius: curElevation * 3.2,
-                      offset: Offset(0, curElevation),
+              // Only the footer cover opens the overlay. Stage artwork is not a close button.
+              onTap: !np.isOpen || !np.layout.takesFooterCoverSlot ? np.open : null,
+              child: MouseRegion(
+                cursor: !np.isOpen || !np.layout.takesFooterCoverSlot
+                    ? SystemMouseCursors.click
+                    : SystemMouseCursors.basic,
+                // 封面是静态图片，自成一层：底栏 / 页面的高频重绘不再连带它。
+                // 注意必须放在 Positioned **内部**：Positioned 是 Stack 的 ParentData，
+                // 一旦被 RepaintBoundary 包住就会失效，封面会铺满窗口盖住整个 UI。
+                child: RepaintBoundary(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(curRadius),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.32),
+                          blurRadius: curElevation * 3.2,
+                          offset: Offset(0, curElevation),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(curRadius),
-                  child: hasCover
-                      ? Image.file(
-                          File(cover),
-                          fit: BoxFit.cover,
-                          filterQuality: FilterQuality.medium,
-                          gaplessPlayback: true,
-                          errorBuilder: (_, __, ___) =>
-                              _Placeholder(scheme: scheme),
-                        )
-                      : _Placeholder(scheme: scheme),
+                    clipBehavior: Clip.antiAlias,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(curRadius),
+                      child: hasCover
+                          ? Image.file(
+                              File(cover),
+                              fit: BoxFit.cover,
+                              filterQuality: FilterQuality.medium,
+                              gaplessPlayback: true,
+                              errorBuilder: (_, __, ___) =>
+                                  _Placeholder(scheme: scheme),
+                            )
+                          : _Placeholder(scheme: scheme),
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
           ),
         );
       },
