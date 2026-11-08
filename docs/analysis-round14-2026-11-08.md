@@ -618,3 +618,86 @@ Stack(children: [
    并且 `FlutterError.onError` / `PlatformDispatcher.onError` 全部落 `AppLog`。
 5. **Windows runner 是 GUI 子系统程序**，`stdout/debugPrint` 没有落点。
    任何「为什么没反应却没报错」的问题，第一步都应该是确认异常有没有被写进日志文件。
+
+---
+
+## 10. dev.2 构建失败复盘（局部函数先用后声明）
+
+### 10.1 报错
+
+```
+lib/main.dart(108,7): error G311314CC: Method not found: 'bootFail'.
+lib/main.dart(108,7): error G7AA24C43: Local variable 'bootFail' can't be referenced before it is declared.
+（137/211/240/247/256 行同样的 Method not found）
+```
+
+### 10.2 根因
+
+`main()` 里为启动看门狗写了几个**局部函数**，声明的顺序写反了：
+
+```dart
+void armWatchdog() {                     // 108 行
+  bootWatchdog = Timer(bootStageBudget, () {
+    bootFail(bootStage, '…');            // ← 引用 bootFail
+  });
+}
+…
+void bootFail(String stage, Object? e) { // 117 行才声明
+```
+
+Dart 对**局部函数**（声明在函数体内部）的规则是：它在整个外层函数体内可见，
+但**不能提前引用**。于是编译器报「找不到方法」。更要命的是：
+一旦 `bootFail` 这个声明被判无效，后面 6 处 `bootFail(...)` 调用**全部**跟着报错
+—— 所以错误列表看起来有 7 条，其实只有一个根因。
+
+**顶层函数和类方法不受此约束**（前向引用合法），所以项目里其它地方
+`_buildTheme()`、`_showMenu()` 之类的"后置声明"都没问题 —— 这也正是我一开始
+误判为「到处都错」的原因。
+
+### 10.3 修复
+
+把 `bootFail` 移到 `armWatchdog` / `enterStage` **之前**，并加注释说明顺序不可换。
+另外把 `runApp` 与 `booted = true` 的顺序调换：先摘看门狗再 `runApp`，
+避免首帧构建慢被误判成「初始化超时」。
+
+### 10.4 新增静态检查（tools/check.py 第 9 项）
+
+禁止「局部函数先用后声明」。**这类错误本该在写代码时就被抓出来**，
+但上次的静态检查完全没有覆盖语法层面。
+
+难点在于必须精确区分作用域，否则全是误报。我的前四版都错了，逐版记录：
+
+| 版本 | 做法 | 结果 |
+|---|---|---|
+| v1 | 只要文件中出现 `类型 名(` 就登记，任何更早的调用都算 | **112 处误报**（把类方法全算进去了） |
+| v2 | 声明深度 ≥ 2 才算局部函数 | 报 0 处 —— 但连**故意做坏的样本都不报**（深度基准错了，实际是 1），**假通过** |
+| v3 | 判「声明是否直接位于类体内」 | 真实仓库仍报 87 处（类方法体在深度 1，被当成局部函数） |
+| v4 | 用「外层 `{` 的下标」当作用域 id | 对 bug 样本返回 0 —— 因为调用点在**内层**闭包里（scope 151 vs 106），**又假通过** |
+| **v5（采用）** | 判「调用点是否落在声明所在的**外层函数体**范围内」 | ✔ |
+
+**验证方法（关键）**：准备 4 个正负样本逐一跑：
+
+```
+mixed2.dart（main 内 bootFail 后置）   → 1 处 ✔
+ok2.dart（正确顺序）                    → 0 处 ✔
+sibling.dart（类方法 + 函数内本地 cmp）  → 0 处 ✔
+top_fwd.dart（顶层函数前向引用）         → 0 处 ✔
+```
+
+然后把仓库里**真实的 `main.dart` 改回 bug 版本**跑：
+输出 `lib/main.dart: 第 110 行先调用了局部函数 bootFail()，但它第 119 行才声明`，
+且 `exit=1`；恢复修复后 `exit=0`。
+
+> 教训：**没被证伪过的检查等于没有。** 我这一轮写了 4 版检测器，前 3 版
+> 都会「安静地通过」，如果直接合进去，下次一模一样的问题还会漏过去。
+
+### 10.5 仍未验证的部分
+
+沙箱内没有 Flutter/Dart SDK，第 9 项检查只是**模式匹配**，不等于真正的类型检查。
+`flutter analyze` 仍可能发现别的问题（比如泛型推断、`const` 上下文）。
+本地请务必跑：
+
+```bash
+flutter analyze
+flutter build windows --debug
+```

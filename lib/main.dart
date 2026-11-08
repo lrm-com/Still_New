@@ -82,8 +82,9 @@ Future<void> main(List<String> args) async {
   // 全局未捕获异常一律落日志。GUI 子系统下 stderr 常被丢弃，
   // 「打开没反应、也没有报错」几乎都是异常没被记录。
   FlutterError.onError = (details) {
-    AppLog.write('[main] FlutterError: ${details.exceptionAsString()}\n'
-        '${details.informationCollector?.call().map((n) => n.toString()).join('\n') ?? ''}');
+    final info = details.informationCollector?.call();
+    final extra = info == null ? '' : info.map((n) => n.toString()).join('\n');
+    AppLog.write('[main] FlutterError: ${details.exceptionAsString()}\n$extra');
     FlutterError.presentError(details);
   };
   PlatformDispatcher.instance.onError = (e, st) {
@@ -102,6 +103,16 @@ Future<void> main(List<String> args) async {
   Timer? bootWatchdog;
   const bootStageBudget = Duration(seconds: 30);
 
+  // 注意顺序：Dart 不允许在声明前引用局部函数，bootFail 必须先于
+  // armWatchdog / enterStage 声明，否则 bootFail 会退化成「找不到方法」。
+  void bootFail(String stage, Object? error) {
+    if (booted) return;
+    booted = true;
+    bootWatchdog?.cancel();
+    AppLog.write('[main] 启动失败于 $stage: $error');
+    runApp(_BootFailureApp(stage: stage, error: error));
+  }
+
   void armWatchdog() {
     bootWatchdog?.cancel();
     bootWatchdog = Timer(bootStageBudget, () {
@@ -112,14 +123,6 @@ Future<void> main(List<String> args) async {
   void enterStage(String stage) {
     bootStage = stage;
     if (!booted) armWatchdog();
-  }
-
-  void bootFail(String stage, Object? error) {
-    if (booted) return;
-    booted = true;
-    bootWatchdog?.cancel();
-    AppLog.write('[main] 启动失败于 $stage: $error');
-    runApp(_BootFailureApp(stage: stage, error: error));
   }
 
   // 插件通道在个别 Windows/DPI 组合下会一直不返回 —— 每个关键 await 都加超时，
@@ -274,6 +277,10 @@ Future<void> main(List<String> args) async {
     AppLog.write('[main] 媒体控制失败，继续启动：$e');
   }
 
+  // 先摘掉看门狗再 runApp：一旦进入这一步，启动阶段就结束了，
+  // 之后的首帧构建慢不该被当成「初始化超时」弹错误页。
+  booted = true;
+  bootWatchdog?.cancel();
   runApp(
     MultiProvider(
       providers: [
@@ -287,8 +294,6 @@ Future<void> main(List<String> args) async {
       child: const StillApp(),
     ),
   );
-  booted = true;
-  bootWatchdog?.cancel();
 
   // 若上次会话或设置项开启了「默认开启桌面歌词」，在主界面挂载后自动拉起桌面歌词窗口
   if (settings.desktopLyricOpen) {

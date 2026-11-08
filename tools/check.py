@@ -369,3 +369,73 @@ if problems:
         print("  ✗", p)
     sys.exit(1)
 print("✓ 未发现 Positioned 被 RenderObjectWidget 包裹的错误")
+
+# ------------------------------- 9. 局部函数不能「先用后声明」
+# 真实事故（v1.1.0-dev.2 构建失败）：
+#     void armWatchdog() { bootFail(...); }   // 108 行
+#     void bootFail(...) { ... }              // 117 行
+#   -> error: Method not found: 'bootFail'
+#      error: Local variable 'bootFail' can't be referenced before it is declared.
+#
+# Dart 里**局部函数**（声明在函数体内部）在整个外层函数体内可见，但不能提前引用；
+# 而**顶层函数**与**类方法**顺序无关，前向引用合法。所以必须区分作用域。
+def _cb_pairs(src):
+    pairs, stack = {}, []
+    for i, ch in enumerate(src):
+        if ch == "{":
+            stack.append(i)
+        elif ch == "}":
+            if stack:
+                pairs[stack.pop()] = i
+    return pairs
+
+
+_OPENERS = re.compile(r"\b(?:class|mixin|extension)\s+\w+[^{};]*\{")
+_FN_DECL = re.compile(
+    r"^[ \t]*(?:@\w+[^\n]*\n[ \t]*)*"
+    r"(?:(?:Future|Stream)<[^>{}]*>|void|bool|int|double|num|String|Widget|"
+    r"Object\??|[A-Z]\w*(?:<[^>{}]*>)?\??|dynamic)"
+    r"\s+(?P<name>\w+)\s*\([^;{}]*\)\s*(?:async\s*\*?\s*)?\{", re.M)
+
+
+def check_local_function_order() -> None:
+    for path in DART_FILES:
+        src = strip_noise(path.read_text(encoding="utf-8"))
+        pairs = _cb_pairs(src)
+        class_opens = {m.end() - 1 for m in _OPENERS.finditer(src)}
+        for m in _FN_DECL.finditer(src):
+            name, pos, own_open = m.group("name"), m.start(), m.end() - 1
+            outer = [o for o, c in pairs.items() if o < pos < c and o != own_open]
+            if not outer:
+                continue                      # 顶层函数：前向引用合法
+            if outer[0] in class_opens:
+                continue                      # 类方法：顺序无关
+            scope_open = None
+            for o in outer:
+                if o not in class_opens:
+                    scope_open = o
+                    break
+            if scope_open is None:
+                continue
+            decl_line = src.count("\n", 0, pos) + 1
+            end = pairs.get(scope_open, len(src))
+            for cm in re.finditer(r"(?<![\w.])" + re.escape(name) + r"\s*\(", src[:pos]):
+                cp = cm.start()
+                if not (scope_open < cp < end):
+                    continue
+                use_line = src.count("\n", 0, cp) + 1
+                report(
+                    path,
+                    f"第 {use_line} 行先调用了局部函数 `{name}()`，但它第 {decl_line} 行才声明 "
+                    f"—— Dart 不允许局部函数先引用后声明（`Method not found`）",
+                )
+                break
+
+
+check_local_function_order()
+if problems:
+    print(f"\n发现 {len(problems)} 个问题：")
+    for p in problems:
+        print("  ✗", p)
+    sys.exit(1)
+print("✓ 未发现局部函数「先用后声明」")
