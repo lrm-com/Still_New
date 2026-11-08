@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../../audio/player_service.dart';
 import '../../services/settings_service.dart';
 import 'now_playing_controller.dart';
+import '../widgets/hud_visibility.dart';
 
 const Duration kCoverMoveDuration = Duration(milliseconds: 360);
 const Curve kCoverMoveCurve = Curves.easeOutCubic;
@@ -204,12 +205,14 @@ class _CoverLayerState extends State<CoverLayer>
           top: curRect.top,
           width: curRect.width,
           height: curRect.height,
-          child: GestureDetector(
-            // 与播放中一致：点击封面在“开/关全屏”之间切换。
-            // 空队列时这是关闭全屏的主要入口之一。
-            onTap: np.toggle,
+          child: HudVisibility(
+            visible: !np.isOpen || np.layout.takesFooterCoverSlot || np.hudVisible,
+            child: GestureDetector(
+            // Only the footer cover opens the overlay. Stage artwork is not a close button.
+            onTap: !np.isOpen || !np.layout.takesFooterCoverSlot ? np.open : null,
             child: MouseRegion(
-              cursor: SystemMouseCursors.click,
+              cursor: !np.isOpen || !np.layout.takesFooterCoverSlot
+                  ? SystemMouseCursors.click : SystemMouseCursors.basic,
               child: Container(
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(curRadius),
@@ -237,6 +240,7 @@ class _CoverLayerState extends State<CoverLayer>
                 ),
               ),
             ),
+          ),
           ),
         );
       },

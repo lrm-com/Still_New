@@ -73,6 +73,18 @@ enum SpectrumStyle {
   final IconData icon;
 }
 
+/// Baseline sizes are Flutter logical pixels, not raw WinUI font units.
+class FullscreenLyricDefaults {
+  static const fontSize = 48.0;
+  static const translationFontSize = 24.0;
+  static const fontWeight = 700;
+  static const scrollPosition = 0.5;
+  static const fontMin = 32;
+  static const fontMax = 96;
+  static const translationMin = 18;
+  static const translationMax = 72;
+}
+
 class SettingsService extends ChangeNotifier {
   SettingsService._(this._prefs);
   final SharedPreferences _prefs;
@@ -170,17 +182,17 @@ class SettingsService extends ChangeNotifier {
   set lyricSideOffset(double v) => _set('lyricSideOffset', v);
 
   /// 当前行在视口中的垂直位置 0..1
-  double get lyricScrollPosition => _prefs.getDouble('lyricScrollPosition') ?? 0.24;
+  double get lyricScrollPosition => _prefs.getDouble('lyricScrollPosition') ?? FullscreenLyricDefaults.scrollPosition;
   set lyricScrollPosition(double v) => _set('lyricScrollPosition', v);
 
-  double get lyricFontSize => _prefs.getDouble('lyricFontSize') ?? 34;
+  double get lyricFontSize => _prefs.getDouble('lyricFontSize') ?? FullscreenLyricDefaults.fontSize;
   set lyricFontSize(double v) => _set('lyricFontSize', v);
 
   double get lyricTranslationFontSize =>
-      _prefs.getDouble('lyricTranslationFontSize') ?? 20;
+      _prefs.getDouble('lyricTranslationFontSize') ?? FullscreenLyricDefaults.translationFontSize;
   set lyricTranslationFontSize(double v) => _set('lyricTranslationFontSize', v);
 
-  int get lyricFontWeight => _prefs.getInt('lyricFontWeight') ?? 800;
+  int get lyricFontWeight => _prefs.getInt('lyricFontWeight') ?? FullscreenLyricDefaults.fontWeight;
   set lyricFontWeight(int v) => _set('lyricFontWeight', v);
 
   bool get lyricAutoScale => _prefs.getBool('lyricAutoScale') ?? true;
@@ -321,10 +333,10 @@ class SettingsService extends ChangeNotifier {
       ..setBool('translationPreference', true)
       ..setInt('lyricPosition', LyricPosition.left.index)
       ..setDouble('lyricSideOffset', 0)
-      ..setDouble('lyricScrollPosition', 0.24)
-      ..setDouble('lyricFontSize', 34)
-      ..setDouble('lyricTranslationFontSize', 20)
-      ..setInt('lyricFontWeight', 800)
+      ..setDouble('lyricScrollPosition', FullscreenLyricDefaults.scrollPosition)
+      ..setDouble('lyricFontSize', FullscreenLyricDefaults.fontSize)
+      ..setDouble('lyricTranslationFontSize', FullscreenLyricDefaults.translationFontSize)
+      ..setInt('lyricFontWeight', FullscreenLyricDefaults.fontWeight)
       ..setBool('lyricAutoScale', true)
       ..setBool('lyricAutoBlur', false)
       ..setBool('lyricFadeEffect', true)

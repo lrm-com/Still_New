@@ -10,36 +10,19 @@ import '../now_playing/cover_layer.dart';
 import '../now_playing/now_playing_controller.dart';
 import '../../audio/audio_engine.dart' show kEqPresets;
 import 'popover.dart';
+import 'hud_visibility.dart';
 import 'queue_panel.dart';
 import 'slider_marks.dart';
 import 'still_slider.dart';
 import 'spectrum.dart';
 import 'song_tile.dart' show formatDuration;
 
-/// Track that bleeds to the viewport edges — original uses `left:0 right:0`.
-class _EdgeTrackShape extends RoundedRectSliderTrackShape {
-  @override
-  Rect getPreferredRect({
-    required RenderBox parentBox,
-    Offset offset = Offset.zero,
-    required SliderThemeData sliderTheme,
-    bool isEnabled = false,
-    bool isDiscrete = false,
-  }) {
-    final trackHeight = sliderTheme.trackHeight ?? 3;
-    final trackLeft = offset.dx;
-    final trackTop = offset.dy + (parentBox.size.height - trackHeight) / 2;
-    final trackWidth = parentBox.size.width;
-    return Rect.fromLTWH(trackLeft, trackTop, trackWidth, trackHeight);
-  }
-}
-
 const double kBottomBarHeight = 94;
 
 /// 底栏播放控制条。
 ///
 /// **全局唯一实例**：全屏歌词是覆盖层，底栏始终是同一个 widget，不会重建；
-/// 全屏时仅随 HUD 淡入淡出。封面不画在这里，而是由根 Stack 上的 [CoverLayer]
+/// 全屏时整条随 HUD 淡入淡出。封面不画在这里，而是由根 Stack 上的 [CoverLayer]
 /// 绘制，这里只留一个固定 56px 的占位。
 class BottomBar extends StatelessWidget {
   const BottomBar({super.key});
@@ -48,7 +31,7 @@ class BottomBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    // 分层 HUD：进度/中部控制/右侧工具随 HUD 淡出，信息区常驻可点（无歌也能开全屏）
+    // 整个底栏（含背景、信息区和窄窗口控制）使用同一 HUD 可见性。
     final hudVisible = context.select<NowPlayingController, bool>((c) => c.hudVisible);
     final isOpen = context.select<NowPlayingController, bool>((c) => c.isOpen);
     final hudActive = !isOpen || hudVisible;
@@ -59,7 +42,9 @@ class BottomBar extends StatelessWidget {
       final compact = width < 900;
       final tiny = width < 520;
       final infoWidth = width < 760 ? 140.0 : (compact ? 220.0 : 310.0);
-      return Container(
+      return HudVisibility(
+        visible: hudActive,
+        child: Container(
         height: kBottomBarHeight,
         decoration: BoxDecoration(
           color: scheme.surfaceContainer,
@@ -69,14 +54,7 @@ class BottomBar extends StatelessWidget {
         ),
         child: Column(
           children: [
-            AnimatedOpacity(
-              duration: const Duration(milliseconds: 220),
-              opacity: hudActive ? 1 : 0,
-              child: IgnorePointer(
-                ignoring: !hudActive,
-                child: const _FooterProgress(),
-              ),
-            ),
+            const _FooterProgress(),
             Expanded(
               child: Padding(
                 padding: EdgeInsets.fromLTRB(compact ? 8 : 14, 0, compact ? 8 : 14, 6),
@@ -94,14 +72,7 @@ class BottomBar extends StatelessWidget {
                           Positioned.fill(
                             child: Align(
                               alignment: Alignment.center,
-                              child: AnimatedOpacity(
-                                duration: const Duration(milliseconds: 220),
-                                opacity: hudActive ? 1 : 0,
-                                child: IgnorePointer(
-                                  ignoring: !hudActive,
-                                  child: _TransportCluster(compact: compact),
-                                ),
-                              ),
+                              child: _TransportCluster(compact: compact),
                             ),
                           ),
                           Positioned(
@@ -115,20 +86,14 @@ class BottomBar extends StatelessWidget {
                               right: 0,
                               top: 0,
                               bottom: 0,
-                              child: AnimatedOpacity(
-                                duration: const Duration(milliseconds: 220),
-                                opacity: hudActive ? 1 : 0,
-                                child: IgnorePointer(
-                                  ignoring: !hudActive,
-                                  child: const _FooterTools(),
-                                ),
-                              ),
+                              child: const _FooterTools(),
                             ),
                         ],
                       ),
               ),
             ),
           ],
+        ),
         ),
       );
     });
@@ -144,7 +109,6 @@ class _FooterProgress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final player = context.read<PlayerService>();
-    final scheme = Theme.of(context).colorScheme;
     final hasSong = context.select<PlayerService, bool>((p) => p.current != null);
     final duration = context.select<PlayerService, Duration>((p) => p.duration);
     return SizedBox(
@@ -152,24 +116,11 @@ class _FooterProgress extends StatelessWidget {
       width: double.infinity,
       child: ValueListenableBuilder<double>(
         valueListenable: player.progressNotifier,
-        builder: (_, progress, __) => SliderTheme(
-          data: SliderTheme.of(context).copyWith(
-            trackHeight: 3,
-            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 0),
-            overlayShape: const RoundSliderOverlayShape(overlayRadius: 0),
-            activeTrackColor: scheme.primary,
-            inactiveTrackColor: scheme.outlineVariant.withOpacity(0.38),
-            thumbColor: Colors.transparent,
-            overlayColor: Colors.transparent,
-            trackShape: _EdgeTrackShape(),
-            showValueIndicator: ShowValueIndicator.never,
-          ),
-          child: Slider(
-            value: progress.clamp(0.0, 1.0).toDouble(),
-            min: 0,
-            max: 1,
-            onChanged: hasSong ? (v) => player.seek(duration * v) : null,
-          ),
+        builder: (_, progress, __) => StillSlider(
+          compact: true, showThumb: false,
+          value: progress.clamp(0.0, 1.0).toDouble(),
+          label: formatDuration(duration * progress),
+          onChanged: hasSong ? (v) => player.seek(duration * v) : null,
         ),
       ),
     );
@@ -207,7 +158,7 @@ class _FooterInfoArea extends StatelessWidget {
               right: 0,
               top: 0,
               bottom: 0,
-              child: child,
+              child: child!,
             ),
             child: song == null
                 ? _IdleInfoButton(

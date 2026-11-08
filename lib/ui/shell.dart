@@ -6,6 +6,9 @@ import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../audio/player_service.dart';
+import 'widgets/playback_shortcuts.dart';
+
 import '../main.dart' show kAppName, kAppVersion;
 import '../models/models.dart';
 import '../services/library_service.dart';
@@ -97,8 +100,8 @@ class _AppShellState extends State<AppShell> {
     final scheme = Theme.of(context).colorScheme;
     final np = context.watch<NowPlayingController>();
 
-    return CallbackShortcuts(
-      bindings: const {},
+    return PlaybackShortcuts(
+      onToggle: () { context.read<PlayerService>().toggle(); },
       child: Focus(
         autofocus: true,
         child: Scaffold(
@@ -107,10 +110,14 @@ class _AppShellState extends State<AppShell> {
       body: LayoutBuilder(
         builder: (context, constraints) {
           np.syncShellSize(constraints.biggest);
-          return Stack(
+          return MouseRegion(
+            onHover: (_) { if (np.isOpen) np.revealHud(); },
+            child: Stack(
             children: [
+          // Key each persistent layer: conditional overlays must not replace its State.
           // ---------- 1. 主内容（侧栏 + 内容区，支持拖拽导入） ----------
           Positioned.fill(
+            key: const ValueKey('shell-content'),
             bottom: kBottomBarHeight,
             child: DropTarget(
               onDragEntered: (_) => setState(() => _dragging = true),
@@ -118,7 +125,10 @@ class _AppShellState extends State<AppShell> {
               onDragDone: _onDrop,
               child: Column(
               children: [
-                const _TitleBar(),
+                if (np.isOpen)
+                  const SizedBox(height: 44)
+                else
+                  const _TitleBar(),
                 Expanded(
                   child: Row(
                     children: [
@@ -195,6 +205,7 @@ class _AppShellState extends State<AppShell> {
           // ---------- 2. 全屏歌词覆盖层（在底栏之下） ----------
           if (np.isOpen)
             Positioned.fill(
+              key: const ValueKey('fullscreen-lyrics'),
               bottom: 0,
               child: TweenAnimationBuilder<double>(
                 duration: kCoverMoveDuration,
@@ -211,9 +222,9 @@ class _AppShellState extends State<AppShell> {
               ),
             ),
 
-          // ---------- 3. 底栏：分层 HUD——进度/传输/工具随 HUD 淡出，信息区常驻可点
-          // 之前整条隐掉导致 HUD 藏时点不开全屏；现整条常驻，分层逻辑在 BottomBar 内
+          // ---------- 3. 常驻底栏：整体跟随 HUD 淡入淡出，不销毁状态
           const Positioned(
+            key: ValueKey('shell-footer'),
             left: 0,
             right: 0,
             bottom: 0,
@@ -221,13 +232,9 @@ class _AppShellState extends State<AppShell> {
           ),
 
           // ---------- 4. 共享封面（四个落点之间位移） ----------
-          const CoverLayer(),
-          if (np.isOpen)
-            Positioned(
-              top: 0, left: 0, right: 0,
-              child: ColoredBox(color: scheme.surface, child: const _TitleBar()),
-            ),
+          const CoverLayer(key: ValueKey('shared-cover')),
             ],
+            ),
           );
         },
       ),
@@ -313,11 +320,10 @@ class _TitleBar extends StatelessWidget {
             ValueListenableBuilder<bool>(
               valueListenable: AppNav.canGoBack,
               builder: (context, canPop, _) {
-                final np = context.watch<NowPlayingController>();
                 return IconButton(
                   tooltip: '返回',
                   icon: const Icon(Icons.arrow_back_rounded),
-                  onPressed: np.isOpen ? np.close : canPop ? AppNav.pop : null,
+                  onPressed: canPop ? AppNav.pop : null,
                 );
               },
             ),

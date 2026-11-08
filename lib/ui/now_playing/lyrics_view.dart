@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 
 import '../../audio/player_service.dart';
 import '../../models/models.dart';
+import '../../core/lyric_clock.dart';
 import '../../services/settings_service.dart';
 import '../widgets/karaoke_text.dart';
 
@@ -44,14 +45,12 @@ class _LyricsViewState extends State<LyricsView>
   String _lyricsId = '';
 
   late final Ticker _ticker;
-  final Stopwatch _watch = Stopwatch();
+  final LyricClock _timeline = LyricClock();
   final ValueNotifier<Duration> _clock = ValueNotifier<Duration>(Duration.zero);
 
   PlayerService? _player;
   LyricSource _lyrics = LyricSource.none;
   int _activeIndex = -1;
-  int _baseMs = 0;
-  int _lastMs = 0;
   int _offsetMs = 0;
   double _rate = 1.0;
   bool _playing = false;
@@ -76,7 +75,7 @@ class _LyricsViewState extends State<LyricsView>
       _player?.positionNotifier.removeListener(_onPlayerPosition);
       _player = p;
       _player!.positionNotifier.addListener(_onPlayerPosition);
-      _reanchor(p.position, forceSnap: true);
+      _reanchor(p.position, forceSnap: true, duringBuild: true);
     }
   }
 
@@ -96,25 +95,23 @@ class _LyricsViewState extends State<LyricsView>
     _reanchor(p.position);
   }
 
-  void _reanchor(Duration rawPos, {bool forceSnap = false}) {
-    final incoming = rawPos.inMilliseconds + _offsetMs;
-    final drift = (incoming - _lastMs).abs();
-    _baseMs = incoming;
-    _watch
-      ..reset()
-      ..start();
-    if (!_playing) _watch.stop();
-
-    final nextMs = (forceSnap || !_playing || drift > 240)
-        ? incoming
-        : math.max(_lastMs, incoming);
-    _lastMs = nextMs;
-    _clock.value = Duration(milliseconds: nextMs);
+  void _reanchor(Duration rawPos, {bool forceSnap = false, bool duringBuild = false}) {
+    _timeline.sync(positionMs: rawPos.inMilliseconds + _offsetMs,
+        playing: _playing, rate: _rate, force: forceSnap);
+    final position = Duration(milliseconds: _timeline.positionMs);
+    if (!duringBuild) _clock.value = position;
+    else {
+      // Publish only after this layout/build pass; coalesced to the latest clock.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _clock.value = Duration(milliseconds: _timeline.positionMs);
+      });
+    }
 
     if (_lyrics.synced && _lyrics.lines.isNotEmpty) {
-      final idx = _lyrics.indexAt(_clock.value);
+      final idx = _lyrics.indexAt(position);
       if (idx != _activeIndex && mounted) {
-        setState(() => _activeIndex = idx);
+        if (duringBuild) _activeIndex = idx;
+        else setState(() => _activeIndex = idx);
       }
     }
   }
@@ -122,20 +119,16 @@ class _LyricsViewState extends State<LyricsView>
   void _syncTickerState() {
     final shouldTick = _playing && _lyrics.synced && _lyrics.lines.isNotEmpty;
     if (shouldTick) {
-      if (!_watch.isRunning) _watch.start();
       if (!_ticker.isActive) _ticker.start();
     } else {
       if (_ticker.isActive) _ticker.stop();
-      if (_watch.isRunning) _watch.stop();
     }
   }
 
   void _onTick(Duration _) {
     if (!_playing || !_lyrics.synced || _lyrics.lines.isEmpty) return;
-    final elapsedMs = (_watch.elapsedMicroseconds * _rate / 1000).round();
-    final ms = _baseMs + elapsedMs;
-    if (ms == _lastMs) return;
-    _lastMs = ms;
+    final ms = _timeline.positionMs;
+    if (ms == _clock.value.inMilliseconds) return;
     final curDur = Duration(milliseconds: ms);
 
     final idx = _lyrics.indexAt(curDur);
@@ -211,7 +204,11 @@ class _LyricsViewState extends State<LyricsView>
   int _lastScrolledIndex = -2;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, viewport) => _buildLyrics(context, viewport),
+  );
+
+  Widget _buildLyrics(BuildContext context, BoxConstraints viewport) {
     final player = context.watch<PlayerService>();
     final settings = context.watch<SettingsService>();
     final theme = Theme.of(context);
@@ -229,7 +226,7 @@ class _LyricsViewState extends State<LyricsView>
     _wordAnimEnabled = settings.lyricWordAnimation == LyricWordAnimation.auto;
 
     if (offsetChanged || rateChanged || playingChanged || sourceChanged) {
-      _reanchor(player.position, forceSnap: offsetChanged || sourceChanged);
+      _reanchor(player.position, forceSnap: offsetChanged || sourceChanged, duringBuild: true);
     }
     _syncTickerState();
 
@@ -275,9 +272,9 @@ class _LyricsViewState extends State<LyricsView>
     }
 
     final size = MediaQuery.sizeOf(context);
-    final vh = size.height;
+    final vh = viewport.hasBoundedHeight ? viewport.maxHeight : size.height;
     final scale =
-        settings.lyricAutoScale ? (vh / 1080).clamp(0.72, 1.18) : 1.0;
+        settings.lyricAutoScale ? (vh / 800).clamp(0.72, 1.18) : 1.0;
     final activeFontSize = (widget.fontSize ?? settings.lyricFontSize) * scale;
     final inactiveFontSize = activeFontSize * 0.8;
     final baseFontSize =
@@ -287,7 +284,7 @@ class _LyricsViewState extends State<LyricsView>
             ? activeFontSize / inactiveFontSize
             : 1.0;
     final translationActive = settings.lyricTranslationFontSize * scale;
-    final translationBase = translationActive * 0.86;
+    final translationBase = translationActive;
     final showTranslation = player.translationEnabled;
 
     final align = switch (settings.lyricPosition) {
@@ -300,11 +297,11 @@ class _LyricsViewState extends State<LyricsView>
       LyricPosition.center => TextAlign.center,
       LyricPosition.right => TextAlign.end,
     };
-    final sidePad = widget.maxWidth * (settings.lyricSideOffset / 100);
+    final sidePad = math.min(widget.maxWidth, viewport.hasBoundedWidth ? viewport.maxWidth : size.width) * (settings.lyricSideOffset / 100);
 
     final topSpacer = widget.compact
         ? 80.0
-        : (vh * alignment * 0.72).clamp(120.0, 420.0);
+        : (vh * alignment).clamp(0.0, vh);
     final bottomSpacer = widget.compact
         ? 100.0
         : (vh * (1.0 - alignment) * 0.78).clamp(160.0, 520.0);
@@ -498,10 +495,10 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
               fontSize: layoutFontSize,
               weight: weight,
               played: scheme.onSurface,
-              pending: scheme.onSurface.withOpacity(0.38),
+              pending: scheme.onSurface.withOpacity(0.30),
               align: widget.textAlign,
               glow: true,
-              preRoll: true,
+              preRoll: false,
             ),
           ),
         ),
@@ -513,22 +510,39 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
         style: TextStyle(
           fontSize: layoutFontSize,
           fontWeight: weight,
-          height: 1.18,
+          height: 1.26,
           color: scheme.onSurface,
           letterSpacing: 0.2,
         ),
       );
     }
 
-    final estLines = (widget.line.text.length / 22).ceil().clamp(1, 6);
-    final rowMinH = layoutFontSize * 1.15 * estLines + 18;
+    final rowMinH = layoutFontSize * 1.26;
 
     // 固定模糊半径（对齐原项目 `blur-[0.8px]`）：非当前行在换行时模糊半径不变，
     // 从而保留 RepaintBoundary 位图缓存，避免整屏每行重新高斯模糊。
 
     Widget rowContent = LayoutBuilder(
       builder: (ctx, c) {
-        final bubbleMaxW = c.maxWidth * 0.78;
+        // Measure content without intrinsic layout: KaraokeText contains a
+        // LayoutBuilder, which cannot answer intrinsic-width queries.
+        final textMax = math.max(1.0, c.maxWidth / math.max(1.0, widget.activeScale) - 24);
+        double measure(String text, double size, FontWeight fontWeight) {
+          final painter = TextPainter(text: TextSpan(text: text,
+              style: TextStyle(fontSize: size, fontWeight: fontWeight,
+                height: 1.26, letterSpacing: 0.2)),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context))..layout(maxWidth: textMax);
+          final width = painter.width;
+          painter.dispose();
+          return width;
+        }
+        final originalWidth = measure(widget.line.text.isEmpty ? '♪' : widget.line.text,
+            layoutFontSize, weight);
+        final translatedWidth = showTran
+            ? measure(widget.line.translation!, widget.translationBase, FontWeight.w600) : 0.0;
+        final bubbleMaxW = (math.max(originalWidth, translatedWidth) + 24)
+            .clamp(0.0, c.maxWidth).toDouble();
         Widget content = AnimatedOpacity(
           opacity: targetOpacity,
           duration: const Duration(milliseconds: 420),
@@ -547,7 +561,7 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
               ),
               child: Padding(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    EdgeInsets.symmetric(horizontal: 12, vertical: layoutFontSize * 0.25),
                 child: Column(
                   crossAxisAlignment: widget.align,
                   mainAxisSize: MainAxisSize.min,
@@ -567,7 +581,7 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
                           duration: const Duration(milliseconds: 240),
                           opacity: showTran ? 1 : 0,
                           child: Padding(
-                            padding: const EdgeInsets.only(top: 6),
+                            padding: EdgeInsets.only(top: layoutFontSize * 0.1),
                             child: Text(
                               widget.line.translation ?? '',
                               textAlign: widget.textAlign,
@@ -576,7 +590,7 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
                                 fontWeight: FontWeight.w600,
                                 height: 1.26,
                                 color: scheme.onSurface
-                                    .withOpacity(active ? 0.72 : 0.62),
+                                    .withOpacity(0.60),
                               ),
                             ),
                           ),
@@ -599,7 +613,8 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
             child: content,
           );
         }
-        return content;
+        return Align(alignment: origin, widthFactor: 1,
+          child: SizedBox(width: bubbleMaxW, child: content));
       },
     );
 

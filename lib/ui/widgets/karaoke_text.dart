@@ -8,7 +8,7 @@ import '../../services/settings_service.dart';
 /// 逐字（卡拉OK）渲染参数 —— 全屏歌词与桌面歌词共用同一套引擎。
 ///
 /// 对齐 SPlayer 逐字渲染算法：
-/// * 行索引和词进度都提前 300ms；
+/// * 默认严格使用歌词时间戳，不隐式提前逐字进度；
 /// * 已唱/未唱按词做硬边扫动（不做逐词 `ShaderMask`/羽化）；
 /// * 桌面歌词单行不折行，词之间保留 5vh 间距；
 /// * 用 [CustomPainter] 一次布局、逐帧只重绘，不再每帧重建 N 个 `Text`。
@@ -28,7 +28,7 @@ class KaraokeSpec {
     this.lift = 0,
     this.scale = 1,
     this.sweep = true,
-    this.preRoll = true,
+    this.preRoll = false,
     this.singleLine = false,
     this.enabled = true,
     this.wordGap = 0,
@@ -58,7 +58,7 @@ class KaraokeSpec {
   /// true = 字内渐变扫动；false = 整词二值切换
   final bool sweep;
 
-  /// SPlayer 同款 300ms 提前量
+  /// 显式兼容提前量；正常播放默认关闭，不能替代用户歌词偏移。
   final bool preRoll;
 
   /// true = 单行水平排布不换行（桌面歌词 `nowrap` 模式）
@@ -123,7 +123,7 @@ class KaraokeSpec {
         align: align,
         glow: true,
         sweep: true,
-        preRoll: true,
+        preRoll: false,
         enabled: s.lyricWordAnimation == LyricWordAnimation.auto,
       );
 
@@ -143,7 +143,7 @@ class KaraokeSpec {
         lift: 0,
         scale: 1,
         sweep: true,
-        preRoll: true,
+        preRoll: false,
         singleLine: true,
         enabled: s.desktopLyricWordByWord,
         wordGap: wordGap,
@@ -164,7 +164,7 @@ double computeWordSweepProgress({
   required int lineStartMs,
   required int currentMs,
   bool sweep = true,
-  bool preRoll = true,
+  bool preRoll = false,
 }) {
   if (!sweep) return currentMs >= wordStartMs ? 1.0 : 0.0;
   final rawDur = wordEndMs - wordStartMs;
