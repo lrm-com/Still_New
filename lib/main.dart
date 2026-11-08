@@ -27,7 +27,7 @@ import 'services/system_accent.dart';
 import 'ui/now_playing/now_playing_controller.dart';
 
 const String kAppName = 'Still';
-const String kAppVersion = '1.1.0-dev.2';
+const String kAppVersion = '1.1.0-dev.3';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();

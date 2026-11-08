@@ -16,7 +16,7 @@ import '../widgets/color_picker_dialog.dart';
 import '../widgets/still_slider.dart';
 import 'page_header.dart';
 
-/// 设置页：左侧 180px 标签栏 + 右侧内容（对齐原项目 settingsTab 布局）
+/// 设置页：Material 3 导航栏 + 右侧内容。
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
 
@@ -29,10 +29,10 @@ class _SettingsPageState extends State<SettingsPage> {
 
   // 原项目设置页仅三个分页（个性化 / 歌词设置 / 关于）；「音频」为
   // 用户额外要求的 EQ / 频谱设置，属有意新增。
-  // 视觉对齐参考截图：图标在上、文字在下的竖向 rail，选中态胶囊只包图标。
+  // 对齐 Still_NEXT 的 NavigationRail；额外保留音频分类。
   static const List<_SettingsTab> _tabs = [
     _SettingsTab('个性化', Icons.palette_outlined),
-    _SettingsTab('歌词', Icons.queue_music_rounded),
+    _SettingsTab('歌词', Icons.lyrics_outlined),
     _SettingsTab('音频', Icons.graphic_eq_rounded),
     _SettingsTab('关于', Icons.info_outline_rounded),
   ];
@@ -59,9 +59,10 @@ class _SettingsPageState extends State<SettingsPage> {
                   onSelected: (i) => setState(() => _tab = i),
                 ),
               ),
+              const VerticalDivider(width: 1),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 32, 28),
+                  padding: const EdgeInsets.fromLTRB(24, 0, 32, 28),
                   children: _content(context, settings, library, player, theme),
                 ),
               ),
@@ -299,7 +300,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           _SettingsRow(
             title: '悬停背景不透明度',
-            desc: '解锁后鼠标悬停/移动时出现的淡背景深浅；鼠标静止 1 秒或离开后淡出',
+            desc: '解锁后鼠标悬停时显示淡背景，鼠标离开后淡出',
             control: SizedBox(
               width: 220,
               child: StillSlider(
@@ -660,107 +661,24 @@ class _SettingsTab {
   final IconData icon;
 }
 
-/// 设置页左侧分栏（对齐截图）：深色圆角竖排 rail，图标在上、文字在下，
-/// 选中态只给图标套一个胶囊。
+/// Still_NEXT uses the Material 3 NavigationRail rather than a wide card.
 class _SettingsRail extends StatelessWidget {
-  const _SettingsRail({
-    required this.tabs,
-    required this.index,
-    required this.onSelected,
-  });
+  const _SettingsRail({required this.tabs, required this.index, required this.onSelected});
 
   final List<_SettingsTab> tabs;
   final int index;
   final ValueChanged<int> onSelected;
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      width: 180,
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHigh.withOpacity(0.6),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < tabs.length; i++)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: _SettingsRailItem(
-                tab: tabs[i],
-                selected: index == i,
-                onTap: () => onSelected(i),
-              ),
-            ),
+  Widget build(BuildContext context) => NavigationRail(
+        selectedIndex: index,
+        onDestinationSelected: onSelected,
+        labelType: NavigationRailLabelType.all,
+        destinations: [
+          for (final tab in tabs)
+            NavigationRailDestination(icon: Icon(tab.icon), label: Text(tab.label)),
         ],
-      ),
-    );
-  }
-}
-
-class _SettingsRailItem extends StatelessWidget {
-  const _SettingsRailItem({
-    required this.tab,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final _SettingsTab tab;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final fg = selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant;
-    return SizedBox(
-      width: 76,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  curve: Curves.easeOut,
-                  width: 68,
-                  height: 56,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: selected ? scheme.secondaryContainer : Colors.transparent,
-                    borderRadius: BorderRadius.circular(18),
-                    border: selected
-                        ? Border.all(color: scheme.primary.withOpacity(0.18))
-                        : null,
-                  ),
-                  child: Icon(tab.icon, size: 26, color: fg),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  tab.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: fg,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+      );
 }
 
 class _Section extends StatelessWidget {

@@ -28,6 +28,7 @@ class FullscreenLyrics extends StatelessWidget {
     final settings = context.watch<SettingsService>();
     final player = context.watch<PlayerService>();
     final size = MediaQuery.sizeOf(context);
+    final scheme = Theme.of(context).colorScheme;
     final song = player.current;
 
     // 舞台几何由 NowPlayingController 直接按窗口尺寸计算，不再 post-frame 测量。
@@ -36,7 +37,7 @@ class FullscreenLyrics extends StatelessWidget {
     final quickActions = <Widget>[
       _LyricSourceButton(player: player),
       _HudButton(
-        label: '译',
+        icon: Icons.translate,
         tooltip: player.hasTranslation
             ? (player.translationEnabled ? '关闭翻译' : '显示翻译')
             : '当前歌词源没有翻译',
@@ -45,19 +46,19 @@ class FullscreenLyrics extends StatelessWidget {
         onTap: player.toggleTranslation,
       ),
       _HudButton(
-        icon: Icons.copy_rounded,
+        icon: Icons.copy,
         tooltip: '复制歌词',
         disabled: !player.hasLyrics,
         onTap: () => showLyricCopyDialog(context),
       ),
       _HudButton(
-        icon: Icons.schedule_rounded,
+        icon: Icons.timer_outlined,
         tooltip: '歌词偏移',
         active: settings.lyricOffsetMs != 0,
         onTap: () => showLyricOffsetDialog(context),
       ),
       _HudButton(
-        icon: Icons.settings_rounded,
+        icon: Icons.tune,
         tooltip: '歌词设置',
         onTap: () => _showLyricSettings(context),
       ),
@@ -108,11 +109,15 @@ class FullscreenLyrics extends StatelessWidget {
                   opacity: settings.lyricsLayout == LyricsLayout.cover ? 0 : 1,
                   child: IgnorePointer(
                     ignoring: settings.lyricsLayout == LyricsLayout.cover,
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 180),
-                      child: LyricsView(
-                        key: ValueKey(song?.path ?? 'no-song'),
-                        maxWidth: 860,
+                    child: TickerMode(
+                      enabled: settings.lyricsLayout != LyricsLayout.cover,
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 180),
+                        child: LyricsView(
+                          key: ValueKey(song?.path ?? 'no-song'),
+                          maxWidth: 860,
+                          enabled: settings.lyricsLayout != LyricsLayout.cover,
+                        ),
                       ),
                     ),
                   ),
@@ -164,15 +169,25 @@ class FullscreenLyrics extends StatelessWidget {
                     child: Row(
                       children: [
                         const Spacer(),
-                        for (final l in LyricsLayout.values) ...[
-                          _HudButton(
-                            icon: l.icon,
-                            tooltip: l.label,
-                            active: settings.lyricsLayout == l,
-                            onTap: () => np.setLayout(l),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: scheme.onSurface.withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(10),
                           ),
-                          const SizedBox(width: 6),
-                        ],
+                          child: Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              for (final l in LyricsLayout.values)
+                                _HudButton(
+                                  icon: l.icon,
+                                  tooltip: l.label,
+                                  active: settings.lyricsLayout == l,
+                                  mode: true,
+                                  onTap: () => np.setLayout(l),
+                                ),
+                            ]),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -209,10 +224,10 @@ class FullscreenLyrics extends StatelessWidget {
             Positioned(
               left: compactHud ? 8 : null,
               right: compactHud ? 8 : 16,
-              top: compactHud ? null : 0,
+              top: compactHud ? null : 80,
               bottom: compactHud ? kFooterHeight + 118 : kFooterHeight,
               child: Align(
-                alignment: compactHud ? Alignment.bottomCenter : Alignment.centerRight,
+                alignment: compactHud ? Alignment.bottomCenter : Alignment.topRight,
                 child: AnimatedOpacity(
                   duration: const Duration(milliseconds: 220),
                   opacity: hud ? 1 : 0,
@@ -244,14 +259,23 @@ class FullscreenLyrics extends StatelessWidget {
                               ),
                             ),
                           )
-                        : Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              for (final action in quickActions) ...[
-                                action,
-                                const SizedBox(height: 12),
-                              ],
-                            ],
+                        : DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: scheme.onSurface.withOpacity(0.1),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(8),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  for (var i = 0; i < quickActions.length; i++) ...[
+                                    if (i > 0) const SizedBox(height: 8),
+                                    quickActions[i],
+                                  ],
+                                ],
+                              ),
+                            ),
                           ),
                   ),
                 ),
@@ -466,22 +490,20 @@ class _Link extends StatelessWidget {
 
 class _HudButton extends StatelessWidget {
   const _HudButton({
-    this.icon,
-    this.label,
+    required this.icon,
     required this.onTap,
     this.tooltip,
     this.active = false,
     this.disabled = false,
-  }) : assert(icon != null || label != null);
+    this.mode = false,
+  });
 
-  final IconData? icon;
-
-  /// 文字按钮（原项目的「源」「译」就是字，不是图标）
-  final String? label;
+  final IconData icon;
   final VoidCallback onTap;
   final String? tooltip;
   final bool active;
   final bool disabled;
+  final bool mode;
 
   @override
   Widget build(BuildContext context) {
@@ -491,33 +513,18 @@ class _HudButton extends StatelessWidget {
       child: Opacity(
         opacity: disabled ? 0.35 : 1,
         child: Material(
-          color: scheme.surface.withOpacity(0.28),
-          shape: CircleBorder(
-            side: BorderSide(
-              color: active ? scheme.primary : scheme.onSurface.withOpacity(0.25),
-              width: active ? 2 : 1,
-            ),
-          ),
+          color: mode
+              ? (active ? scheme.onSurface.withOpacity(0.2) : Colors.transparent)
+              : (active ? scheme.primary.withOpacity(0.3) : scheme.onSurface.withOpacity(0.1)),
+          borderRadius: BorderRadius.circular(mode ? 8 : 10),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: disabled ? null : onTap,
             child: SizedBox(
-              width: 38,
-              height: 38,
-              child: icon != null
-                  ? Icon(icon,
-                      size: 19,
-                      color: active ? scheme.primary : scheme.onSurface)
-                  : Center(
-                      child: Text(
-                        label!,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: active ? scheme.primary : scheme.onSurface,
-                        ),
-                      ),
-                    ),
+              width: mode ? 36 : 40,
+              height: mode ? 36 : 40,
+              child: Icon(icon, size: 20,
+                  color: !mode && active ? scheme.primary : scheme.onSurface),
             ),
           ),
         ),
@@ -532,7 +539,7 @@ String _lyricSyncLabel(LyricSource source) {
   return '逐行同步';
 }
 
-/// 歌词源切换（本地 LRC / TLRC / TXT / 内嵌）：文字「源」按钮 + 左侧弹出菜单
+/// 歌词源切换（本地 LRC / TLRC / TXT / 内嵌）：图标按钮 + 左侧弹出菜单
 class _LyricSourceButton extends StatefulWidget {
   const _LyricSourceButton({required this.player});
   final PlayerService player;
@@ -549,7 +556,7 @@ class _LyricSourceButtonState extends State<_LyricSourceButton> {
     final sources = widget.player.lyricSources;
     return Builder(builder: (btnCtx) {
       return _HudButton(
-        label: '源',
+        icon: Icons.layers_outlined,
         tooltip: sources.isEmpty
             ? '没有歌词源'
             : '当前歌词源：${widget.player.lyrics.label} · ${_lyricSyncLabel(widget.player.lyrics)}',

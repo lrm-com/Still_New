@@ -5,7 +5,6 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
-import 'package:flutter/scheduler.dart';
 import 'package:provider/provider.dart';
 
 import '../../audio/player_service.dart';
@@ -13,10 +12,10 @@ import '../../models/models.dart';
 import '../../core/lyric_clock.dart';
 import '../../services/settings_service.dart';
 import '../widgets/karaoke_text.dart';
+import '../widgets/paragraph_karaoke_text.dart';
 
 /// 全屏歌词列表：
-/// * 内置 [Ticker] + [Stopwatch] 毫秒级平滑时间轴，脱离后端低频 position 回调限制，
-///   逐字扫动与换行切换均按屏幕原生刷新率（60/120/144Hz）丝滑推进；暂停时自动停表零开销。
+/// * 平滑时钟仅在逐字扫动时以约 60 Hz 更新；暂停、隐藏或逐行歌词不请求动画帧。
 /// * 采用单列表 [SingleChildScrollView] + 行级 [GlobalKey] 精确定位滚动，
 ///   消除 `ScrollablePositionedList` 双列表切换导致的整表重挂载与动画打断。
 /// * 缩放与淡出全部走合成层 [AnimatedScale] / [AnimatedOpacity]，非当前行模糊采用固定 sigma
@@ -27,24 +26,27 @@ class LyricsView extends StatefulWidget {
     this.fontSize,
     this.maxWidth = 860,
     this.compact = false,
+    this.enabled = true,
   });
 
   final double? fontSize;
   final double maxWidth;
   final bool compact;
+  final bool enabled;
 
   @override
   State<LyricsView> createState() => _LyricsViewState();
 }
 
-class _LyricsViewState extends State<LyricsView>
-    with SingleTickerProviderStateMixin {
+class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _viewportKey = GlobalKey();
   List<GlobalKey> _lineKeys = const [];
   String _lyricsId = '';
 
-  late final Ticker _ticker;
+  Timer? _frameTimer;
+  bool _tickerEnabled = true;
+  bool _appVisible = true;
   final LyricClock _timeline = LyricClock();
   final ValueNotifier<Duration> _clock = ValueNotifier<Duration>(Duration.zero);
 
@@ -70,18 +72,44 @@ class _LyricsViewState extends State<LyricsView>
   @override
   void initState() {
     super.initState();
-    _ticker = createTicker(_onTick);
+    WidgetsBinding.instance.addObserver(this);
+    final state = WidgetsBinding.instance.lifecycleState;
+    _appVisible = state != AppLifecycleState.hidden &&
+        state != AppLifecycleState.paused && state != AppLifecycleState.detached;
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _tickerEnabled = TickerMode.of(context);
     final p = context.read<PlayerService>();
     if (_player != p) {
       _player?.positionNotifier.removeListener(_onPlayerPosition);
       _player = p;
       _player!.positionNotifier.addListener(_onPlayerPosition);
       _reanchor(p.position, forceSnap: true, duringBuild: true);
+    } else if (_tickerEnabled && widget.enabled && _appVisible) {
+      _reanchor(p.position, forceSnap: true, duringBuild: true);
+    }
+    _syncTickerState();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final wasVisible = _appVisible;
+    _appVisible = state != AppLifecycleState.hidden &&
+        state != AppLifecycleState.paused && state != AppLifecycleState.detached;
+    if (!wasVisible && _appVisible && widget.enabled && _player != null) {
+      _reanchor(_player!.position, forceSnap: true);
+    }
+    _syncTickerState();
+  }
+
+  @override
+  void didUpdateWidget(covariant LyricsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.enabled && widget.enabled && _player != null) {
+      _reanchor(_player!.position, forceSnap: true, duringBuild: true);
     }
   }
 
@@ -89,13 +117,15 @@ class _LyricsViewState extends State<LyricsView>
   void dispose() {
     _resumeTimer?.cancel();
     _player?.positionNotifier.removeListener(_onPlayerPosition);
-    _ticker.dispose();
+    _frameTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _clock.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
   void _onPlayerPosition() {
+    if (!widget.enabled || !_tickerEnabled || !_appVisible) return;
     final p = _player;
     if (p == null) return;
     _reanchor(p.position);
@@ -166,15 +196,24 @@ class _LyricsViewState extends State<LyricsView>
   }
 
   void _syncTickerState() {
-    final shouldTick = _playing && _lyrics.synced && _lyrics.lines.isNotEmpty;
+    // Line-only lyrics are advanced by the player's position stream. A
+    // vsync ticker is needed only while a visible line has a word sweep.
+    final index = _activeIndex;
+    final shouldTick = widget.enabled && _tickerEnabled && _appVisible &&
+        _playing && _lyrics.synced && _wordAnimEnabled &&
+        index >= 0 && index < _lyrics.lines.length &&
+        (_lyrics.lines[index].hasWords || _wordAnimSynthetic);
     if (shouldTick) {
-      if (!_ticker.isActive) _ticker.start();
+      // Unlike a muted/skipped Ticker callback, this does not request a frame
+      // on every 144/240 Hz vsync. Only active word sweeps need 60 Hz updates.
+      _frameTimer ??= Timer.periodic(const Duration(milliseconds: 16), (_) => _onTick());
     } else {
-      if (_ticker.isActive) _ticker.stop();
+      _frameTimer?.cancel();
+      _frameTimer = null;
     }
   }
 
-  void _onTick(Duration _) {
+  void _onTick() {
     if (!_playing || !_lyrics.synced || _lyrics.lines.isEmpty) return;
     final ms = _timeline.positionMs;
     if (ms == _clock.value.inMilliseconds) return;
@@ -414,6 +453,9 @@ class _LyricsViewState extends State<LyricsView>
           Positioned.fill(
             child: _EdgeFeather(
               amount: feather,
+              solidBackground: settings.lyricsBackgroundStyle == LyricsBackgroundStyle.solid
+                  ? theme.colorScheme.surface
+                  : null,
               child: Center(
                 child: ConstrainedBox(
                   key: _viewportKey,
@@ -494,7 +536,10 @@ class _LyricsViewState extends State<LyricsView>
                   .toDouble(),
               child: IgnorePointer(
                 child: Center(
-                  child: _GapIndicator(key: ValueKey(_activeGapStart)),
+                  child: TickerMode(
+                    enabled: _playing,
+                    child: _GapIndicator(key: ValueKey(_activeGapStart)),
+                  ),
                 ),
               ),
             ),
@@ -566,9 +611,16 @@ class _LyricLineWidget extends StatefulWidget {
 
 class _LyricLineWidgetState extends State<_LyricLineWidget> {
   bool _hover = false;
+  LyricLine? _syntheticLine;
+  List<LyricWord> _syntheticWords = const [];
 
   @override
   Widget build(BuildContext context) {
+    if (widget.active && widget.wordMode.forceSynthetic && !widget.line.hasWords &&
+        _syntheticLine != widget.line) {
+      _syntheticLine = widget.line;
+      _syntheticWords = KaraokeText.synthesizeWords(widget.line);
+    }
     final scheme = Theme.of(context).colorScheme;
     final active = widget.active;
     final intensity = widget.motionIntensity.clamp(0.0, 1.0).toDouble();
@@ -629,19 +681,21 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
       mainText = RepaintBoundary(
         child: ValueListenableBuilder<Duration>(
           valueListenable: widget.clock,
-          builder: (_, pos, __) => KaraokeText(
-            line: widget.line,
+          builder: (_, pos, __) => ParagraphKaraokeText(
+            text: widget.line.text.isEmpty ? '♪' : widget.line.text,
+            words: widget.line.hasWords
+                ? widget.line.words
+                : _syntheticWords,
             position: pos,
-            lineProgress: widget.line.progressAt(pos),
-            syntheticFallback: widget.wordMode.forceSynthetic,
-            spec: KaraokeSpec(
+            lineStart: widget.line.time,
+            textAlign: widget.textAlign,
+            playedColor: widget.playedColor,
+            pendingColor: widget.pendingColor,
+            style: TextStyle(
               fontSize: layoutFontSize,
-              weight: weight,
-              played: widget.playedColor,
-              pending: widget.pendingColor,
-              align: widget.textAlign,
-              glow: true,
-              preRoll: false,
+              fontWeight: weight,
+              height: 1.26,
+              letterSpacing: 0.2,
             ),
           ),
         ),
@@ -672,8 +726,9 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
         final textMax = math.max(1.0, c.maxWidth / math.max(1.0, widget.activeScale) - 24);
         double measure(String text, double size, FontWeight fontWeight) {
           final painter = TextPainter(text: TextSpan(text: text,
-              style: TextStyle(fontSize: size, fontWeight: fontWeight,
-                height: 1.26, letterSpacing: 0.2)),
+              style: DefaultTextStyle.of(context).style.merge(TextStyle(
+                fontSize: size, fontWeight: fontWeight,
+                height: 1.26, letterSpacing: 0.2))),
             textDirection: Directionality.of(context),
             textScaler: MediaQuery.textScalerOf(context))..layout(maxWidth: textMax);
           final width = painter.width;
@@ -821,15 +876,42 @@ class _LyricGap {
 
 /// 歌词区上下边缘羽化：靠近边缘的行淡进背景，而不是被硬切一刀。
 class _EdgeFeather extends StatelessWidget {
-  const _EdgeFeather({required this.amount, required this.child});
+  const _EdgeFeather({required this.amount, required this.child, this.solidBackground});
 
   final double amount;
   final Widget child;
+  final Color? solidBackground;
 
   @override
   Widget build(BuildContext context) {
     if (amount <= 0.005) return child;
     final feather = amount.clamp(0.0, 0.45).toDouble();
+    final background = solidBackground;
+    if (background != null && background.alpha == 255) {
+      // Against an opaque solid background, two narrow gradients produce the
+      // same fade without a viewport-sized ShaderMask/saveLayer each frame.
+      return LayoutBuilder(builder: (context, constraints) {
+        final edgeHeight = constraints.maxHeight * feather;
+        Widget edge(bool top) => IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: top
+                    ? [background, background.withOpacity(0)]
+                    : [background.withOpacity(0), background],
+              ),
+            ),
+          ),
+        );
+        return Stack(fit: StackFit.expand, children: [
+          child,
+          Positioned(left: 0, right: 0, top: 0, height: edgeHeight, child: edge(true)),
+          Positioned(left: 0, right: 0, bottom: 0, height: edgeHeight, child: edge(false)),
+        ]);
+      });
+    }
     return ShaderMask(
       blendMode: BlendMode.dstIn,
       shaderCallback: (rect) => LinearGradient(

@@ -41,8 +41,8 @@
   * 带 `--desktop-lyrics` 启动时**不再 `AttachConsole` / `CreateAndAttachConsole`** ——
     正是这两个调用重绑了标准句柄、把父进程传进来的管道读端顶掉，导致子进程 `stdin`
     立刻 EOF（2026-10-18 的 Windows 排障）。控制通道已改回环 TCP，这里顺手把隐患拆掉。
-  * 窗口标题 `still` → `Still 1.1.0-dev.2`，初始尺寸 1280×720 → 1280×820（与 Dart 侧一致，不再闪一帧）。
-* **`windows/runner/Runner.rc`**：版本 1.0.0 → **1.1.0-dev.2**，产品名 `still` → `Still`，
+  * 窗口标题 `still` → `Still 1.1.0-dev.3`，初始尺寸 1280×720 → 1280×820（与 Dart 侧一致，不再闪一帧）。
+* **`windows/runner/Runner.rc`**：版本 1.0.0 → **1.1.0-dev.3**，产品名 `still` → `Still`，
   文件说明改成「Still 本地音乐播放器」。
 * **`macos/Runner/Configs/AppInfo.xcconfig`**：`PRODUCT_NAME = Still`。
 * **`linux/runner/my_application.cc`**：新增 `still_set_window_icon()`，从

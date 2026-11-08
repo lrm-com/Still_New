@@ -14,9 +14,9 @@ enum LyricsBackgroundStyle {
 }
 
 enum LyricsLayout {
-  lyrics('纯歌词', Icons.subject_rounded),
+  lyrics('纯歌词', Icons.lyrics_outlined),
   cover('纯封面', Icons.image_outlined),
-  mixHorizontal('混合横屏', Icons.view_sidebar_outlined),
+  mixHorizontal('混合横屏', Icons.view_column_outlined),
   mixVertical('混合竖屏', Icons.view_agenda_outlined);
 
   const LyricsLayout(this.label, this.icon);

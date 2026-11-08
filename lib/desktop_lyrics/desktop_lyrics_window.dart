@@ -5,7 +5,6 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -149,7 +148,7 @@ Rect _parseFrame(List<String> args) {
 
 const double _kPanelRadius = 12;
 
-/// 鼠标静止多久后收起悬停背景（SPlayer 是 1000ms）。
+/// 锁定状态的临时控制栏在空闲后收起。
 const Duration _kHoverIdle = Duration(milliseconds: 1000);
 const Color _kPanelBase = Color(0xFF0A0D16);
 
@@ -170,8 +169,9 @@ class DesktopLyricsWindow extends StatefulWidget {
 }
 
 class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
-    with SingleTickerProviderStateMixin, WindowListener {
-  late final Ticker _ticker;
+    with WindowListener {
+  Timer? _frameTimer;
+  int? _frameIntervalMs;
   final LyricClock _timeline = LyricClock();
   final ValueNotifier<Duration> _clock = ValueNotifier(Duration.zero);
 
@@ -229,7 +229,6 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
   @override
   void initState() {
     super.initState();
-    _ticker = createTicker(_onTick);
     if (widget.initialState != null) {
       _ingestFrame(widget.initialState!, initial: true);
     }
@@ -291,7 +290,7 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
     if (_windowListenerAttached) {
       windowManager.removeListener(this);
     }
-    _ticker.dispose();
+    _frameTimer?.cancel();
     _clock.dispose();
     super.dispose();
   }
@@ -536,14 +535,19 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
 
   void _syncTicker() {
     final shouldTick = _visible && _playing && _synced && _lines.isNotEmpty;
-    if (shouldTick) {
-      if (!_ticker.isActive) _ticker.start();
-    } else {
-      if (_ticker.isActive) _ticker.stop();
+    final interval = _wordByWord ? 16 : 100;
+    if (!shouldTick || _frameIntervalMs != interval) {
+      _frameTimer?.cancel();
+      _frameTimer = null;
+      _frameIntervalMs = null;
+    }
+    if (shouldTick && _frameTimer == null) {
+      _frameIntervalMs = interval;
+      _frameTimer = Timer.periodic(Duration(milliseconds: interval), (_) => _onTick());
     }
   }
 
-  void _onTick(Duration _) {
+  void _onTick() {
     if (!_visible || !_playing) return;
     final ms = _timeline.positionMs;
     if (ms == _clock.value.inMilliseconds) return;
@@ -552,12 +556,10 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
 
   // ------------------------------------------------------------ 悬停与鼠标穿透
 
-  /// 鼠标移动 / 进入：显示「淡淡的悬停背景 + 顶栏」，并在 1s 无移动后收起。
-  /// 与 SPlayer 一致：锁定态同样响应（只用于露出解锁按钮），但不显示底板。
+  /// 解锁态悬停期间始终显示背景；锁定态只短暂露出解锁按钮。
   void _poke() {
     if (!mounted) return;
-    final wasVisible = _hovering || _revealing;
-    if (!wasVisible) {
+    if (!_hovering) {
       setState(() {
         _hovering = true;
         _revealing = false;
@@ -565,10 +567,14 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
       _applyLock();
     }
     _hoverTimer?.cancel();
-    _hoverTimer = Timer(_kHoverIdle, () {
-      if (!mounted) return;
-      _hideChrome();
-    });
+    // In the unlocked window hover means pointer presence, not mouse motion.
+    // Keep the background visible until exit; only locked mode uses idle timeout.
+    if (_locked) {
+      _hoverTimer = Timer(_kHoverIdle, () {
+        if (!mounted) return;
+        _hideChrome();
+      });
+    }
   }
 
   void _hideChrome() {
@@ -739,6 +745,7 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
                     child: _BackdropBlurLayer(
                       sigma: showPanel && !_opaque ? _backdropBlur : 0,
                       child: AnimatedContainer(
+                        key: const ValueKey('desktop-lyrics-panel'),
                         duration: const Duration(milliseconds: 250),
                         curve: Curves.easeOut,
                         decoration: BoxDecoration(
@@ -748,9 +755,13 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
                                   ? _kPanelBase.withOpacity(_panelOpacity)
                                   : Colors.transparent),
                           borderRadius: BorderRadius.circular(_kPanelRadius),
-                          border: showPanel
-                              ? Border.all(color: Colors.white.withOpacity(0.10))
-                              : null,
+                          // Keep the same inset in both states so the lyric
+                          // stage cannot jump when the border fades in.
+                          border: Border.all(
+                            color: showPanel
+                                ? Colors.white.withOpacity(0.10)
+                                : Colors.transparent,
+                          ),
                         ),
                         child: Stack(
                           fit: StackFit.expand,
@@ -766,7 +777,8 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
                                   : (_) => _reportGeometry(),
                               child: Padding(
                                 padding: const EdgeInsets.fromLTRB(14, 60, 14, 12),
-                                child: DesktopLyricsStage(
+                                child: RepaintBoundary(
+                                  child: DesktopLyricsStage(
                                   title: _title,
                                   artist: _artist,
                                   pureMusic: _pureMusic,
@@ -785,6 +797,7 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
                                   pendingColor: Color(_pendingColor),
                                   strokeColor: Color(_strokeColor),
                                   strokeWidth: _strokeWidth,
+                                  ),
                                 ),
                               ),
                             ),
