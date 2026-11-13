@@ -188,6 +188,16 @@ Future<void> main(List<String> args) async {
     AppLog.write('[main] setPreventClose 失败：$e');
   }
 
+  // Diagnostic A/B: keep the hidden title bar and Flutter UI unchanged, but
+  // replace the native transparent-window composition with an opaque backing.
+  // Launch the Windows build with this argument to compare GPU use on the same
+  // screen; the default behavior remains transparent.
+  const opaqueWindowBackgroundTestArg = '--test-opaque-window-background';
+  final opaqueWindowBackgroundTest = args.contains(opaqueWindowBackgroundTestArg);
+  if (opaqueWindowBackgroundTest) {
+    AppLog.write('[perf-test] opaque native window background enabled');
+  }
+
   await windowManager.waitUntilReadyToShow(
     WindowOptions(
       size: windowSize,
@@ -195,7 +205,9 @@ Future<void> main(List<String> args) async {
       center: true,
       title: '$kAppName $kAppVersion',
       titleBarStyle: TitleBarStyle.hidden,
-      backgroundColor: Colors.transparent,
+      backgroundColor: opaqueWindowBackgroundTest
+          ? const Color(0xFF120B09)
+          : Colors.transparent,
     ),
     () async {
       await windowManager.show();
