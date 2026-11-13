@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import '../../audio/player_service.dart';
 import '../../models/models.dart';
 import '../../core/lyric_clock.dart';
+import '../../services/performance_diagnostics.dart';
 import '../../services/settings_service.dart';
 import '../widgets/karaoke_text.dart';
 import '../widgets/paragraph_karaoke_text.dart';
@@ -912,6 +913,10 @@ class _EdgeFeather extends StatelessWidget {
         ]);
       });
     }
+
+    // Diagnostic A/B: bypass only the viewport-wide non-solid mask.
+    if (PerformanceDiagnostics.disableLyricsEdgeMask) return child;
+
     return ShaderMask(
       blendMode: BlendMode.dstIn,
       shaderCallback: (rect) => LinearGradient(
