@@ -185,3 +185,44 @@ class _BlurredCoverBackgroundState extends State<BlurredCoverBackground> {
     );
   }
 }
+
+/// Experimental renderer matching coriander_player's now-playing background:
+/// a small cover stretched across the window, tinted for contrast, then a
+/// full-window sigma-250 BackdropFilter. Keep this opt-in so the normal,
+/// pre-baked background remains the default while GPU cost is compared.
+class CorianderCoverBackground extends StatelessWidget {
+  const CorianderCoverBackground({
+    super.key,
+    required this.path,
+    required this.fallbackColor,
+  });
+
+  final String path;
+  final Color fallbackColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final dpr = MediaQuery.of(context).devicePixelRatio;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Image.file(
+          File(path),
+          fit: BoxFit.cover,
+          cacheWidth: (48 * dpr).round().clamp(1, 1024).toInt(),
+          filterQuality: FilterQuality.medium,
+          gaplessPlayback: true,
+          errorBuilder: (_, __, ___) => ColoredBox(color: fallbackColor),
+        ),
+        ColoredBox(color: dark ? Colors.black45 : Colors.white54),
+        ClipRect(
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(sigmaX: 250, sigmaY: 250),
+            child: const ColoredBox(color: Colors.transparent),
+          ),
+        ),
+      ],
+    );
+  }
+}

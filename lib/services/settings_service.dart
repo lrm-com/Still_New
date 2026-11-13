@@ -7,7 +7,9 @@ import '../core/sorting.dart';
 enum LyricsBackgroundStyle {
   cover('封面氛围'),
   gradient('柔和渐变'),
-  solid('纯色');
+  solid('纯色'),
+  // Persisted by enum.index; append new styles to preserve existing preferences.
+  coriander('Coriander 封面模糊（对照）');
 
   const LyricsBackgroundStyle(this.label);
   final String label;

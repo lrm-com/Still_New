@@ -1112,7 +1112,7 @@ class FullscreenLyricsSettingsPanel extends StatelessWidget {
           ),
           _SettingsRow(
             title: '全屏歌词背景',
-            desc: '选择封面氛围、柔和渐变或纯色背景',
+            desc: '封面氛围、渐变、纯色，或 Coriander 全窗模糊对照模式',
             control: _MenuSelect<LyricsBackgroundStyle>(
               value: settings.lyricsBackgroundStyle,
               options: [

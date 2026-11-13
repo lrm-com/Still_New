@@ -25,4 +25,21 @@ void main() {
     expect(settings.lyricTranslationFontSize, 20);
     expect(settings.lyricScrollPosition, 0.24);
   });
+
+  test(
+    'Coriander comparison background is opt-in without shifting old indices',
+    () async {
+      expect(LyricsBackgroundStyle.cover.index, 0);
+      expect(LyricsBackgroundStyle.gradient.index, 1);
+      expect(LyricsBackgroundStyle.solid.index, 2);
+      expect(LyricsBackgroundStyle.coriander.index, 3);
+
+      SharedPreferences.setMockInitialValues({'lyricsBackgroundStyle': 2});
+      final settings = await SettingsService.create();
+      expect(settings.lyricsBackgroundStyle, LyricsBackgroundStyle.solid);
+      settings.lyricsBackgroundStyle = LyricsBackgroundStyle.coriander;
+      expect(settings.lyricsBackgroundStyle, LyricsBackgroundStyle.coriander);
+      settings.dispose();
+    },
+  );
 }

@@ -375,6 +375,8 @@ class _Background extends StatelessWidget {
                   : const Color(0xFFE8EDF6).withOpacity(0.84),
             ),
           ),
+        if (style == LyricsBackgroundStyle.coriander && hasCover)
+          CorianderCoverBackground(path: cover!, fallbackColor: scheme.surface),
       ],
     );
   }
