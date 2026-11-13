@@ -267,17 +267,32 @@ class _SectionHost extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final selectedIndex = MainSection.values.indexOf(section);
+    final fullscreen = context.select<NowPlayingController, bool>(
+      (controller) => controller.isOpen,
+    );
+    const pages = <Widget>[
+      SongsPage(),
+      ArtistsPage(),
+      AlbumsPage(),
+      FoldersPage(),
+      PlaylistsPage(),
+      LibraryPage(),
+      UnreadablePage(),
+      SettingsPage(),
+    ];
+
     return IndexedStack(
-      index: MainSection.values.indexOf(section),
-      children: const [
-        SongsPage(),
-        ArtistsPage(),
-        AlbumsPage(),
-        FoldersPage(),
-        PlaylistsPage(),
-        LibraryPage(),
-        UnreadablePage(),
-        SettingsPage(),
+      index: selectedIndex,
+      // IndexedStack intentionally retains every page, but also keeps its
+      // animations alive. Mute inactive sections so settings previews and any
+      // future page-local tickers cannot schedule frames behind the visible page.
+      children: [
+        for (var i = 0; i < pages.length; i++)
+          TickerMode(
+            enabled: !fullscreen && i == selectedIndex,
+            child: pages[i],
+          ),
       ],
     );
   }
