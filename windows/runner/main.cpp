@@ -2,6 +2,7 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -72,6 +73,17 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
+
+  // A/B diagnostic matching Coriander's Windows runner. Keep the default
+  // platform-thread policy; opt in only for the main window when testing.
+  constexpr char kTestSeparateUiThreadArg[] = "--test-separate-ui-thread";
+  const bool test_separate_ui_thread =
+      !is_desktop_lyrics &&
+      std::find(command_line_arguments.begin(), command_line_arguments.end(),
+                kTestSeparateUiThreadArg) != command_line_arguments.end();
+  if (test_separate_ui_thread) {
+    project.set_ui_thread_policy(flutter::UIThreadPolicy::RunOnSeparateThread);
+  }
 
   int win_x = is_desktop_lyrics ? 240 : 10;
   int win_y = is_desktop_lyrics ? 680 : 10;
