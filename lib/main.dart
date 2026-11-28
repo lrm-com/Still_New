@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert' show jsonDecode;
-import 'dart:io' show exit;
+import 'dart:io' show exit, Platform;
 import 'dart:math' as math;
 import 'dart:ui' show PlatformDispatcher;
 
@@ -17,6 +17,9 @@ import 'desktop_lyrics/lyrics_channel.dart';
 import 'desktop_lyrics/lyrics_ipc.dart';
 import 'desktop_lyrics/desktop_lyrics_window.dart';
 import 'services/app_log.dart';
+import 'services/application_lifetime.dart';
+import 'services/performance_diagnostics.dart';
+import 'services/render_activity.dart';
 import 'services/desktop_integration.dart';
 import 'services/library_service.dart';
 import 'services/lyrics_service.dart';
@@ -27,7 +30,7 @@ import 'services/system_accent.dart';
 import 'ui/now_playing/now_playing_controller.dart';
 
 const String kAppName = 'Still';
-const String kAppVersion = '1.1.0-dev.3';
+const String kAppVersion = '1.1.0-dev.80';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -71,10 +74,12 @@ Future<void> main(List<String> args) async {
         if (raw is Map) multiInit = raw.cast<String, dynamic>();
       } catch (_) {}
     }
-    runApp(DesktopLyricsWindow(
-      channel: MultiWindowLyricsChannel(),
-      initialState: multiInit,
-    ));
+    runApp(
+      DesktopLyricsWindow(
+        channel: MultiWindowLyricsChannel(),
+        initialState: multiInit,
+      ),
+    );
     return;
   }
 
@@ -133,9 +138,14 @@ Future<void> main(List<String> args) async {
   } catch (e) {
     // 日志初始化失败本身不该阻断启动。
   }
+  AppLog.write(
+    '[build] version=$kAppVersion executable=${Platform.resolvedExecutable}',
+  );
   enterStage('初始化窗口管理器');
   try {
-    await windowManager.ensureInitialized().timeout(const Duration(seconds: 10));
+    await windowManager.ensureInitialized().timeout(
+      const Duration(seconds: 10),
+    );
   } catch (e) {
     bootFail('窗口管理器初始化', e);
     return;
@@ -151,7 +161,8 @@ Future<void> main(List<String> args) async {
     final dpr = PlatformDispatcher.instance.views.isNotEmpty
         ? PlatformDispatcher.instance.views.first.devicePixelRatio
         : 1.0;
-    var area = (display.visiblePosition ?? Offset.zero) &
+    var area =
+        (display.visiblePosition ?? Offset.zero) &
         (display.visibleSize ?? display.size);
     // screen_retriever 在部分 Windows/DPI 组合下会返回物理像素
     // （scaleFactor 仍是 1.0）；此时先用 Flutter 的 DPR 换算成逻辑尺寸。
@@ -165,16 +176,15 @@ Future<void> main(List<String> args) async {
     }
     final maxW = math.max(480.0, area.width - 48);
     final maxH = math.max(360.0, area.height - 48);
-    windowSize = Size(
-      math.min(1280.0, maxW),
-      math.min(820.0, maxH),
-    );
+    windowSize = Size(math.min(1280.0, maxW), math.min(820.0, maxH));
     minSize = Size(
       math.min(900.0, windowSize.width),
       math.min(620.0, windowSize.height),
     );
-    debugPrint('[main] display=${display.size} visible=${display.visibleSize} '
-        'scale=${display.scaleFactor} dpr=$dpr window=$windowSize');
+    debugPrint(
+      '[main] display=${display.size} visible=${display.visibleSize} '
+      'scale=${display.scaleFactor} dpr=$dpr window=$windowSize',
+    );
   } catch (e) {
     debugPrint('[main] screen sizing failed: $e');
   }
@@ -182,7 +192,8 @@ Future<void> main(List<String> args) async {
   // 关闭按钮交给 Dart 处理（最小化到托盘 / 退出 / 询问），
   // 否则窗口一关进程就没了，托盘等于摆设。
   try {
-    await windowManager.setPreventClose(true)
+    await windowManager
+        .setPreventClose(true)
         .timeout(const Duration(seconds: 5));
   } catch (e) {
     AppLog.write('[main] setPreventClose 失败：$e');
@@ -193,52 +204,62 @@ Future<void> main(List<String> args) async {
   // Launch the Windows build with this argument to compare GPU use on the same
   // screen; the default behavior remains transparent.
   const opaqueWindowBackgroundTestArg = '--test-opaque-window-background';
-  final opaqueWindowBackgroundTest = args.contains(opaqueWindowBackgroundTestArg);
+  final opaqueWindowBackgroundTest = args.contains(
+    opaqueWindowBackgroundTestArg,
+  );
   if (opaqueWindowBackgroundTest) {
     AppLog.write('[perf-test] opaque native window background enabled');
   }
 
-  await windowManager.waitUntilReadyToShow(
-    WindowOptions(
-      size: windowSize,
-      minimumSize: minSize,
-      center: true,
-      title: '$kAppName $kAppVersion',
-      titleBarStyle: TitleBarStyle.hidden,
-      backgroundColor: opaqueWindowBackgroundTest
-          ? const Color(0xFF120B09)
-          : Colors.transparent,
-    ),
-    () async {
-      await windowManager.show();
-      await windowManager.focus();
-    },
-  ).timeout(const Duration(seconds: 10), onTimeout: () {
-    AppLog.write('[main] waitUntilReadyToShow 超时，仍继续启动');
-  });
+  await windowManager
+      .waitUntilReadyToShow(
+        WindowOptions(
+          size: windowSize,
+          minimumSize: minSize,
+          center: true,
+          title: '$kAppName $kAppVersion',
+          titleBarStyle: TitleBarStyle.hidden,
+          backgroundColor: opaqueWindowBackgroundTest
+              ? const Color(0xFF120B09)
+              : Colors.transparent,
+        ),
+        () async {
+          await windowManager.show();
+          await windowManager.focus();
+        },
+      )
+      .timeout(
+        const Duration(seconds: 10),
+        onTimeout: () {
+          AppLog.write('[main] waitUntilReadyToShow 超时，仍继续启动');
+        },
+      );
 
   late final SettingsService settings;
   enterStage('读取设置');
   try {
-    settings = await SettingsService.create()
-        .timeout(const Duration(seconds: 10));
+    settings = await SettingsService.create().timeout(
+      const Duration(seconds: 10),
+    );
   } catch (e) {
     bootFail('读取设置（SharedPreferences）', e);
     return;
   }
   Color? systemAccent;
   try {
-    systemAccent = await readSystemAccentColor()
-        .timeout(const Duration(seconds: 5));
+    systemAccent = await readSystemAccentColor().timeout(
+      const Duration(seconds: 5),
+    );
   } catch (_) {
     // 取色失败就用默认种子色。
   }
   if (systemAccent != null) settings.systemAccent = systemAccent;
   // Keep "跟随系统" live while the application is running (accent changes are
   // infrequent; a low-rate poll avoids adding platform-specific event plumbing).
-  Timer.periodic(const Duration(seconds: 15), (_) async {
+  final accentTimer = Timer.periodic(const Duration(seconds: 15), (_) async {
     if (settings.accentMode != AccentMode.system) return;
     final accent = await readSystemAccentColor();
+    if (ApplicationLifetime.current?.isShuttingDown ?? false) return;
     if (accent != null && accent.value != settings.systemAccent.value) {
       settings.systemAccent = accent;
     }
@@ -247,6 +268,30 @@ Future<void> main(List<String> args) async {
   final lyricsService = LyricsService();
   final playlists = PlaylistService(library);
   final player = PlayerService(settings, lyricsService);
+  ApplicationLifetime.current = ApplicationLifetime(
+    steps: [
+      ShutdownStep('stop producers', () async {
+        player.beginShutdown();
+        accentTimer.cancel();
+        PerformanceDiagnostics.stop();
+        RenderActivity.instance.stop();
+      }),
+      ShutdownStep('desktop updates', DesktopIntegration.instance.stopUpdates),
+      ShutdownStep('media controls', MediaControlService.instance.shutdown),
+      ShutdownStep('desktop lyrics', DesktopLyricsController.instance.shutdown),
+      ShutdownStep(
+        'audio engine',
+        player.shutdown,
+        timeout: const Duration(seconds: 6),
+      ),
+      ShutdownStep('tray', DesktopIntegration.instance.shutdown),
+    ],
+    destroyWindow: () async {
+      await windowManager.setPreventClose(false);
+      await windowManager.destroy();
+    },
+    forceExit: exit,
+  );
 
   enterStage('扫描音乐库');
   try {
@@ -275,7 +320,8 @@ Future<void> main(List<String> args) async {
   // 托盘 + Windows 任务栏缩略图按钮 / 进度
   enterStage('初始化托盘与任务栏');
   try {
-    await DesktopIntegration.instance.init(player, settings)
+    await DesktopIntegration.instance
+        .init(player, settings)
         .timeout(const Duration(seconds: 10));
   } catch (e) {
     AppLog.write('[main] 托盘集成失败，继续启动：$e');
@@ -283,7 +329,8 @@ Future<void> main(List<String> args) async {
   // 系统媒体传输控制（媒体键 / 系统「正在播放」卡片）
   enterStage('初始化媒体控制');
   try {
-    await MediaControlService.instance.init(player)
+    await MediaControlService.instance
+        .init(player)
         .timeout(const Duration(seconds: 10));
   } catch (e) {
     AppLog.write('[main] 媒体控制失败，继续启动：$e');
@@ -293,6 +340,11 @@ Future<void> main(List<String> args) async {
   // 之后的首帧构建慢不该被当成「初始化超时」弹错误页。
   booted = true;
   bootWatchdog?.cancel();
+  // A bounded cache complements decode-size buckets; live images are reported
+  // separately by the opt-in diagnostics and are not covered by this limit.
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 48 * 1024 * 1024;
+  PerformanceDiagnostics.start();
+  RenderActivity.instance.start();
   runApp(
     MultiProvider(
       providers: [
@@ -375,8 +427,7 @@ class _BootFailureBody extends StatelessWidget {
                   SelectableText('日志：$logPath'),
                 ],
                 const SizedBox(height: 16),
-                Text('把这段文字或日志文件发出来即可定位。',
-                    style: theme.textTheme.bodySmall),
+                Text('把这段文字或日志文件发出来即可定位。', style: theme.textTheme.bodySmall),
               ],
             ),
           ),

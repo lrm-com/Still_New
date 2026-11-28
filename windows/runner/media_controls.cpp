@@ -81,16 +81,16 @@ void MediaControls::Handle(const flutter::MethodCall<EncodableValue>& call,
           winrt::init_apartment(winrt::apartment_type::single_threaded);
           apartment_initialized_ = true;
         }
-        player_ = winrt::Windows::Media::Playback::MediaPlayer();
-        player_.CommandManager().IsEnabled(false);
-        controls_ = player_.SystemMediaTransportControls();
-        controls_.IsEnabled(true);
-        controls_.IsPlayEnabled(true);
-        controls_.IsPauseEnabled(true);
-        controls_.IsNextEnabled(true);
-        controls_.IsPreviousEnabled(true);
-        controls_.IsStopEnabled(true);
-        button_ = controls_.ButtonPressed([events = events_](const auto&, const auto& args) {
+        auto player = winrt::Windows::Media::Playback::MediaPlayer();
+        player.CommandManager().IsEnabled(false);
+        auto controls = player.SystemMediaTransportControls();
+        controls.IsEnabled(true);
+        controls.IsPlayEnabled(true);
+        controls.IsPauseEnabled(true);
+        controls.IsNextEnabled(true);
+        controls.IsPreviousEnabled(true);
+        controls.IsStopEnabled(true);
+        auto button = controls.ButtonPressed([events = events_](const auto&, const auto& args) {
           switch (args.Button()) {
             case SystemMediaTransportControlsButton::Play: events->Push("play"); break;
             case SystemMediaTransportControlsButton::Pause: events->Push("pause"); break;
@@ -100,11 +100,15 @@ void MediaControls::Handle(const flutter::MethodCall<EncodableValue>& call,
             default: break;
           }
         });
-        seek_ = controls_.PlaybackPositionChangeRequested([events = events_](const auto&, const auto& args) {
+        auto seek = controls.PlaybackPositionChangeRequested([events = events_](const auto&, const auto& args) {
           // WinRT ticks are 100 ns; Dart channel uses milliseconds.
           events->Push("seek", std::chrono::duration_cast<std::chrono::milliseconds>(
               args.RequestedPlaybackPosition()).count());
         });
+        player_ = std::move(player);
+        controls_ = std::move(controls);
+        button_ = button;
+        seek_ = seek;
       }
     } else if (!controls_) {
       result->Error("not_initialized", "SMTC is not initialized");

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../widgets/tooltip_semantics_boundary.dart';
 
 import '../../models/models.dart';
 import '../../services/playlist_service.dart';
@@ -24,24 +25,22 @@ class PlaylistsPage extends StatelessWidget {
           title: '歌单',
           count: items.length,
           actions: [
-            IconButton.outlined(
-              tooltip: '新建歌单',
-              color: scheme.primary,
-              icon: const Icon(Icons.add_rounded),
-              onPressed: () => _create(context, service),
+            TooltipSemanticsBoundary(
+              child: IconButton.outlined(
+                tooltip: '新建歌单',
+                color: scheme.primary,
+                icon: const Icon(Icons.add_rounded),
+                onPressed: () => _create(context, service),
+              ),
             ),
           ],
         ),
         Expanded(
           child: items.isEmpty
-              ? const EmptyHint(
-                  icon: Icons.queue_music_rounded,
-                  text: '还没有歌单',
-                )
+              ? const EmptyHint(icon: Icons.queue_music_rounded, text: '还没有歌单')
               : GridView.builder(
                   padding: const EdgeInsets.fromLTRB(28, 8, 28, 28),
-                  gridDelegate:
-                      const SliverGridDelegateWithMaxCrossAxisExtent(
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                     maxCrossAxisExtent: 220,
                     mainAxisSpacing: 16,
                     crossAxisSpacing: 16,
@@ -68,21 +67,31 @@ class PlaylistsPage extends StatelessWidget {
     if (name != null) service.create(name);
   }
 
-  Future<void> _menu(BuildContext context, Offset pos, Playlist pl,
-      PlaylistService service) async {
+  Future<void> _menu(
+    BuildContext context,
+    Offset pos,
+    Playlist pl,
+    PlaylistService service,
+  ) async {
     final scheme = Theme.of(context).colorScheme;
     final box = Overlay.of(context).context.findRenderObject() as RenderBox;
     final value = await showMenu<String>(
       context: context,
-      position:
-          RelativeRect.fromLTRB(pos.dx, pos.dy, box.size.width - pos.dx, 0),
+      position: RelativeRect.fromLTRB(
+        pos.dx,
+        pos.dy,
+        box.size.width - pos.dx,
+        0,
+      ),
       constraints: const BoxConstraints(minWidth: 200),
       items: [
         PopupMenuItem(
           enabled: false,
           height: 32,
-          child: Text(pl.name,
-              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+          child: Text(
+            pl.name,
+            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+          ),
         ),
         const PopupMenuDivider(),
         const PopupMenuItem(value: 'rename', child: Text('重命名歌单')),
@@ -101,7 +110,10 @@ class PlaylistsPage extends StatelessWidget {
   }
 
   Future<String?> _askName(
-      BuildContext context, String title, String initial) async {
+    BuildContext context,
+    String title,
+    String initial,
+  ) async {
     final controller = TextEditingController(text: initial);
     final result = await showDialog<String>(
       context: context,
@@ -115,11 +127,13 @@ class PlaylistsPage extends StatelessWidget {
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('取消')),
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('取消'),
+          ),
           FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(controller.text),
-              child: const Text('确定')),
+            onPressed: () => Navigator.of(ctx).pop(controller.text),
+            child: const Text('确定'),
+          ),
         ],
       ),
     );
@@ -164,12 +178,18 @@ class _PlaylistCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                      fontSize: 17, fontWeight: FontWeight.w700),
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 4),
-                Text('${playlist.songPaths.length} 首歌曲',
-                    style: TextStyle(
-                        fontSize: 12.5, color: scheme.onSurfaceVariant)),
+                Text(
+                  '${playlist.songPaths.length} 首歌曲',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
               ],
             ),
           ),

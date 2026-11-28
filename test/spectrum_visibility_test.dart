@@ -5,8 +5,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:still/audio/audio_engine.dart';
 import 'package:still/ui/widgets/spectrum.dart';
 
-class _SpectrumEngine implements AudioEngine {
+class _SpectrumEngine implements AudioEngine, SpectrumDemand {
   int samples = 0;
+  int consumers = 0;
+  @override
+  void Function() acquireSpectrum() {
+    consumers++;
+    return () => consumers--;
+  }
   @override
   bool get supportsSpectrum => true;
   @override
@@ -26,9 +32,11 @@ void main() {
         child: SpectrumView(engine: engine, playing: playing))),
     );
     await tester.pumpWidget(view(enabled: true, playing: true));
+    expect(engine.consumers, 1);
     await tester.pump(const Duration(milliseconds: 200));
     expect(engine.samples, inInclusiveRange(5, 7));
     await tester.pumpWidget(view(enabled: false, playing: true));
+    expect(engine.consumers, 0);
     final muted = engine.samples;
     await tester.pump(const Duration(milliseconds: 200));
     expect(engine.samples, muted);
@@ -36,6 +44,21 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(engine.samples, muted);
     await tester.pumpWidget(const SizedBox());
+    expect(engine.consumers, 0);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('engine replacement and hidden lifecycle release FFT demand', (tester) async {
+    final first = _SpectrumEngine(); final second = _SpectrumEngine();
+    Widget view(AudioEngine engine) => MaterialApp(home: SpectrumView(
+      engine: engine, playing: true));
+    await tester.pumpWidget(view(first)); expect(first.consumers, 1);
+    await tester.pumpWidget(view(second));
+    expect(first.consumers, 0); expect(second.consumers, 1);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await tester.pump(); expect(second.consumers, 0);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(); expect(second.consumers, 1);
+    await tester.pumpWidget(const SizedBox()); expect(second.consumers, 0);
   });
 }

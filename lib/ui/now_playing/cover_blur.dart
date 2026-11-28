@@ -31,7 +31,7 @@ class CoverBlurCache {
   /// 已经烘焙好的图（同步命中时避免一帧空白）。
   static ui.Image? peek(String? path, {int width = 128, double sigma = 6}) {
     if (path == null || path.isEmpty) return null;
-    return _ready[_key(path, width, sigma)];
+    return _ready[_key(path, width, sigma)]?.clone();
   }
 
   static Future<ui.Image?> load(
@@ -41,17 +41,25 @@ class CoverBlurCache {
   }) {
     final key = _key(path, width, sigma);
     final cached = _ready[key];
-    if (cached != null) return Future<ui.Image?>.value(cached);
+    if (cached != null) return Future<ui.Image?>.value(cached.clone());
     final pending = _pending[key];
-    if (pending != null) return pending;
+    if (pending != null) return pending.then((image) => image?.clone());
 
-    final future = _bake(path, width: width, sigma: sigma);
+    final future = _bake(path, width: width, sigma: sigma)
+        .then((image) {
+          if (image != null) {
+            _put(key, image.clone());
+            // Pending consumers clone in this microtask turn. Release the
+            // producer's temporary handle after those futures have completed.
+            Timer.run(image.dispose);
+          }
+          return image;
+        })
+        .whenComplete(() {
+          _pending.remove(key);
+        });
     _pending[key] = future;
-    return future.then((image) {
-      _pending.remove(key);
-      if (image != null) _put(key, image);
-      return image;
-    });
+    return future.then((image) => image?.clone());
   }
 
   static void _put(String key, ui.Image image) {
@@ -59,9 +67,8 @@ class CoverBlurCache {
     while (_ready.length > _maxEntries) {
       final oldest = _ready.keys.first;
       if (oldest == key) break;
-      // 只移除引用，不 dispose：还在 AnimatedSwitcher 里的旧背景可能仍然持有它。
-      // ui.Image 带 NativeFinalizer，GC 之后原生内存会被释放。
-      _ready.remove(oldest);
+      // Consumers own clones, so eviction cannot invalidate a live background.
+      _ready.remove(oldest)?.dispose();
     }
   }
 
@@ -71,12 +78,13 @@ class CoverBlurCache {
     required double sigma,
   }) async {
     final file = File(path);
-    if (!file.existsSync()) return null;
+    if (!await file.exists()) return null;
 
     ui.Image? decoded;
+    ui.Codec? codec;
     try {
       final bytes = await file.readAsBytes();
-      final codec = await ui.instantiateImageCodec(bytes, targetWidth: width);
+      codec = await ui.instantiateImageCodec(bytes, targetWidth: width);
       final frame = await codec.getNextFrame();
       decoded = frame.image;
       final w = decoded.width.toDouble();
@@ -99,13 +107,19 @@ class CoverBlurCache {
         paint,
       );
       final picture = recorder.endRecording();
-      final baked = await picture.toImage(decoded.width, decoded.height);
-      picture.dispose();
+      final ui.Image baked;
+      try {
+        baked = await picture.toImage(decoded.width, decoded.height);
+      } finally {
+        picture.dispose();
+      }
       decoded.dispose();
       return baked;
     } catch (_) {
       // 解码/烘焙失败时退回「只缩小、不模糊」的图，背景仍然是柔和的。
       return decoded;
+    } finally {
+      codec?.dispose();
     }
   }
 }
@@ -139,8 +153,11 @@ class _BlurredCoverBackgroundState extends State<BlurredCoverBackground> {
   @override
   void initState() {
     super.initState();
-    _image = CoverBlurCache.peek(widget.path,
-        width: _width, sigma: widget.sigma);
+    _image = CoverBlurCache.peek(
+      widget.path,
+      width: _width,
+      sigma: widget.sigma,
+    );
     _load();
   }
 
@@ -148,8 +165,12 @@ class _BlurredCoverBackgroundState extends State<BlurredCoverBackground> {
   void didUpdateWidget(covariant BlurredCoverBackground old) {
     super.didUpdateWidget(old);
     if (old.path == widget.path && old.sigma == widget.sigma) return;
-    _image = CoverBlurCache.peek(widget.path,
-        width: _width, sigma: widget.sigma);
+    final cached = CoverBlurCache.peek(
+      widget.path,
+      width: _width,
+      sigma: widget.sigma,
+    );
+    if (cached != null) _replaceImage(cached);
     _load();
   }
 
@@ -157,7 +178,7 @@ class _BlurredCoverBackgroundState extends State<BlurredCoverBackground> {
     final token = ++_token;
     final path = widget.path;
     if (path == null || path.isEmpty) {
-      if (mounted) setState(() => _image = null);
+      if (mounted) setState(() => _replaceImage(null));
       return;
     }
     final image = await CoverBlurCache.load(
@@ -165,8 +186,26 @@ class _BlurredCoverBackgroundState extends State<BlurredCoverBackground> {
       width: _width,
       sigma: widget.sigma,
     );
-    if (!mounted || token != _token) return;
-    if (image != null) setState(() => _image = image);
+    if (!mounted || token != _token) {
+      image?.dispose();
+      return;
+    }
+    if (image != null) setState(() => _replaceImage(image));
+  }
+
+  void _replaceImage(ui.Image? next) {
+    final previous = _image;
+    _image = next;
+    if (previous != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
+    }
+  }
+
+  @override
+  void dispose() {
+    ++_token;
+    _image?.dispose();
+    super.dispose();
   }
 
   @override
@@ -186,10 +225,9 @@ class _BlurredCoverBackgroundState extends State<BlurredCoverBackground> {
   }
 }
 
-/// Experimental renderer matching coriander_player's now-playing background:
-/// a small cover stretched across the window, tinted for contrast, then a
-/// full-window sigma-250 BackdropFilter. Keep this opt-in so the normal,
-/// pre-baked background remains the default while GPU cost is compared.
+/// Experimental renderer approximating coriander_player's now-playing
+/// background without a full-window BackdropFilter. The cover is blurred once
+/// at thumbnail resolution, then enlarged and tinted during composition.
 class CorianderCoverBackground extends StatelessWidget {
   const CorianderCoverBackground({
     super.key,
@@ -202,26 +240,16 @@ class CorianderCoverBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dpr = MediaQuery.of(context).devicePixelRatio;
     final dark = Theme.of(context).brightness == Brightness.dark;
     return Stack(
       fit: StackFit.expand,
       children: [
-        Image.file(
-          File(path),
-          fit: BoxFit.cover,
-          cacheWidth: (48 * dpr).round().clamp(1, 1024).toInt(),
-          filterQuality: FilterQuality.medium,
-          gaplessPlayback: true,
-          errorBuilder: (_, __, ___) => ColoredBox(color: fallbackColor),
+        BlurredCoverBackground(
+          path: path,
+          sigma: 8.3,
+          fallbackColor: fallbackColor,
         ),
         ColoredBox(color: dark ? Colors.black45 : Colors.white54),
-        ClipRect(
-          child: BackdropFilter(
-            filter: ui.ImageFilter.blur(sigmaX: 250, sigmaY: 250),
-            child: const ColoredBox(color: Colors.transparent),
-          ),
-        ),
       ],
     );
   }

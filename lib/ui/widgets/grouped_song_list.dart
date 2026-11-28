@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart'
+    show GestureBinding, PointerScrollEvent, PointerSignalEvent;
 import 'package:flutter/material.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
@@ -30,6 +32,8 @@ class GroupedSongList extends StatefulWidget {
     this.showAlphaRail = true,
     this.showTrackNumber = false,
     this.onRemoveFromPlaylist,
+    this.heroAlbumFromSong = true,
+    this.heroArtistFromSong = true,
     this.padding = const EdgeInsets.fromLTRB(20, 0, 8, 24),
   });
 
@@ -48,6 +52,8 @@ class GroupedSongList extends StatefulWidget {
 
   /// 歌单详情页：右键「从当前歌单移除」
   final void Function(Song song)? onRemoveFromPlaylist;
+  final bool heroAlbumFromSong;
+  final bool heroArtistFromSong;
   final EdgeInsets padding;
 
   @override
@@ -135,8 +141,8 @@ class GroupedSongListState extends State<GroupedSongList> {
       final label = !widget.enableGrouping
           ? null
           : (widget.sectionLabelBuilder != null
-              ? widget.sectionLabelBuilder!(s)
-              : sectionLabelOf(s, widget.sortField));
+                ? widget.sectionLabelBuilder!(s)
+                : sectionLabelOf(s, widget.sortField));
       if (label != null && label != last) {
         _letterIndex[label] = items.length;
         items.add(label);
@@ -154,7 +160,10 @@ class GroupedSongListState extends State<GroupedSongList> {
     if (positions.isEmpty || _letters.isEmpty) return;
     final first = positions
         .where((p) => p.itemTrailingEdge > 0)
-        .fold<int?>(null, (acc, p) => acc == null || p.index < acc ? p.index : acc);
+        .fold<int?>(
+          null,
+          (acc, p) => acc == null || p.index < acc ? p.index : acc,
+        );
     if (first == null) return;
     String? label;
     for (final entry in _letterIndex.entries) {
@@ -168,6 +177,80 @@ class GroupedSongListState extends State<GroupedSongList> {
   /// 供页头「字母索引」按钮调用
   List<String> get letters => _letters;
 
+  Duration _scrollDurationTo(int index) {
+    final positions = _positions.itemPositions.value;
+    final firstVisible = positions
+        .where((position) => position.itemTrailingEdge > 0)
+        .fold<int?>(null, (first, position) {
+          if (first == null || position.index < first) return position.index;
+          return first;
+        });
+    final distance = firstVisible == null ? 0 : (index - firstVisible).abs();
+    final milliseconds = (150 + distance * 22).clamp(160, 520).toInt();
+    return Duration(milliseconds: milliseconds);
+  }
+
+  void _onPointerSignal(PointerSignalEvent signal) {
+    if (signal is! PointerScrollEvent || !_scroll.isAttached) return;
+    final delta = signal.scrollDelta.dy;
+    if (delta == 0) return;
+
+    GestureBinding.instance.pointerSignalResolver.register(signal, (event) {
+      final viewport = context.findRenderObject();
+      final positions =
+          _positions.itemPositions.value
+              .where(
+                (position) =>
+                    position.itemTrailingEdge > 0 &&
+                    position.itemLeadingEdge < 1,
+              )
+              .toList()
+            ..sort((a, b) => a.index.compareTo(b.index));
+      if (viewport is! RenderBox ||
+          !viewport.hasSize ||
+          viewport.size.height <= 0 ||
+          positions.isEmpty) {
+        return;
+      }
+
+      final fraction = delta / viewport.size.height;
+      var target = positions.first;
+      var targetAlignment = (target.itemLeadingEdge - fraction)
+          .clamp(0.0, 1.0)
+          .toDouble();
+      var bestError = double.infinity;
+      for (final position in positions) {
+        final alignment = position.itemLeadingEdge - fraction;
+        final error = alignment < 0
+            ? -alignment
+            : alignment > 1
+            ? alignment - 1
+            : 0.0;
+        if (error < bestError) {
+          bestError = error;
+          target = position;
+          targetAlignment = alignment.clamp(0.0, 1.0).toDouble();
+          if (error == 0) break;
+        }
+      }
+
+      final milliseconds = (120 + delta.abs() * 0.35)
+          .round()
+          .clamp(140, 240)
+          .toInt();
+      _scroll.scrollTo(
+        index: target.index,
+        alignment: targetAlignment,
+        duration: Duration(milliseconds: milliseconds),
+        curve: Curves.easeOutCubic,
+      );
+      (event as PointerScrollEvent).respond(allowPlatformDefault: false);
+    });
+  }
+
+  Widget _smoothWheelTarget(Widget child) =>
+      Listener(onPointerSignal: _onPointerSignal, child: child);
+
   /// 滚动到某首歌并高亮 2 秒（页面右下角「定位当前歌曲」按钮调用）
   void scrollToSong(String path) {
     final index = _items.indexWhere((e) => e is Song && e.path == path);
@@ -175,7 +258,7 @@ class GroupedSongListState extends State<GroupedSongList> {
     _scroll.scrollTo(
       index: index,
       alignment: 0.35,
-      duration: const Duration(milliseconds: 420),
+      duration: _scrollDurationTo(index),
       curve: Curves.easeOutCubic,
     );
     _highlightTimer?.cancel();
@@ -191,7 +274,7 @@ class GroupedSongListState extends State<GroupedSongList> {
     _scroll.scrollTo(
       index: index,
       alignment: 0,
-      duration: const Duration(milliseconds: 380),
+      duration: _scrollDurationTo(index),
       curve: Curves.easeOutCubic,
     );
     setState(() => _activeLetter = letter);
@@ -232,9 +315,9 @@ class GroupedSongListState extends State<GroupedSongList> {
                   },
                   onAddToPlaylist: () => _addToPlaylist(context),
                   onForget: () async {
-                    await context
-                        .read<LibraryService>()
-                        .forget(_selected.toList());
+                    await context.read<LibraryService>().forget(
+                      _selected.toList(),
+                    );
                     if (mounted) toggleSelectionMode();
                   },
                   onInfo: _selected.length == 1
@@ -286,45 +369,59 @@ class GroupedSongListState extends State<GroupedSongList> {
           // 桌面端 ScrollBehavior 会自动再套一条系统 Scrollbar，
           // 和右侧自绘的那条并排显示成「两根滚动条」，这里关掉系统的。
           child: ScrollConfiguration(
-            behavior:
-                ScrollConfiguration.of(context).copyWith(scrollbars: false),
+            behavior: ScrollConfiguration.of(
+              context,
+            ).copyWith(scrollbars: false),
             child: ScrollablePositionedList.builder(
-            itemScrollController: _scroll,
-            itemPositionsListener: _positions,
-            itemCount: _items.length,
-            padding: widget.padding,
-            itemBuilder: (ctx, i) {
-              final item = _items[i];
-              if (item is String) {
-                return GroupHeader(
-                  label: item,
-                  onTap: widget.showAlphaRail
-                      ? () => showAlphaPicker(
-                            context,
-                            letters: _letters,
-                            onSelect: jumpToLetter,
-                          )
-                      : null,
+              itemScrollController: _scroll,
+              itemPositionsListener: _positions,
+              physics: const BouncingScrollPhysics(
+                parent: RangeMaintainingScrollPhysics(),
+              ),
+              itemCount: _items.length,
+              padding: widget.padding,
+              itemBuilder: (ctx, i) {
+                final item = _items[i];
+                if (item is String) {
+                  return _smoothWheelTarget(
+                    GroupHeader(
+                      label: item,
+                      onTap: widget.showAlphaRail
+                          ? () => showAlphaPicker(
+                              context,
+                              letters: _letters,
+                              onSelect: jumpToLetter,
+                            )
+                          : null,
+                    ),
+                  );
+                }
+                final song = item as Song;
+                return _smoothWheelTarget(
+                  SongTile(
+                    song: song,
+                    context_: widget.songs,
+                    trackNumber: widget.showTrackNumber
+                        ? song.trackNumber
+                        : null,
+                    showYear: !widget.showTrackNumber,
+                    onRemoveFromPlaylist: widget.onRemoveFromPlaylist == null
+                        ? null
+                        : () => widget.onRemoveFromPlaylist!(song),
+                    heroAlbumFromSong: widget.heroAlbumFromSong,
+                    heroArtistFromSong: widget.heroArtistFromSong,
+                    selectable: _selectionMode,
+                    selected: _selected.contains(song.path),
+                    highlight: _highlightPath == song.path,
+                    onSelectToggle: () {
+                      if (!_selectionMode) {
+                        setState(() => _selectionMode = true);
+                      }
+                      _toggle(song);
+                    },
+                  ),
                 );
-              }
-              final song = item as Song;
-              return SongTile(
-                song: song,
-                context_: widget.songs,
-                trackNumber: widget.showTrackNumber ? song.trackNumber : null,
-                showYear: !widget.showTrackNumber,
-                onRemoveFromPlaylist: widget.onRemoveFromPlaylist == null
-                    ? null
-                    : () => widget.onRemoveFromPlaylist!(song),
-                selectable: _selectionMode,
-                selected: _selected.contains(song.path),
-                highlight: _highlightPath == song.path,
-                onSelectToggle: () {
-                  if (!_selectionMode) setState(() => _selectionMode = true);
-                  _toggle(song);
-                },
-              );
-            },
+              },
             ),
           ),
         ),
@@ -417,8 +514,14 @@ class _PositionedScrollbarState extends State<_PositionedScrollbar> {
         if (positions.isNotEmpty) {
           final first = positions.reduce((a, b) => a.index < b.index ? a : b);
           final last = positions.reduce((a, b) => a.index > b.index ? a : b);
-          final visible = (last.index - first.index + 1).clamp(1, widget.itemCount);
-          final maxStart = (widget.itemCount - visible).clamp(1, widget.itemCount);
+          final visible = (last.index - first.index + 1).clamp(
+            1,
+            widget.itemCount,
+          );
+          final maxStart = (widget.itemCount - visible).clamp(
+            1,
+            widget.itemCount,
+          );
           extent = (visible / widget.itemCount).clamp(0.06, 1.0);
           fraction = (first.index / maxStart).clamp(0.0, 1.0);
         }
@@ -460,8 +563,8 @@ class _PositionedScrollbarState extends State<_PositionedScrollbar> {
                               color: _dragging
                                   ? scheme.primary
                                   : _hover
-                                      ? scheme.primary.withOpacity(0.7)
-                                      : scheme.outlineVariant,
+                                  ? scheme.primary.withOpacity(0.7)
+                                  : scheme.outlineVariant,
                               borderRadius: BorderRadius.circular(999),
                             ),
                           ),
@@ -471,8 +574,10 @@ class _PositionedScrollbarState extends State<_PositionedScrollbar> {
                         if (_dragging && widget.bubbleLabel != null)
                           Positioned(
                             right: 22,
-                            top: (thumbTop + thumbH / 2 - 28)
-                                .clamp(0.0, (trackH - 56).clamp(0.0, trackH)),
+                            top: (thumbTop + thumbH / 2 - 28).clamp(
+                              0.0,
+                              (trackH - 56).clamp(0.0, trackH),
+                            ),
                             child: Material(
                               color: scheme.primary,
                               shape: const CircleBorder(),
@@ -481,11 +586,14 @@ class _PositionedScrollbarState extends State<_PositionedScrollbar> {
                                 width: 56,
                                 height: 56,
                                 child: Center(
-                                  child: Text(widget.bubbleLabel!,
-                                      style: TextStyle(
-                                          fontSize: 22,
-                                          fontWeight: FontWeight.w900,
-                                          color: scheme.onPrimary)),
+                                  child: Text(
+                                    widget.bubbleLabel!,
+                                    style: TextStyle(
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.w900,
+                                      color: scheme.onPrimary,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),

@@ -14,6 +14,7 @@ import '../../services/performance_diagnostics.dart';
 import '../../services/settings_service.dart';
 import '../widgets/karaoke_text.dart';
 import '../widgets/paragraph_karaoke_text.dart';
+import '../widgets/lyric_edge_fade.dart';
 
 /// 全屏歌词列表：
 /// * 平滑时钟仅在逐字扫动时以约 60 Hz 更新；暂停、隐藏或逐行歌词不请求动画帧。
@@ -43,7 +44,7 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _viewportKey = GlobalKey();
   List<GlobalKey> _lineKeys = const [];
-  String _lyricsId = '';
+  LyricSource? _keySource;
 
   Timer? _frameTimer;
   bool _tickerEnabled = true;
@@ -75,8 +76,10 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     final state = WidgetsBinding.instance.lifecycleState;
-    _appVisible = state != AppLifecycleState.hidden &&
-        state != AppLifecycleState.paused && state != AppLifecycleState.detached;
+    _appVisible =
+        state != AppLifecycleState.hidden &&
+        state != AppLifecycleState.paused &&
+        state != AppLifecycleState.detached;
   }
 
   @override
@@ -98,8 +101,10 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final wasVisible = _appVisible;
-    _appVisible = state != AppLifecycleState.hidden &&
-        state != AppLifecycleState.paused && state != AppLifecycleState.detached;
+    _appVisible =
+        state != AppLifecycleState.hidden &&
+        state != AppLifecycleState.paused &&
+        state != AppLifecycleState.detached;
     if (!wasVisible && _appVisible && widget.enabled && _player != null) {
       _reanchor(_player!.position, forceSnap: true);
     }
@@ -132,9 +137,17 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
     _reanchor(p.position);
   }
 
-  void _reanchor(Duration rawPos, {bool forceSnap = false, bool duringBuild = false}) {
-    _timeline.sync(positionMs: rawPos.inMilliseconds + _offsetMs,
-        playing: _playing, rate: _rate, force: forceSnap);
+  void _reanchor(
+    Duration rawPos, {
+    bool forceSnap = false,
+    bool duringBuild = false,
+  }) {
+    _timeline.sync(
+      positionMs: rawPos.inMilliseconds + _offsetMs,
+      playing: _playing,
+      rate: _rate,
+      force: forceSnap,
+    );
     final position = Duration(milliseconds: _timeline.positionMs);
     if (!duringBuild) {
       _clock.value = position;
@@ -188,7 +201,8 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
     for (var i = 0; i + 1 < lines.length; i++) {
       // 有行尾时间就以行尾算；普通 LRC 没有行尾时间时，保守地从这一行
       // 唱完 2.5s 之后才算空档，避免长句还没唱完就冒出圆点。
-      final start = lines[i].endTime?.inMilliseconds ??
+      final start =
+          lines[i].endTime?.inMilliseconds ??
           (lines[i].time.inMilliseconds + 2500);
       final end = lines[i + 1].time.inMilliseconds;
       if (end - start >= 4000) gaps.add(_LyricGap(start, end));
@@ -200,14 +214,23 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
     // Line-only lyrics are advanced by the player's position stream. A
     // vsync ticker is needed only while a visible line has a word sweep.
     final index = _activeIndex;
-    final shouldTick = widget.enabled && _tickerEnabled && _appVisible &&
-        _playing && _lyrics.synced && _wordAnimEnabled &&
-        index >= 0 && index < _lyrics.lines.length &&
+    final shouldTick =
+        widget.enabled &&
+        _tickerEnabled &&
+        _appVisible &&
+        _playing &&
+        _lyrics.synced &&
+        _wordAnimEnabled &&
+        index >= 0 &&
+        index < _lyrics.lines.length &&
         (_lyrics.lines[index].hasWords || _wordAnimSynthetic);
     if (shouldTick) {
       // Unlike a muted/skipped Ticker callback, this does not request a frame
       // on every 144/240 Hz vsync. Only active word sweeps need 60 Hz updates.
-      _frameTimer ??= Timer.periodic(const Duration(milliseconds: 16), (_) => _onTick());
+      _frameTimer ??= Timer.periodic(
+        const Duration(milliseconds: 16),
+        (_) => _onTick(),
+      );
     } else {
       _frameTimer?.cancel();
       _frameTimer = null;
@@ -239,10 +262,10 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
   }
 
   void _ensureKeys(LyricSource lyrics) {
-    if (_lyricsId == lyrics.id && _lineKeys.length == lyrics.lines.length) {
+    if (identical(_keySource, lyrics)) {
       return;
     }
-    _lyricsId = lyrics.id;
+    _keySource = lyrics;
     _lineKeys = List<GlobalKey>.generate(
       lyrics.lines.length,
       (_) => GlobalKey(),
@@ -251,6 +274,7 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
     _gaps = _findGaps(lyrics.lines);
     _activeGapStart = -1;
     _didInitialJump = false;
+    _lastScrolledIndex = -2;
   }
 
   void _scrollTo(int index, double alignment, {bool animate = true}) {
@@ -274,8 +298,9 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
       return;
     }
 
-    final rowTopInViewport =
-        rowBox.localToGlobal(Offset.zero, ancestor: viewBox).dy;
+    final rowTopInViewport = rowBox
+        .localToGlobal(Offset.zero, ancestor: viewBox)
+        .dy;
     final anchorY = viewBox.size.height * alignment - rowBox.size.height * 0.5;
     final rawTarget = _scrollController.offset + (rowTopInViewport - anchorY);
     final pos = _scrollController.position;
@@ -284,9 +309,15 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
     if ((target - _scrollController.offset).abs() < 1.0) return;
 
     if (animate) {
+      final distance = (target - _scrollController.offset).abs();
+      final viewportHeight = viewBox.size.height;
+      final durationMs = (150 + 230 * (distance / viewportHeight))
+          .round()
+          .clamp(150, 420)
+          .toInt();
       _scrollController.animateTo(
         target,
-        duration: const Duration(milliseconds: 450),
+        duration: Duration(milliseconds: durationMs),
         curve: Curves.easeOutCubic,
       );
     } else {
@@ -310,7 +341,7 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
     final offsetChanged = _offsetMs != settings.lyricOffsetMs;
     final rateChanged = (_rate - settings.playbackRate).abs() > 0.0001;
     final playingChanged = _playing != player.playing;
-    final sourceChanged = _lyrics.id != lyrics.id;
+    final sourceChanged = _lyrics != lyrics;
 
     _lyrics = lyrics;
     _offsetMs = settings.lyricOffsetMs;
@@ -320,7 +351,11 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
     _wordAnimSynthetic = settings.lyricWordAnimation.forceSynthetic;
 
     if (offsetChanged || rateChanged || playingChanged || sourceChanged) {
-      _reanchor(player.position, forceSnap: offsetChanged || sourceChanged, duringBuild: true);
+      _reanchor(
+        player.position,
+        forceSnap: offsetChanged || sourceChanged,
+        duringBuild: true,
+      );
     }
     _syncTickerState();
 
@@ -329,16 +364,25 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.lyrics_outlined,
-                size: 42, color: theme.colorScheme.onSurfaceVariant),
+            Icon(
+              Icons.lyrics_outlined,
+              size: 42,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
             const SizedBox(height: 12),
-            Text('暂无歌词',
-                style: theme.textTheme.titleMedium
-                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+            Text(
+              '暂无歌词',
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
             const SizedBox(height: 6),
-            Text('把同名 .lrc / .yrc / .qrc / .tlrc / .txt 放在歌曲旁边，或使用内嵌歌词',
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+            Text(
+              '把同名 .lrc / .yrc / .qrc / .tlrc / .txt 放在歌曲旁边，或使用内嵌歌词',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
           ],
         ),
       );
@@ -346,8 +390,9 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
 
     _ensureKeys(lyrics);
 
-    final effectiveIndex =
-        lyrics.synced ? (_activeIndex >= 0 ? _activeIndex : player.lyricIndex) : -1;
+    final effectiveIndex = lyrics.synced
+        ? (_activeIndex >= 0 ? _activeIndex : player.lyricIndex)
+        : -1;
     final alignment = widget.compact ? 0.35 : settings.lyricScrollPosition;
 
     if (!_didInitialJump && effectiveIndex >= 0) {
@@ -367,16 +412,15 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
 
     final size = MediaQuery.sizeOf(context);
     final vh = viewport.hasBoundedHeight ? viewport.maxHeight : size.height;
-    final scale =
-        settings.lyricAutoScale ? (vh / 800).clamp(0.72, 1.18) : 1.0;
+    final scale = settings.lyricAutoScale ? (vh / 800).clamp(0.72, 1.18) : 1.0;
     final activeFontSize = (widget.fontSize ?? settings.lyricFontSize) * scale;
     final inactiveFontSize = activeFontSize * 0.8;
-    final baseFontSize =
-        settings.lyricDistantView ? inactiveFontSize : activeFontSize;
-    final activeScale =
-        settings.lyricDistantView && inactiveFontSize > 0
-            ? activeFontSize / inactiveFontSize
-            : 1.0;
+    final baseFontSize = settings.lyricDistantView
+        ? inactiveFontSize
+        : activeFontSize;
+    final activeScale = settings.lyricDistantView && inactiveFontSize > 0
+        ? activeFontSize / inactiveFontSize
+        : 1.0;
     final translationActive = settings.lyricTranslationFontSize * scale;
     final translationBase = translationActive;
     final showTranslation = player.translationEnabled;
@@ -391,7 +435,12 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
       LyricPosition.center => TextAlign.center,
       LyricPosition.right => TextAlign.end,
     };
-    final sidePad = math.min(widget.maxWidth, viewport.hasBoundedWidth ? viewport.maxWidth : size.width) * (settings.lyricSideOffset / 100);
+    final sidePad =
+        math.min(
+          widget.maxWidth,
+          viewport.hasBoundedWidth ? viewport.maxWidth : size.width,
+        ) *
+        (settings.lyricSideOffset / 100);
 
     // 边界吸附（默认开）：不再用 padding 造空白，首句贴顶、末句贴底，
     // 由 _scrollTo 里的 clamp 自动完成。关掉则退回「焦点行永远停在锚点」。
@@ -402,8 +451,8 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
     final bottomSpacer = widget.compact
         ? 100.0
         : (anchorClamp
-            ? 0.0
-            : (vh * (1.0 - alignment) * 0.78).clamp(160.0, 520.0).toDouble());
+              ? 0.0
+              : (vh * (1.0 - alignment) * 0.78).clamp(160.0, 520.0).toDouble());
     final lineSpacing = widget.compact ? 6.0 : settings.lyricLineSpacing;
     final maxBlur = settings.lyricMaxBlur;
     final feather = widget.compact ? 0.0 : settings.lyricEdgeFeather;
@@ -421,11 +470,14 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
     double distanceFactorFor(int index) {
       if (effectiveIndex < 0 || index == effectiveIndex) return 0.0;
       final d = (index - effectiveIndex).abs();
-      final space = index < effectiveIndex ? vh * alignment : vh * (1.0 - alignment);
+      final space = index < effectiveIndex
+          ? vh * alignment
+          : vh * (1.0 - alignment);
       return (d * rowPitch / math.max(space, 120.0)).clamp(0.0, 1.0).toDouble();
     }
 
-    final gapActive = _activeGapStart >= 0 &&
+    final gapActive =
+        _activeGapStart >= 0 &&
         settings.lyricGapIndicator &&
         !widget.compact &&
         lyrics.synced &&
@@ -433,7 +485,8 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
 
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
-        if (n is UserScrollNotification && n.direction != ScrollDirection.idle) {
+        if (n is UserScrollNotification &&
+            n.direction != ScrollDirection.idle) {
           _lastUserScroll = DateTime.now();
           if (!_browsing) setState(() => _browsing = true);
           _resumeTimer?.cancel();
@@ -454,7 +507,8 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
           Positioned.fill(
             child: _EdgeFeather(
               amount: feather,
-              solidBackground: settings.lyricsBackgroundStyle == LyricsBackgroundStyle.solid
+              solidBackground:
+                  settings.lyricsBackgroundStyle == LyricsBackgroundStyle.solid
                   ? theme.colorScheme.surface
                   : null,
               child: Center(
@@ -462,8 +516,9 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
                   key: _viewportKey,
                   constraints: BoxConstraints(maxWidth: widget.maxWidth),
                   child: ScrollConfiguration(
-                    behavior: ScrollConfiguration.of(context)
-                        .copyWith(scrollbars: false),
+                    behavior: ScrollConfiguration.of(
+                      context,
+                    ).copyWith(scrollbars: false),
                     child: SingleChildScrollView(
                       controller: _scrollController,
                       padding: EdgeInsets.fromLTRB(
@@ -482,42 +537,58 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
                           mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: align,
                           children: [
-                            for (var lineIndex = 0;
-                                lineIndex < lyrics.lines.length;
-                                lineIndex++)
-                              _LyricLineWidget(
+                            for (
+                              var lineIndex = 0;
+                              lineIndex < lyrics.lines.length;
+                              lineIndex++
+                            )
+                              LyricEdgeFade(
                                 key: _lineKeys[lineIndex],
-                                line: lyrics.lines[lineIndex],
-                                active: lineIndex == effectiveIndex,
-                                past: lineIndex < effectiveIndex,
-                                distance: effectiveIndex < 0
+                                viewport: _viewportKey,
+                                scroll: _scrollController,
+                                amount:
+                                    settings.lyricsBackgroundStyle ==
+                                            LyricsBackgroundStyle.solid ||
+                                        PerformanceDiagnostics
+                                            .disableLyricsEdgeMask
                                     ? 0
-                                    : (lineIndex - effectiveIndex).abs(),
-                                distanceFactor: distanceFactorFor(lineIndex),
-                                browsing: _browsing,
-                                baseFontSize: baseFontSize,
-                                activeScale: activeScale,
-                                translationBase: translationBase,
-                                weight: settings.lyricFontWeight,
-                                align: align,
-                                textAlign: textAlign,
-                                showTranslation: showTranslation,
-                                autoBlur: settings.lyricAutoBlur,
-                                fade: settings.lyricFadeEffect,
-                                distant: settings.lyricDistantView,
-                                motionIntensity: settings.lyricMotionIntensity,
-                                maxBlur: maxBlur,
-                                spacing: lineSpacing,
-                                playedColor: playedColor,
-                                pendingColor: pendingColor,
-                                wordMode: _wordAnimEnabled
-                                    ? wordMode
-                                    : LyricWordAnimation.off,
-                                clock: _clock,
-                                onTap: () {
-                                  if (_browsing) setState(() => _browsing = false);
-                                  player.seekToLine(lineIndex);
-                                },
+                                    : feather,
+                                child: _LyricLineWidget(
+                                  line: lyrics.lines[lineIndex],
+                                  active: lineIndex == effectiveIndex,
+                                  past: lineIndex < effectiveIndex,
+                                  distance: effectiveIndex < 0
+                                      ? 0
+                                      : (lineIndex - effectiveIndex).abs(),
+                                  distanceFactor: distanceFactorFor(lineIndex),
+                                  browsing: _browsing,
+                                  baseFontSize: baseFontSize,
+                                  activeScale: activeScale,
+                                  translationBase: translationBase,
+                                  weight: settings.lyricFontWeight,
+                                  align: align,
+                                  textAlign: textAlign,
+                                  showTranslation: showTranslation,
+                                  autoBlur: settings.lyricAutoBlur,
+                                  fade: settings.lyricFadeEffect,
+                                  distant: settings.lyricDistantView,
+                                  motionIntensity:
+                                      settings.lyricMotionIntensity,
+                                  maxBlur: maxBlur,
+                                  spacing: lineSpacing,
+                                  playedColor: playedColor,
+                                  pendingColor: pendingColor,
+                                  wordMode: _wordAnimEnabled
+                                      ? wordMode
+                                      : LyricWordAnimation.off,
+                                  clock: _clock,
+                                  onTap: () {
+                                    if (_browsing) {
+                                      setState(() => _browsing = false);
+                                    }
+                                    player.seekToLine(lineIndex);
+                                  },
+                                ),
                               ),
                           ],
                         ),
@@ -552,7 +623,6 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
 
 class _LyricLineWidget extends StatefulWidget {
   const _LyricLineWidget({
-    super.key,
     required this.line,
     required this.active,
     required this.past,
@@ -614,10 +684,14 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
   bool _hover = false;
   LyricLine? _syntheticLine;
   List<LyricWord> _syntheticWords = const [];
+  Object? _measureKey;
+  double _measuredWidth = 0;
 
   @override
   Widget build(BuildContext context) {
-    if (widget.active && widget.wordMode.forceSynthetic && !widget.line.hasWords &&
+    if (widget.active &&
+        widget.wordMode.forceSynthetic &&
+        !widget.line.hasWords &&
         _syntheticLine != widget.line) {
       _syntheticLine = widget.line;
       _syntheticWords = KaraokeText.synthesizeWords(widget.line);
@@ -641,14 +715,18 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
     }
 
     final showTran = widget.showTranslation && widget.line.hasTranslation;
-    final weight = FontWeight.values[
-        ((widget.weight ~/ 100) - 1).clamp(0, FontWeight.values.length - 1)];
+    final weight =
+        FontWeight.values[((widget.weight ~/ 100) - 1).clamp(
+          0,
+          FontWeight.values.length - 1,
+        )];
 
     final layoutFontSize = widget.baseFontSize;
     // 对齐 BetterLyrics：模糊 = maxBlur × distanceFactor，随距离线性增长；
     // 只为最近的 3 行建立模糊层（ImageFiltered 每行都要 saveLayer），
     // 且模糊行不参与缩放动画，避免每帧重采样。
-    final blurSigma = (!active &&
+    final blurSigma =
+        (!active &&
             !widget.browsing &&
             widget.autoBlur &&
             intensity > 0.05 &&
@@ -662,8 +740,9 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
     } else if (blurring) {
       targetScale = 1.0;
     } else if (!widget.browsing && widget.distant) {
-      targetScale =
-          (1.0 - widget.distanceFactor * 0.12 * intensity).clamp(0.86, 1.0).toDouble();
+      targetScale = (1.0 - widget.distanceFactor * 0.12 * intensity)
+          .clamp(0.86, 1.0)
+          .toDouble();
     } else {
       targetScale = 1.0;
     }
@@ -674,30 +753,26 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
       _ => Alignment.centerLeft,
     };
 
-    final wantsWordSweep = widget.wordMode.enabled &&
+    final wantsWordSweep =
+        widget.wordMode.enabled &&
         (widget.line.hasWords || widget.wordMode.forceSynthetic);
 
     Widget mainText;
     if (active && wantsWordSweep) {
       mainText = RepaintBoundary(
-        child: ValueListenableBuilder<Duration>(
-          valueListenable: widget.clock,
-          builder: (_, pos, __) => ParagraphKaraokeText(
-            text: widget.line.text.isEmpty ? '♪' : widget.line.text,
-            words: widget.line.hasWords
-                ? widget.line.words
-                : _syntheticWords,
-            position: pos,
-            lineStart: widget.line.time,
-            textAlign: widget.textAlign,
-            playedColor: widget.playedColor,
-            pendingColor: widget.pendingColor,
-            style: TextStyle(
-              fontSize: layoutFontSize,
-              fontWeight: weight,
-              height: 1.26,
-              letterSpacing: 0.2,
-            ),
+        child: ParagraphKaraokeText(
+          text: widget.line.text.isEmpty ? '♪' : widget.line.text,
+          words: widget.line.hasWords ? widget.line.words : _syntheticWords,
+          clock: widget.clock,
+          lineStart: widget.line.time,
+          textAlign: widget.textAlign,
+          playedColor: widget.playedColor,
+          pendingColor: widget.pendingColor,
+          style: TextStyle(
+            fontSize: layoutFontSize,
+            fontWeight: weight,
+            height: 1.26,
+            letterSpacing: 0.2,
           ),
         ),
       );
@@ -724,24 +799,59 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
       builder: (ctx, c) {
         // Measure content without intrinsic layout: KaraokeText contains a
         // LayoutBuilder, which cannot answer intrinsic-width queries.
-        final textMax = math.max(1.0, c.maxWidth / math.max(1.0, widget.activeScale) - 24);
+        final textMax = math.max(
+          1.0,
+          c.maxWidth / math.max(1.0, widget.activeScale) - 24,
+        );
+        final measureKey = (
+          widget.line,
+          layoutFontSize,
+          weight,
+          showTran,
+          widget.translationBase,
+          textMax,
+          DefaultTextStyle.of(context).style,
+          Directionality.of(context),
+          MediaQuery.textScalerOf(context),
+        );
         double measure(String text, double size, FontWeight fontWeight) {
-          final painter = TextPainter(text: TextSpan(text: text,
-              style: DefaultTextStyle.of(context).style.merge(TextStyle(
-                fontSize: size, fontWeight: fontWeight,
-                height: 1.26, letterSpacing: 0.2))),
+          final painter = TextPainter(
+            text: TextSpan(
+              text: text,
+              style: DefaultTextStyle.of(context).style.merge(
+                TextStyle(
+                  fontSize: size,
+                  fontWeight: fontWeight,
+                  height: 1.26,
+                  letterSpacing: 0.2,
+                ),
+              ),
+            ),
             textDirection: Directionality.of(context),
-            textScaler: MediaQuery.textScalerOf(context))..layout(maxWidth: textMax);
+            textScaler: MediaQuery.textScalerOf(context),
+          )..layout(maxWidth: textMax);
           final width = painter.width;
           painter.dispose();
           return width;
         }
-        final originalWidth = measure(widget.line.text.isEmpty ? '♪' : widget.line.text,
-            layoutFontSize, weight);
-        final translatedWidth = showTran
-            ? measure(widget.line.translation!, widget.translationBase, FontWeight.w600) : 0.0;
-        final bubbleMaxW = (math.max(originalWidth, translatedWidth) + 24)
-            .clamp(0.0, c.maxWidth).toDouble();
+
+        if (_measureKey != measureKey) {
+          _measureKey = measureKey;
+          final originalWidth = measure(
+            widget.line.text.isEmpty ? '♪' : widget.line.text,
+            layoutFontSize,
+            weight,
+          );
+          final translatedWidth = showTran
+              ? measure(
+                  widget.line.translation!,
+                  widget.translationBase,
+                  FontWeight.w600,
+                )
+              : 0.0;
+          _measuredWidth = math.max(originalWidth, translatedWidth) + 24;
+        }
+        final bubbleMaxW = _measuredWidth.clamp(0.0, c.maxWidth).toDouble();
         Widget content = AnimatedOpacity(
           opacity: targetOpacity,
           duration: const Duration(milliseconds: 420),
@@ -759,8 +869,10 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
                     : Colors.transparent,
               ),
               child: Padding(
-                padding:
-                    EdgeInsets.symmetric(horizontal: 12, vertical: layoutFontSize * 0.25),
+                padding: EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: layoutFontSize * 0.25,
+                ),
                 child: Column(
                   crossAxisAlignment: widget.align,
                   mainAxisSize: MainAxisSize.min,
@@ -788,8 +900,7 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
                                 fontSize: widget.translationBase,
                                 fontWeight: FontWeight.w600,
                                 height: 1.26,
-                                color: widget.playedColor
-                                    .withOpacity(0.60),
+                                color: widget.playedColor.withOpacity(0.60),
                               ),
                             ),
                           ),
@@ -812,8 +923,11 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
             child: content,
           );
         }
-        return Align(alignment: origin, widthFactor: 1,
-          child: SizedBox(width: bubbleMaxW, child: content));
+        return Align(
+          alignment: origin,
+          widthFactor: 1,
+          child: SizedBox(width: bubbleMaxW, child: content),
+        );
       },
     );
 
@@ -867,7 +981,6 @@ class _LyricLineWidgetState extends State<_LyricLineWidget> {
   }
 }
 
-
 /// 一段「没有歌词」的时间轴空档（前奏 / 间奏）。
 class _LyricGap {
   const _LyricGap(this.startMs, this.endMs);
@@ -877,7 +990,11 @@ class _LyricGap {
 
 /// 歌词区上下边缘羽化：靠近边缘的行淡进背景，而不是被硬切一刀。
 class _EdgeFeather extends StatelessWidget {
-  const _EdgeFeather({required this.amount, required this.child, this.solidBackground});
+  const _EdgeFeather({
+    required this.amount,
+    required this.child,
+    this.solidBackground,
+  });
 
   final double amount;
   final Widget child;
@@ -891,47 +1008,51 @@ class _EdgeFeather extends StatelessWidget {
     if (background != null && background.alpha == 255) {
       // Against an opaque solid background, two narrow gradients produce the
       // same fade without a viewport-sized ShaderMask/saveLayer each frame.
-      return LayoutBuilder(builder: (context, constraints) {
-        final edgeHeight = constraints.maxHeight * feather;
-        Widget edge(bool top) => IgnorePointer(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: top
-                    ? [background, background.withOpacity(0)]
-                    : [background.withOpacity(0), background],
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final edgeHeight = constraints.maxHeight * feather;
+          Widget edge(bool top) => IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: top
+                      ? [background, background.withOpacity(0)]
+                      : [background.withOpacity(0), background],
+                ),
               ),
             ),
-          ),
-        );
-        return Stack(fit: StackFit.expand, children: [
-          child,
-          Positioned(left: 0, right: 0, top: 0, height: edgeHeight, child: edge(true)),
-          Positioned(left: 0, right: 0, bottom: 0, height: edgeHeight, child: edge(false)),
-        ]);
-      });
+          );
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              child,
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                height: edgeHeight,
+                child: edge(true),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: edgeHeight,
+                child: edge(false),
+              ),
+            ],
+          );
+        },
+      );
     }
 
     // Diagnostic A/B: bypass only the viewport-wide non-solid mask.
     if (PerformanceDiagnostics.disableLyricsEdgeMask) return child;
 
-    return ShaderMask(
-      blendMode: BlendMode.dstIn,
-      shaderCallback: (rect) => LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: const [
-          Color(0x00FFFFFF),
-          Color(0xFFFFFFFF),
-          Color(0xFFFFFFFF),
-          Color(0x00FFFFFF),
-        ],
-        stops: [0.0, feather, 1.0 - feather, 1.0],
-      ).createShader(rect),
-      child: child,
-    );
+    // Non-solid backgrounds use row-local edge layers (LyricEdgeFade).
+    return child;
   }
 }
 
@@ -970,8 +1091,9 @@ class _GapIndicatorState extends State<_GapIndicator>
               for (var i = 0; i < 3; i++) ...[
                 if (i > 0) const SizedBox(width: 9),
                 Opacity(
-                  opacity:
-                      (0.28 + 0.72 * _pulse(t, i / 3)).clamp(0.0, 1.0).toDouble(),
+                  opacity: (0.28 + 0.72 * _pulse(t, i / 3))
+                      .clamp(0.0, 1.0)
+                      .toDouble(),
                   child: Container(
                     width: 7,
                     height: 7,

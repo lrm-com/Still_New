@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 
 import '../../models/models.dart';
 import 'karaoke_text.dart' show computeWordSweepProgress;
@@ -12,7 +13,8 @@ class ParagraphKaraokeText extends StatefulWidget {
     super.key,
     required this.text,
     required this.words,
-    required this.position,
+    this.position = Duration.zero,
+    this.clock,
     required this.lineStart,
     required this.style,
     required this.textAlign,
@@ -23,6 +25,7 @@ class ParagraphKaraokeText extends StatefulWidget {
   final String text;
   final List<LyricWord> words;
   final Duration position;
+  final ValueListenable<Duration>? clock;
   final Duration lineStart;
   final TextStyle style;
   final TextAlign textAlign;
@@ -48,16 +51,28 @@ class _ParagraphKaraokeTextState extends State<ParagraphKaraokeText> {
     final scaler = MediaQuery.textScalerOf(context);
     final style = DefaultTextStyle.of(context).style.merge(widget.style);
     final previous = _geometry;
-    if (previous == null || previous.text != widget.text ||
-        previous.words != widget.words || previous.style != style ||
-        previous.align != widget.textAlign || previous.direction != direction ||
+    if (previous == null ||
+        previous.text != widget.text ||
+        previous.words != widget.words ||
+        previous.style != style ||
+        previous.align != widget.textAlign ||
+        previous.direction != direction ||
         previous.scaler != scaler) {
       previous?.dispose();
-      _geometry = _SweepGeometry(widget.text, widget.words, style,
-          widget.textAlign, direction, scaler);
+      _geometry = _SweepGeometry(
+        widget.text,
+        widget.words,
+        style,
+        widget.textAlign,
+        direction,
+        scaler,
+      );
     }
-    Widget text(Color color) => Text(widget.text,
-        textAlign: widget.textAlign, style: widget.style.copyWith(color: color));
+    Widget text(Color color) => Text(
+      widget.text,
+      textAlign: widget.textAlign,
+      style: widget.style.copyWith(color: color),
+    );
     return Stack(
       alignment: Alignment.topLeft,
       children: [
@@ -65,7 +80,12 @@ class _ParagraphKaraokeTextState extends State<ParagraphKaraokeText> {
         Positioned.fill(
           child: ClipPath(
             clipBehavior: Clip.hardEdge,
-            clipper: _SweepClipper(_geometry!, widget.position, widget.lineStart),
+            clipper: _SweepClipper(
+              _geometry!,
+              widget.position,
+              widget.lineStart,
+              widget.clock,
+            ),
             child: ExcludeSemantics(child: text(widget.playedColor)),
           ),
         ),
@@ -81,7 +101,14 @@ class _TimedBoxes {
 }
 
 class _SweepGeometry {
-  _SweepGeometry(this.text, this.words, this.style, this.align, this.direction, this.scaler);
+  _SweepGeometry(
+    this.text,
+    this.words,
+    this.style,
+    this.align,
+    this.direction,
+    this.scaler,
+  );
   final String text;
   final List<LyricWord> words;
   final TextStyle style;
@@ -117,8 +144,14 @@ class _SweepGeometry {
       }
       if (start < 0) continue;
       final end = start + token.length;
-      result.add(_TimedBoxes(word, painter.getBoxesForSelection(
-          TextSelection(baseOffset: start, extentOffset: end))));
+      result.add(
+        _TimedBoxes(
+          word,
+          painter.getBoxesForSelection(
+            TextSelection(baseOffset: start, extentOffset: end),
+          ),
+        ),
+      );
       cursor = end;
     }
     _boxes = result;
@@ -129,10 +162,12 @@ class _SweepGeometry {
 }
 
 class _SweepClipper extends CustomClipper<Path> {
-  _SweepClipper(this.geometry, this.position, this.lineStart);
+  _SweepClipper(this.geometry, this.position, this.lineStart, this.clock)
+    : super(reclip: clock);
   final _SweepGeometry geometry;
   final Duration position;
   final Duration lineStart;
+  final ValueListenable<Duration>? clock;
 
   @override
   Path getClip(Size size) {
@@ -143,15 +178,20 @@ class _SweepClipper extends CustomClipper<Path> {
         wordStartMs: word.time.inMilliseconds,
         wordEndMs: (word.endTime ?? word.time).inMilliseconds,
         lineStartMs: lineStart.inMilliseconds,
-        currentMs: position.inMilliseconds,
+        currentMs: (clock?.value ?? position).inMilliseconds,
       );
       if (progress <= 0) continue;
-      final total = item.boxes.fold<double>(0, (sum, b) => sum + (b.right - b.left));
+      final total = item.boxes.fold<double>(
+        0,
+        (sum, b) => sum + (b.right - b.left),
+      );
       var remaining = total * progress;
       for (final box in item.boxes) {
         final width = (box.right - box.left).clamp(0.0, remaining).toDouble();
         if (width > 0) {
-          final left = box.direction == TextDirection.rtl ? box.right - width : box.left;
+          final left = box.direction == TextDirection.rtl
+              ? box.right - width
+              : box.left;
           path.addRect(Rect.fromLTRB(left, box.top, left + width, box.bottom));
           remaining -= width;
         }
@@ -162,6 +202,8 @@ class _SweepClipper extends CustomClipper<Path> {
 
   @override
   bool shouldReclip(_SweepClipper oldClipper) =>
-      oldClipper.geometry != geometry || oldClipper.position != position ||
-      oldClipper.lineStart != lineStart;
+      oldClipper.geometry != geometry ||
+      oldClipper.position != position ||
+      oldClipper.lineStart != lineStart ||
+      oldClipper.clock != clock;
 }

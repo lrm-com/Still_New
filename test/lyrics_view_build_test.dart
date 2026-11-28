@@ -8,6 +8,7 @@ import 'package:still/models/models.dart';
 import 'package:still/services/lyrics_service.dart';
 import 'package:still/services/settings_service.dart';
 import 'package:still/ui/now_playing/lyrics_view.dart';
+import 'package:still/ui/widgets/lyric_edge_fade.dart';
 
 class _LyricsPlayer extends PlayerService {
   _LyricsPlayer(SettingsService settings) : super(settings, LyricsService());
@@ -41,7 +42,8 @@ void main() {
     expect(find.byType(ShaderMask), findsNothing);
     settings.lyricsBackgroundStyle = LyricsBackgroundStyle.gradient;
     await tester.pump();
-    expect(find.byType(ShaderMask), findsOneWidget);
+    expect(find.byType(ShaderMask), findsNothing);
+    expect(tester.widget<LyricEdgeFade>(find.byType(LyricEdgeFade)).amount, 0.1);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     player.dispose();

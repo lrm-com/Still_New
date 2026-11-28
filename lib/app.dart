@@ -4,7 +4,9 @@ import 'package:window_manager/window_manager.dart';
 
 import 'main.dart' show kAppName, kAppVersion;
 import 'services/desktop_integration.dart';
+import 'services/app_log.dart';
 import 'services/settings_service.dart';
+import 'services/render_activity.dart';
 import 'ui/shell.dart';
 
 /// 全局 navigator —— 关闭确认对话框是由窗口事件（而不是某个按钮）触发的，
@@ -19,6 +21,7 @@ class StillApp extends StatefulWidget {
 }
 
 class _StillAppState extends State<StillApp> with WindowListener {
+  bool _handlingClose = false;
   @override
   void initState() {
     super.initState();
@@ -36,21 +39,61 @@ class _StillAppState extends State<StillApp> with WindowListener {
   /// 托盘图标形同虚设。
   @override
   Future<void> onWindowClose() async {
-    final settings = context.read<SettingsService>();
-    final tray = DesktopIntegration.instance;
-    switch (settings.closeAction) {
-      case 'tray':
-        if (!await tray.hideToTray()) await tray.quit();
-      case 'exit':
-        await tray.quit();
-      default:
-        final choice = await _askCloseAction();
-        if (choice == null) return; // 取消：什么都不做
-        if (choice.remember) settings.closeAction = choice.action;
-        if (choice.action == 'exit' || !await tray.hideToTray()) {
+    if (_handlingClose) return;
+    _handlingClose = true;
+    try {
+      final settings = context.read<SettingsService>();
+      final tray = DesktopIntegration.instance;
+      AppLog.write(
+        '[window] 收到关闭事件 action=${settings.closeAction} '
+        'trayAvailable=${tray.trayAvailable}',
+      );
+      switch (settings.closeAction) {
+        case 'tray':
+          if (!await tray.hideToTray()) {
+            AppLog.write('[window] 托盘隐藏失败，保留主窗口');
+            if (await _confirmExitWithoutTray()) await tray.quit();
+          }
+        case 'exit':
           await tray.quit();
-        }
+        default:
+          final choice = await _askCloseAction();
+          if (choice == null) return; // 取消：什么都不做
+          if (choice.remember) settings.closeAction = choice.action;
+          if (choice.action == 'exit') {
+            await tray.quit();
+          } else if (!await tray.hideToTray()) {
+            AppLog.write('[window] 托盘隐藏失败，保留主窗口');
+            if (await _confirmExitWithoutTray()) await tray.quit();
+          }
+      }
+    } finally {
+      _handlingClose = false;
     }
+  }
+
+  Future<bool> _confirmExitWithoutTray() async {
+    final ctx = appNavigatorKey.currentContext;
+    if (ctx == null) return false;
+    return await showDialog<bool>(
+          context: ctx,
+          builder: (dialogCtx) => AlertDialog(
+            icon: const Icon(Icons.warning_amber_rounded),
+            title: const Text('系统托盘不可用'),
+            content: const Text('Still 无法注册系统托盘图标。可以取消关闭，或直接退出应用。'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogCtx).pop(false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogCtx).pop(true),
+                child: const Text('退出应用'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
   }
 
   Future<_CloseChoice?> _askCloseAction() async {
@@ -85,18 +128,19 @@ class _StillAppState extends State<StillApp> with WindowListener {
               child: const Text('取消'),
             ),
             TextButton(
-              onPressed: () => Navigator.of(dialogCtx)
-                  .pop(_CloseChoice('exit', remember)),
+              onPressed: () =>
+                  Navigator.of(dialogCtx).pop(_CloseChoice('exit', remember)),
               child: const Text('退出'),
             ),
             FilledButton(
               onPressed: DesktopIntegration.instance.trayAvailable
-                  ? () => Navigator.of(dialogCtx)
-                      .pop(_CloseChoice('tray', remember))
+                  ? () => Navigator.of(
+                      dialogCtx,
+                    ).pop(_CloseChoice('tray', remember))
                   : null,
-              child: Text(DesktopIntegration.instance.trayAvailable
-                  ? '最小化到托盘'
-                  : '托盘不可用'),
+              child: Text(
+                DesktopIntegration.instance.trayAvailable ? '最小化到托盘' : '托盘不可用',
+              ),
             ),
           ],
         ),
@@ -109,16 +153,25 @@ class _StillAppState extends State<StillApp> with WindowListener {
 
   @override
   Widget build(BuildContext context) {
-    final themeState = context.select<SettingsService, (Color, ThemeMode, bool)>(
-      (settings) =>
-          (settings.effectiveSeed, settings.themeMode, settings.pureBlackDarkMode),
-    );
+    final themeState = context
+        .select<SettingsService, (Color, ThemeMode, bool)>(
+          (settings) => (
+            settings.effectiveSeed,
+            settings.themeMode,
+            settings.pureBlackDarkMode,
+          ),
+        );
     final seed = themeState.$1;
     final themeMode = themeState.$2;
     final pureBlackDarkMode = themeState.$3;
-    final lightTheme = _buildTheme(ColorScheme.fromSeed(seedColor: seed), false);
-    var darkScheme =
-        ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark);
+    final lightTheme = _buildTheme(
+      ColorScheme.fromSeed(seedColor: seed),
+      false,
+    );
+    var darkScheme = ColorScheme.fromSeed(
+      seedColor: seed,
+      brightness: Brightness.dark,
+    );
     if (pureBlackDarkMode) {
       darkScheme = darkScheme.copyWith(
         surface: Colors.black,
@@ -136,6 +189,14 @@ class _StillAppState extends State<StillApp> with WindowListener {
       navigatorKey: appNavigatorKey,
       title: '$kAppName $kAppVersion',
       debugShowCheckedModeBanner: false,
+      builder: (_, child) => ValueListenableBuilder<bool>(
+        valueListenable: RenderActivity.instance,
+        child: child,
+        builder: (_, active, child) => TickerMode(
+          enabled: active,
+          child: IgnorePointer(ignoring: !active, child: child),
+        ),
+      ),
       themeMode: themeMode,
       theme: lightTheme,
       darkTheme: darkTheme,
@@ -259,7 +320,9 @@ class _StillAppState extends State<StillApp> with WindowListener {
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: scheme.inverseSurface,
-        contentTextStyle: text.bodyMedium?.copyWith(color: scheme.onInverseSurface),
+        contentTextStyle: text.bodyMedium?.copyWith(
+          color: scheme.onInverseSurface,
+        ),
         actionTextColor: scheme.inversePrimary,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
       ),
@@ -297,14 +360,16 @@ class _StillAppState extends State<StillApp> with WindowListener {
         thumbVisibility: const WidgetStatePropertyAll(true),
         interactive: true,
         thickness: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.hovered) ? 10 : 6),
+          (states) => states.contains(WidgetState.hovered) ? 10 : 6,
+        ),
         radius: const Radius.circular(999),
-        thumbColor: WidgetStateProperty.resolveWith((states) =>
-            states.contains(WidgetState.dragged)
-                ? scheme.primary
-                : states.contains(WidgetState.hovered)
-                    ? scheme.primary.withOpacity(0.7)
-                    : scheme.outlineVariant),
+        thumbColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.dragged)
+              ? scheme.primary
+              : states.contains(WidgetState.hovered)
+              ? scheme.primary.withOpacity(0.7)
+              : scheme.outlineVariant,
+        ),
         crossAxisMargin: 2,
         mainAxisMargin: 6,
       ),
@@ -320,15 +385,18 @@ class _StillAppState extends State<StillApp> with WindowListener {
         ),
       ),
 
-      pageTransitionsTheme: const PageTransitionsTheme(builders: {
-        TargetPlatform.windows: FadeUpwardsPageTransitionsBuilder(),
-        TargetPlatform.linux: FadeUpwardsPageTransitionsBuilder(),
-        TargetPlatform.macOS: CupertinoPageTransitionsBuilderPatch(),
-      }),
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.windows: FadeUpwardsPageTransitionsBuilder(),
+          TargetPlatform.linux: FadeUpwardsPageTransitionsBuilder(),
+          TargetPlatform.macOS: CupertinoPageTransitionsBuilderPatch(),
+        },
+      ),
     );
   }
 
-  static String? _platformFont() => null; // 跟随系统（Windows: 微软雅黑 / macOS: PingFang）
+  static String? _platformFont() =>
+      null; // 跟随系统（Windows: 微软雅黑 / macOS: PingFang）
 }
 
 /// macOS 上使用轻微的滑动转场
@@ -346,14 +414,14 @@ class CupertinoPageTransitionsBuilderPatch extends PageTransitionsBuilder {
     return FadeTransition(
       opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
       child: SlideTransition(
-        position: Tween(begin: const Offset(0, 0.02), end: Offset.zero)
-            .animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
+        position: Tween(begin: const Offset(0, 0.02), end: Offset.zero).animate(
+          CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
+        ),
         child: child,
       ),
     );
   }
 }
-
 
 class _CloseChoice {
   const _CloseChoice(this.action, this.remember);

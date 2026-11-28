@@ -7,6 +7,7 @@ import '../../services/playlist_service.dart';
 import '../../core/sorting.dart';
 import '../widgets/cover_art.dart';
 import '../widgets/track_list_page.dart';
+import '../widgets/tooltip_semantics_boundary.dart';
 
 class PlaylistPage extends StatelessWidget {
   const PlaylistPage({super.key, required this.playlist});
@@ -37,52 +38,68 @@ class PlaylistPage extends StatelessWidget {
             Text(
               '创建于 ${playlist.createdAt.year}-${playlist.createdAt.month.toString().padLeft(2, '0')}-${playlist.createdAt.day.toString().padLeft(2, '0')}'
               '  ·  可在列表中拖动排序',
-              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           ],
         ),
         actions: [
           // 原项目 playlist-detail 的 extraActions
-          Builder(builder: (ctx) {
-            final current = ctx.watch<PlayerService>().current;
-            return TextButton(
-              onPressed: current == null
-                  ? null
-                  : () {
-                      service.addSongs(playlist, [current]);
-                      ScaffoldMessenger.of(ctx).showSnackBar(
-                        SnackBar(content: Text('已添加《${current.title}》')),
-                      );
-                    },
-              child: const Text('添加当前歌曲'),
-            );
-          }),
-          PopupMenuButton<SortField>(
-            tooltip: '按字段重排歌单',
-            icon: const Icon(Icons.sort_rounded),
-            onSelected: (f) {
-              final sorted = sortSongs(songs, SortSpec(f));
-              service.reorderAll(playlist, sorted.map((e) => e.path).toList());
+          Builder(
+            builder: (ctx) {
+              final current = ctx.watch<PlayerService>().current;
+              return TextButton(
+                onPressed: current == null
+                    ? null
+                    : () {
+                        service.addSongs(playlist, [current]);
+                        ScaffoldMessenger.of(ctx).showSnackBar(
+                          SnackBar(content: Text('已添加《${current.title}》')),
+                        );
+                      },
+                child: const Text('添加当前歌曲'),
+              );
             },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: SortField.title, child: Text('按标题重排')),
-              PopupMenuItem(value: SortField.artist, child: Text('按艺术家重排')),
-              PopupMenuItem(value: SortField.album, child: Text('按专辑重排')),
-              PopupMenuItem(value: SortField.dateAdded, child: Text('按添加时间重排')),
-            ],
           ),
-          IconButton(
-            tooltip: '重命名',
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: () => _rename(context, service),
+          TooltipSemanticsBoundary(
+            child: PopupMenuButton<SortField>(
+              tooltip: '按字段重排歌单',
+              icon: const Icon(Icons.sort_rounded),
+              onSelected: (f) {
+                final sorted = sortSongs(songs, SortSpec(f));
+                service.reorderAll(
+                  playlist,
+                  sorted.map((e) => e.path).toList(),
+                );
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: SortField.title, child: Text('按标题重排')),
+                PopupMenuItem(value: SortField.artist, child: Text('按艺术家重排')),
+                PopupMenuItem(value: SortField.album, child: Text('按专辑重排')),
+                PopupMenuItem(
+                  value: SortField.dateAdded,
+                  child: Text('按添加时间重排'),
+                ),
+              ],
+            ),
           ),
-          IconButton(
-            tooltip: '删除歌单',
-            icon: const Icon(Icons.delete_outline_rounded),
-            onPressed: () {
-              service.remove(playlist);
-              Navigator.of(context).maybePop();
-            },
+          TooltipSemanticsBoundary(
+            child: IconButton(
+              tooltip: '重命名',
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: () => _rename(context, service),
+            ),
+          ),
+          TooltipSemanticsBoundary(
+            child: IconButton(
+              tooltip: '删除歌单',
+              icon: const Icon(Icons.delete_outline_rounded),
+              onPressed: () {
+                service.remove(playlist);
+                Navigator.of(context).maybePop();
+              },
+            ),
           ),
         ],
       ),
@@ -97,7 +114,10 @@ class PlaylistPage extends StatelessWidget {
         title: const Text('重命名歌单'),
         content: TextField(controller: c, autofocus: true),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
           FilledButton(
             onPressed: () {
               service.rename(playlist, c.text.trim());

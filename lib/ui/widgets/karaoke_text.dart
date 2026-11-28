@@ -88,26 +88,25 @@ class KaraokeSpec {
     bool? singleLine,
     bool? enabled,
     double? wordGap,
-  }) =>
-      KaraokeSpec(
-        fontSize: fontSize ?? this.fontSize,
-        weight: weight ?? this.weight,
-        played: played ?? this.played,
-        pending: pending ?? this.pending,
-        height: height,
-        letterSpacing: letterSpacing,
-        align: align ?? this.align,
-        stroke: stroke ?? this.stroke,
-        strokeWidth: strokeWidth ?? this.strokeWidth,
-        glow: glow ?? this.glow,
-        lift: lift ?? this.lift,
-        scale: scale ?? this.scale,
-        sweep: sweep ?? this.sweep,
-        preRoll: preRoll ?? this.preRoll,
-        singleLine: singleLine ?? this.singleLine,
-        enabled: enabled ?? this.enabled,
-        wordGap: wordGap ?? this.wordGap,
-      );
+  }) => KaraokeSpec(
+    fontSize: fontSize ?? this.fontSize,
+    weight: weight ?? this.weight,
+    played: played ?? this.played,
+    pending: pending ?? this.pending,
+    height: height,
+    letterSpacing: letterSpacing,
+    align: align ?? this.align,
+    stroke: stroke ?? this.stroke,
+    strokeWidth: strokeWidth ?? this.strokeWidth,
+    glow: glow ?? this.glow,
+    lift: lift ?? this.lift,
+    scale: scale ?? this.scale,
+    sweep: sweep ?? this.sweep,
+    preRoll: preRoll ?? this.preRoll,
+    singleLine: singleLine ?? this.singleLine,
+    enabled: enabled ?? this.enabled,
+    wordGap: wordGap ?? this.wordGap,
+  );
 
   /// 全屏歌词预设
   factory KaraokeSpec.fullscreen(
@@ -116,40 +115,38 @@ class KaraokeSpec {
     required Color pending,
     required TextAlign align,
     double fontScale = 1,
-  }) =>
-      KaraokeSpec(
-        fontSize: s.lyricFontSize * fontScale,
-        weight: fontWeightOf(s.lyricFontWeight),
-        played: played,
-        pending: pending,
-        align: align,
-        glow: true,
-        sweep: true,
-        preRoll: false,
-        enabled: s.lyricWordAnimation == LyricWordAnimation.auto,
-      );
+  }) => KaraokeSpec(
+    fontSize: s.lyricFontSize * fontScale,
+    weight: fontWeightOf(s.lyricFontWeight),
+    played: played,
+    pending: pending,
+    align: align,
+    glow: true,
+    sweep: true,
+    preRoll: false,
+    enabled: s.lyricWordAnimation == LyricWordAnimation.auto,
+  );
 
   /// 桌面歌词预设（SPlayer 同款单行硬边扫动）
   factory KaraokeSpec.desktop(
     SettingsService s, {
     double fontScale = 1,
     double wordGap = 0,
-  }) =>
-      KaraokeSpec(
-        fontSize: s.desktopLyricFontSize * fontScale,
-        weight: fontWeightOf(s.desktopLyricFontWeight),
-        played: Color(s.desktopLyricPlayedColor),
-        pending: Color(s.desktopLyricPendingColor),
-        stroke: Color(s.desktopLyricStrokeColor),
-        strokeWidth: s.desktopLyricStrokeWidth,
-        lift: 0,
-        scale: 1,
-        sweep: true,
-        preRoll: false,
-        singleLine: true,
-        enabled: s.desktopLyricWordByWord,
-        wordGap: wordGap,
-      );
+  }) => KaraokeSpec(
+    fontSize: s.desktopLyricFontSize * fontScale,
+    weight: fontWeightOf(s.desktopLyricFontWeight),
+    played: Color(s.desktopLyricPlayedColor),
+    pending: Color(s.desktopLyricPendingColor),
+    stroke: Color(s.desktopLyricStrokeColor),
+    strokeWidth: s.desktopLyricStrokeWidth,
+    lift: 0,
+    scale: 1,
+    sweep: true,
+    preRoll: false,
+    singleLine: true,
+    enabled: s.desktopLyricWordByWord,
+    wordGap: wordGap,
+  );
 }
 
 /// 100 / 200 … 900 → [FontWeight]
@@ -172,7 +169,10 @@ double computeWordSweepProgress({
   final rawDur = wordEndMs - wordStartMs;
   if (rawDur <= 0) return currentMs >= wordStartMs ? 1.0 : 0.0;
   final lead = preRoll ? kKaraokeLeadMs : 0;
-  final adjStart = math.max(lineStartMs.toDouble(), wordStartMs - lead.toDouble());
+  final adjStart = math.max(
+    lineStartMs.toDouble(),
+    wordStartMs - lead.toDouble(),
+  );
   final adjDur = math.max(1.0, wordEndMs - adjStart);
   return ((currentMs - adjStart) / adjDur).clamp(0.0, 1.0);
 }
@@ -218,7 +218,8 @@ class KaraokeText extends StatefulWidget {
         LyricWord(
           time: Duration(milliseconds: startMs + (total * i) ~/ chars.length),
           endTime: Duration(
-              milliseconds: startMs + (total * (i + 1)) ~/ chars.length),
+            milliseconds: startMs + (total * (i + 1)) ~/ chars.length,
+          ),
           text: chars[i],
         ),
     ];
@@ -234,7 +235,9 @@ class _KaraokeTextState extends State<KaraokeText> {
 
   @override
   Widget build(BuildContext context) {
-    final text = widget.line.text.isEmpty ? widget.placeholder : widget.line.text;
+    final text = widget.line.text.isEmpty
+        ? widget.placeholder
+        : widget.line.text;
 
     if (!widget.spec.enabled) {
       return _SimpleFilled(text: text, progress: 1.0, spec: widget.spec);
@@ -243,8 +246,8 @@ class _KaraokeTextState extends State<KaraokeText> {
     final words = widget.line.hasWords
         ? widget.line.words
         : (widget.syntheticFallback
-            ? KaraokeText.synthesizeWords(widget.line)
-            : const <LyricWord>[]);
+              ? KaraokeText.synthesizeWords(widget.line)
+              : const <LyricWord>[]);
     if (words.isEmpty) {
       return _SimpleFilled(
         text: text,
@@ -326,7 +329,8 @@ class _KaraokeLayout {
       letterSpacing: spec.letterSpacing,
     );
     final softShadows = <Shadow>[
-      if (spec.stroke != null) Shadow(color: spec.stroke!, blurRadius: 4),
+      if (spec.stroke != null && spec.strokeWidth <= 0)
+        Shadow(color: spec.stroke!, blurRadius: 1),
     ];
 
     final pendingStyle = base.copyWith(
@@ -392,26 +396,25 @@ class _KaraokeLayout {
       }
 
       final w = pending.width;
-      if (!spec.singleLine &&
-          maxWidth.isFinite &&
-          x > 0 &&
-          x + w > maxWidth) {
+      if (!spec.singleLine && maxWidth.isFinite && x > 0 && x + w > maxWidth) {
         y += lineH > 0 ? lineH : spec.fontSize * 1.2;
         x = 0;
         lineH = 0;
       }
       final h = pending.height;
-      laid.add(_WordLayout(
-        word: word,
-        x: x,
-        y: y,
-        width: w,
-        height: h,
-        pending: pending,
-        played: played,
-        glow: glow,
-        stroke: stroke,
-      ));
+      laid.add(
+        _WordLayout(
+          word: word,
+          x: x,
+          y: y,
+          width: w,
+          height: h,
+          pending: pending,
+          played: played,
+          glow: glow,
+          stroke: stroke,
+        ),
+      );
       lineH = math.max(lineH, h);
       x += w;
       if (word.text.endsWith(' ') && spec.wordGap > 0) x += spec.wordGap;
@@ -422,7 +425,9 @@ class _KaraokeLayout {
     }
 
     final naturalWidth = laid.fold<double>(
-        0, (m, w) => math.max(m, w.x + w.width));
+      0,
+      (m, w) => math.max(m, w.x + w.width),
+    );
     final alignWidth = spec.singleLine
         ? naturalWidth
         : math.min(maxWidth.isFinite ? maxWidth : naturalWidth, naturalWidth);
@@ -435,13 +440,15 @@ class _KaraokeLayout {
       }
       for (final line in byLine.values) {
         final lineWidth = line.fold<double>(
-            0, (m, w) => math.max(m, w.x - line.first.x + w.width));
+          0,
+          (m, w) => math.max(m, w.x - line.first.x + w.width),
+        );
         final slack = alignWidth - lineWidth;
         final shift = spec.align == TextAlign.center
             ? slack / 2
             : (spec.align == TextAlign.right || spec.align == TextAlign.end
-                ? slack
-                : 0.0);
+                  ? slack
+                  : 0.0);
         if (shift.abs() > 0.01) {
           for (final w in line) {
             w.x += shift;
@@ -450,10 +457,8 @@ class _KaraokeLayout {
       }
     }
 
-    final width = laid.fold<double>(
-        0, (m, w) => math.max(m, w.x + w.width));
-    final height = laid.fold<double>(
-        0, (m, w) => math.max(m, w.y + w.height));
+    final width = laid.fold<double>(0, (m, w) => math.max(m, w.x + w.width));
+    final height = laid.fold<double>(0, (m, w) => math.max(m, w.y + w.height));
     return _KaraokeLayout(
       words: laid,
       width: width,
@@ -534,12 +539,17 @@ class _KaraokePainter extends CustomPainter {
       if (glow != null) {
         // 正在唱的这个词的辉光按 keyframe 淡入淡出（0→25% 进，75%→100% 出），
         // 而不是随裁剪硬跳；saveLayer 只覆盖单个词，代价可忽略。
-        final glowAlpha =
-            math.min((t / 0.25).clamp(0.0, 1.0), ((1 - t) / 0.25).clamp(0.0, 1.0));
+        final glowAlpha = math.min(
+          (t / 0.25).clamp(0.0, 1.0),
+          ((1 - t) / 0.25).clamp(0.0, 1.0),
+        );
         if (glowAlpha > 0.02) {
           canvas.saveLayer(
             Rect.fromLTWH(w.x - 8, w.y - 8, w.width + 16, w.height + 16),
-            Paint()..color = const Color(0xFFFFFFFF).withOpacity(glowAlpha.toDouble()),
+            Paint()
+              ..color = const Color(
+                0xFFFFFFFF,
+              ).withOpacity(glowAlpha.toDouble()),
           );
           glow.paint(canvas, Offset(w.x, w.y));
           canvas.restore();
@@ -579,11 +589,12 @@ class _SimpleFilled extends StatelessWidget {
       height: spec.height,
       letterSpacing: spec.letterSpacing,
     );
-    final shadow = spec.stroke == null
+    final shadow = spec.stroke == null || spec.strokeWidth > 0
         ? null
-        : <Shadow>[Shadow(color: spec.stroke!, blurRadius: 4)];
+        : <Shadow>[Shadow(color: spec.stroke!, blurRadius: 1)];
+    final Widget fill;
     if (t <= 0.001 || t >= 0.999) {
-      return Text(
+      fill = Text(
         text,
         textAlign: spec.align,
         maxLines: spec.singleLine ? 1 : null,
@@ -593,27 +604,51 @@ class _SimpleFilled extends StatelessWidget {
           shadows: shadow,
         ),
       );
+    } else {
+      fill = ShaderMask(
+        blendMode: BlendMode.srcIn,
+        shaderCallback: (rect) {
+          final feather = rect.width > 0
+              ? (3.0 / rect.width).clamp(0.015, 0.22)
+              : 0.06;
+          final lo = (t - feather).clamp(0.0, 1.0);
+          final hi = (t + feather).clamp(0.0, 1.0);
+          return LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [spec.played, spec.played, spec.pending, spec.pending],
+            stops: [0.0, lo, hi, 1.0],
+          ).createShader(rect);
+        },
+        child: Text(
+          text,
+          textAlign: spec.align,
+          maxLines: spec.singleLine ? 1 : null,
+          softWrap: !spec.singleLine,
+          style: style.copyWith(color: Colors.white, shadows: shadow),
+        ),
+      );
     }
-    return ShaderMask(
-      blendMode: BlendMode.srcIn,
-      shaderCallback: (rect) {
-        final feather = rect.width > 0 ? (3.0 / rect.width).clamp(0.015, 0.22) : 0.06;
-        final lo = (t - feather).clamp(0.0, 1.0);
-        final hi = (t + feather).clamp(0.0, 1.0);
-        return LinearGradient(
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-          colors: [spec.played, spec.played, spec.pending, spec.pending],
-          stops: [0.0, lo, hi, 1.0],
-        ).createShader(rect);
-      },
-      child: Text(
-        text,
-        textAlign: spec.align,
-        maxLines: spec.singleLine ? 1 : null,
-        softWrap: !spec.singleLine,
-        style: style.copyWith(color: Colors.white, shadows: shadow),
-      ),
+
+    if (spec.stroke == null || spec.strokeWidth <= 0) return fill;
+    return Stack(
+      alignment: Alignment.topLeft,
+      children: [
+        Text(
+          text,
+          textAlign: spec.align,
+          maxLines: spec.singleLine ? 1 : null,
+          softWrap: !spec.singleLine,
+          style: style.copyWith(
+            foreground: Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = spec.strokeWidth
+              ..strokeJoin = StrokeJoin.round
+              ..color = spec.stroke!,
+          ),
+        ),
+        fill,
+      ],
     );
   }
 }

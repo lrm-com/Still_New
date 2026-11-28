@@ -15,8 +15,9 @@ import 'page_header.dart';
 ///
 /// 列表部分复用 [TrackListPage]（搜索 / 多选 / 批量操作 / 拖动滚动条都跟歌曲页一致）。
 class AlbumPage extends StatelessWidget {
-  const AlbumPage({super.key, required this.albumKey});
+  const AlbumPage({super.key, required this.albumKey, this.coverHeroTag});
   final String albumKey;
+  final Object? coverHeroTag;
 
   @override
   Widget build(BuildContext context) {
@@ -27,7 +28,8 @@ class AlbumPage extends StatelessWidget {
 
     if (album == null) {
       return const Scaffold(
-          body: EmptyHint(icon: Icons.album_outlined, text: '专辑不存在'));
+        body: EmptyHint(icon: Icons.album_outlined, text: '专辑不存在'),
+      );
     }
 
     final songs = album.orderedSongs;
@@ -45,8 +47,8 @@ class AlbumPage extends StatelessWidget {
         searchHint: '在本专辑中搜索',
         emptyIcon: Icons.album_outlined,
         emptyText: '这张专辑还没有歌曲',
-        sectionLabelBuilder:
-            multiDisc ? (s) => '光盘 ${s.discNumber}' : null,
+        sectionLabelBuilder: multiDisc ? (s) => '光盘 ${s.discNumber}' : null,
+        heroAlbumFromSong: false,
         leadingHeader: Padding(
           padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
           child: Column(
@@ -58,25 +60,34 @@ class AlbumPage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // 专辑封面降低占比，避免宽屏下压过标题与曲目信息。
-                    LayoutBuilder(builder: (ctx, c) {
-                      final size = (c.maxWidth * 0.24).clamp(148.0, 240.0).toDouble();
-                      return CoverArt(
+                    LayoutBuilder(
+                      builder: (ctx, c) {
+                        final size = (c.maxWidth * 0.24)
+                            .clamp(148.0, 240.0)
+                            .toDouble();
+                        return CoverArt(
                           path: album.coverPath,
                           size: size,
                           radius: 16,
-                          elevation: 4);
-                    }),
+                          elevation: 4,
+                          heroTag: coverHeroTag ?? albumCoverHeroTag(album.key),
+                        );
+                      },
+                    ),
                     const SizedBox(width: 22),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const SizedBox(height: 6),
-                          Text(album.name,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.headlineMedium
-                                  ?.copyWith(fontWeight: FontWeight.w800)),
+                          Text(
+                            album.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.headlineMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
                           const SizedBox(height: 8),
                           // 原项目：标题下方一行 `年份 X`，再接艺术家胶囊
                           Text(
@@ -84,7 +95,8 @@ class AlbumPage extends StatelessWidget {
                             '  ·  ${album.songs.length} 首'
                             '  ·  ${formatDuration(album.duration)}',
                             style: theme.textTheme.bodyMedium?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant),
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
                           ),
                           const SizedBox(height: 14),
                           // 专辑所涉及的艺术家（圆角胶囊，点击跳转艺术家页）
@@ -94,8 +106,9 @@ class AlbumPage extends StatelessWidget {
                             children: [
                               for (final a in album.allArtists)
                                 _ArtistPill(
-                                    name: a,
-                                    onTap: () => AppNav.openArtist(a)),
+                                  name: a,
+                                  onTap: () => AppNav.openArtist(a),
+                                ),
                             ],
                           ),
                           const SizedBox(height: 16),

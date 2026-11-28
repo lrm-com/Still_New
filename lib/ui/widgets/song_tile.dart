@@ -79,6 +79,8 @@ class SongTile extends StatefulWidget {
     this.highlight = false,
     this.showYear = true,
     this.onRemoveFromPlaylist,
+    this.heroAlbumFromSong = true,
+    this.heroArtistFromSong = true,
   });
 
   final Song song;
@@ -104,6 +106,8 @@ class SongTile extends StatefulWidget {
 
   /// 在歌单详情页里右键才会出现「从当前歌单移除」
   final VoidCallback? onRemoveFromPlaylist;
+  final bool heroAlbumFromSong;
+  final bool heroArtistFromSong;
 
   @override
   State<SongTile> createState() => _SongTileState();
@@ -111,6 +115,35 @@ class SongTile extends StatefulWidget {
 
 class _SongTileState extends State<SongTile> {
   bool _hover = false;
+  Object? _activeCoverHeroTag;
+
+  Future<void> _openArtist(String name) async {
+    if (!widget.heroArtistFromSong) {
+      AppNav.openArtist(name);
+      return;
+    }
+    final tag = artistCoverHeroTag(name);
+    setState(() => _activeCoverHeroTag = tag);
+    try {
+      await AppNav.openArtistWithCoverHero(name, tag);
+    } finally {
+      if (mounted) setState(() => _activeCoverHeroTag = null);
+    }
+  }
+
+  Future<void> _openAlbum(String albumKey) async {
+    if (!widget.heroAlbumFromSong) {
+      AppNav.openAlbum(albumKey);
+      return;
+    }
+    final tag = albumCoverHeroTag(albumKey);
+    setState(() => _activeCoverHeroTag = tag);
+    try {
+      await AppNav.openAlbumWithCoverHero(albumKey, tag);
+    } finally {
+      if (mounted) setState(() => _activeCoverHeroTag = null);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -132,7 +165,7 @@ class _SongTileState extends State<SongTile> {
           onTap: widget.selectable
               ? widget.onSelectToggle
               : (widget.onTap ??
-                  () => player.playSong(song, context: widget.context_)),
+                    () => player.playSong(song, context: widget.context_)),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
             height: widget.dense ? 54 : 72,
@@ -147,8 +180,8 @@ class _SongTileState extends State<SongTile> {
                   : isCurrent
                   ? scheme.secondaryContainer.withOpacity(0.55)
                   : _hover
-                      ? scheme.onSurface.withOpacity(0.05)
-                      : Colors.transparent,
+                  ? scheme.onSurface.withOpacity(0.05)
+                  : Colors.transparent,
             ),
             child: Row(
               children: [
@@ -165,15 +198,26 @@ class _SongTileState extends State<SongTile> {
                   SizedBox(
                     width: 48,
                     child: isCurrent
-                        ? Icon(Icons.graphic_eq_rounded, size: 18, color: scheme.primary)
+                        ? Icon(
+                            Icons.graphic_eq_rounded,
+                            size: 18,
+                            color: scheme.primary,
+                          )
                         : Text(
                             '${widget.trackNumber}',
-                            style: theme.textTheme.bodyMedium
-                                ?.copyWith(color: scheme.onSurfaceVariant),
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
                           ),
                   ),
                 if (widget.showCover) ...[
-                  CoverArt(path: song.coverPath, size: widget.dense ? 40 : 56, radius: 8),
+                  CoverArt(
+                    path: song.coverPath,
+                    size: widget.dense ? 40 : 56,
+                    radius: 8,
+                    heroTag:
+                        _activeCoverHeroTag ?? trackCoverHeroTag(song.path),
+                  ),
                   const SizedBox(width: 14),
                 ],
                 Expanded(
@@ -197,9 +241,10 @@ class _SongTileState extends State<SongTile> {
                           Flexible(
                             child: LinkText(
                               text: song.artist,
-                              style: theme.textTheme.bodySmall
-                                  ?.copyWith(color: scheme.onSurfaceVariant),
-                              onTap: () => AppNav.openArtist(song.primaryArtist),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                              onTap: () => _openArtist(song.primaryArtist),
                             ),
                           ),
                         ],
@@ -212,11 +257,12 @@ class _SongTileState extends State<SongTile> {
                     flex: 10,
                     child: LinkText(
                       text: song.album,
-                      style: theme.textTheme.bodyMedium
-                          ?.copyWith(color: scheme.onSurfaceVariant),
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
                       onTap: () {
                         if (library.albumByKey(song.albumKey) != null) {
-                          AppNav.openAlbum(song.albumKey);
+                          _openAlbum(song.albumKey);
                         }
                       },
                     ),
@@ -225,9 +271,12 @@ class _SongTileState extends State<SongTile> {
                   SizedBox(
                     width: 74,
                     child: Text(
-                      song.year == null || song.year == 0 ? '-' : '${song.year}',
-                      style: theme.textTheme.bodyMedium
-                          ?.copyWith(color: scheme.onSurfaceVariant),
+                      song.year == null || song.year == 0
+                          ? '-'
+                          : '${song.year}',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
                 SizedBox(
@@ -235,8 +284,9 @@ class _SongTileState extends State<SongTile> {
                   child: Text(
                     formatDuration(song.duration),
                     textAlign: TextAlign.right,
-                    style: theme.textTheme.bodyMedium
-                        ?.copyWith(color: scheme.onSurfaceVariant),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ],
@@ -257,37 +307,47 @@ class _SongTileState extends State<SongTile> {
 
     // 菜单结构与原项目一致：标题 → 专辑/艺术家 → 歌单/插播 → 复制/信息 → 移除
     Widget row(String label, [String? hotkey]) => Row(
-          children: [
-            Text(label),
-            if (hotkey != null) ...[
-              const Spacer(),
-              Text(hotkey,
-                  style: TextStyle(
-                      fontSize: 11, color: scheme.onSurfaceVariant)),
-            ],
-          ],
-        );
+      children: [
+        Text(label),
+        if (hotkey != null) ...[
+          const Spacer(),
+          Text(
+            hotkey,
+            style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+          ),
+        ],
+      ],
+    );
 
     final value = await showMenu<String>(
       context: context,
       position: RelativeRect.fromLTRB(
-        position.dx, position.dy, overlay.size.width - position.dx, 0),
+        position.dx,
+        position.dy,
+        overlay.size.width - position.dx,
+        0,
+      ),
       constraints: const BoxConstraints(minWidth: 300, maxWidth: 360),
       items: [
         PopupMenuItem(
           enabled: false,
           height: 32,
-          child: Text(song.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+          child: Text(
+            song.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+          ),
         ),
         PopupMenuItem(value: 'album', child: row('专辑：${song.album}')),
         PopupMenuItem(value: 'artist', child: row('艺术家：${song.artist}')),
         const PopupMenuDivider(),
         PopupMenuItem(value: 'addto', child: row('添加到歌单', '›')),
         PopupMenuItem(value: 'next', child: row('插播（当前播放后）', 'Ctrl+Enter')),
-        PopupMenuItem(value: 'afterlast', child: row('插播（上次插播后）', 'Shift+Enter')),
+        PopupMenuItem(
+          value: 'afterlast',
+          child: row('插播（上次插播后）', 'Shift+Enter'),
+        ),
         PopupMenuItem(value: 'toend', child: row('插播（队列末尾）', 'Alt+Enter')),
         const PopupMenuDivider(),
         PopupMenuItem(value: 'copypath', child: row('复制文件地址', 'Ctrl+C')),
@@ -296,8 +356,7 @@ class _SongTileState extends State<SongTile> {
         if (widget.onRemoveFromPlaylist != null)
           PopupMenuItem(
             value: 'removeFromPlaylist',
-            child: Text('从当前歌单移除',
-                style: TextStyle(color: scheme.primary)),
+            child: Text('从当前歌单移除', style: TextStyle(color: scheme.primary)),
           ),
         PopupMenuItem(
           value: 'forget',
@@ -316,17 +375,20 @@ class _SongTileState extends State<SongTile> {
       case 'copypath':
         await Clipboard.setData(ClipboardData(text: song.path));
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('已复制文件地址')));
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('已复制文件地址')));
         }
       case 'removeFromPlaylist':
         widget.onRemoveFromPlaylist?.call();
       case 'forget':
         await library.forget([song.path]);
       case 'artist':
-        AppNav.openArtist(song.primaryArtist);
+        _openArtist(song.primaryArtist);
       case 'album':
-        if (library.albumByKey(song.albumKey) != null) AppNav.openAlbum(song.albumKey);
+        if (library.albumByKey(song.albumKey) != null) {
+          _openAlbum(song.albumKey);
+        }
       case 'addto':
         _pickPlaylist(context, playlists, song);
       case 'info':

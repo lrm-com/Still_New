@@ -20,7 +20,7 @@ class _PlaybackShortcutsState extends State<PlaybackShortcuts> {
   @override
   void dispose() { _manager.dispose(); super.dispose(); }
   @override
-  Widget build(BuildContext context) => Shortcuts(manager: _manager,
+  Widget build(BuildContext context) => Shortcuts.manager(manager: _manager,
     child: Actions(actions: {
       _TogglePlaybackIntent: CallbackAction<_TogglePlaybackIntent>(
         onInvoke: (_) { widget.onToggle(); return null; }),

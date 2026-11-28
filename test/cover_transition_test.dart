@@ -43,6 +43,7 @@ void main() {
     np.open();
     await tester.pump();
     expect(tester.state(cover), same(state));
+    await tester.pump(); // Start the post-frame cover animation clock.
     await tester.pump(const Duration(milliseconds: 100));
     final midway = rect();
     expect(midway.width, greaterThan(start.width));
@@ -51,6 +52,7 @@ void main() {
     np.close();
     await tester.pump();
     expect(rect().width, closeTo(midway.width, 0.01));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(rect().width, lessThan(midway.width));
     await tester.pumpAndSettle();
@@ -78,7 +80,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getSize(find.text('HUD')), const Size(100, 100));
     expect(tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity)).opacity, 0);
-    expect(tester.widget<IgnorePointer>(find.byType(IgnorePointer).first).ignoring, isTrue);
+    expect(tester.widget<IgnorePointer>(find.descendant(
+      of: find.byType(HudVisibility), matching: find.byType(IgnorePointer)).first).ignoring, isTrue);
     await tester.pumpWidget(view(true));
     await tester.pumpAndSettle();
     await tester.tap(find.text('HUD'));

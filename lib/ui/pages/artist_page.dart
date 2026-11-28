@@ -12,8 +12,9 @@ import 'page_header.dart';
 
 /// 艺术家页面（参照图②③）：头像 + 名称 + 主页 / 歌曲 / 专辑 三个标签页
 class ArtistPage extends StatefulWidget {
-  const ArtistPage({super.key, required this.artistName});
+  const ArtistPage({super.key, required this.artistName, this.coverHeroTag});
   final String artistName;
+  final Object? coverHeroTag;
 
   @override
   State<ArtistPage> createState() => _ArtistPageState();
@@ -38,7 +39,8 @@ class _ArtistPageState extends State<ArtistPage>
 
     if (artist == null) {
       return const Scaffold(
-          body: EmptyHint(icon: Icons.person_off_outlined, text: '艺术家不存在'));
+        body: EmptyHint(icon: Icons.person_off_outlined, text: '艺术家不存在'),
+      );
     }
 
     // 艺术家歌曲：按专辑年份（旧→新）→ 专辑 → 音轨号 排序
@@ -57,7 +59,13 @@ class _ArtistPageState extends State<ArtistPage>
             child: Row(
               children: [
                 // 原项目用的是圆角方形大封面（最新单曲封面），不是圆形头像
-                CoverArt(path: artist.coverPath, size: 180, radius: 18),
+                CoverArt(
+                  path: artist.coverPath,
+                  size: 180,
+                  radius: 18,
+                  heroTag:
+                      widget.coverHeroTag ?? artistCoverHeroTag(artist.name),
+                ),
                 const SizedBox(width: 34),
                 Expanded(
                   child: Row(
@@ -65,19 +73,24 @@ class _ArtistPageState extends State<ArtistPage>
                     textBaseline: TextBaseline.alphabetic,
                     children: [
                       Flexible(
-                        child: Text(artist.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.displaySmall
-                                ?.copyWith(fontWeight: FontWeight.w800)),
+                        child: Text(
+                          artist.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.displaySmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
                       ),
                       const SizedBox(width: 12),
                       // 原项目 PageTitle：标题后跟一个暗色计数
-                      Text('${artist.songs.length}',
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          )),
+                      Text(
+                        '${artist.songs.length}',
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -98,7 +111,8 @@ class _ArtistPageState extends State<ArtistPage>
                 const Spacer(),
                 _ModeChip(
                   label: '顺序播放',
-                  active: context.watch<PlayerService>().mode ==
+                  active:
+                      context.watch<PlayerService>().mode ==
                       PlayMode.sequential,
                   onTap: () {
                     player.setMode(PlayMode.sequential);
@@ -154,10 +168,11 @@ class _Songs extends StatelessWidget {
       emptyText: '这位艺术家还没有歌曲',
       sectionLabelBuilder: (s) =>
           s.year != null ? '${s.album}  ·  ${s.year}' : s.album,
+      heroAlbumFromSong: false,
+      heroArtistFromSong: false,
     );
   }
 }
-
 
 /// 原项目的胶囊分段切换（`inline-flex rounded-xl border bg-soft p-1`）：
 /// 选中项是一块 `bg-surface` 的小胶囊 + accent 字色，这里额外加了一条
@@ -183,8 +198,10 @@ class _SegmentedTabsState extends State<_SegmentedTabs> {
   static const double _hPad = 18;
   static const double _vPad = 7;
   static const double _gap = 8;
-  static const TextStyle _labelStyle =
-      TextStyle(fontSize: 14, fontWeight: FontWeight.w600);
+  static const TextStyle _labelStyle = TextStyle(
+    fontSize: 14,
+    fontWeight: FontWeight.w600,
+  );
 
   @override
   void initState() {
@@ -214,8 +231,9 @@ class _SegmentedTabsState extends State<_SegmentedTabs> {
     if (i < widget.counts.length) {
       final cp = TextPainter(
         text: TextSpan(
-            text: '${widget.counts[i]}',
-            style: _labelStyle.copyWith(fontWeight: FontWeight.w500)),
+          text: '${widget.counts[i]}',
+          style: _labelStyle.copyWith(fontWeight: FontWeight.w500),
+        ),
         textDirection: TextDirection.ltr,
       )..layout();
       w += _gap + cp.width;
@@ -226,9 +244,12 @@ class _SegmentedTabsState extends State<_SegmentedTabs> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final widths = [for (var i = 0; i < widget.labels.length; i++) _segmentWidth(i)];
+    final widths = [
+      for (var i = 0; i < widget.labels.length; i++) _segmentWidth(i),
+    ];
     // 连续位置（滑动切换时指示块跟手）
-    final t = widget.controller.animation?.value ??
+    final t =
+        widget.controller.animation?.value ??
         widget.controller.index.toDouble();
     final lo = t.floor().clamp(0, widths.length - 1);
     final hi = t.ceil().clamp(0, widths.length - 1);
@@ -309,8 +330,9 @@ class _SegmentedTabsState extends State<_SegmentedTabs> {
                                     fontWeight: FontWeight.w500,
                                     color: i == index
                                         ? scheme.primary.withOpacity(0.75)
-                                        : scheme.onSurfaceVariant
-                                            .withOpacity(0.6),
+                                        : scheme.onSurfaceVariant.withOpacity(
+                                            0.6,
+                                          ),
                                   ),
                                   child: Text('${widget.counts[i]}'),
                                 ),
@@ -332,8 +354,11 @@ class _SegmentedTabsState extends State<_SegmentedTabs> {
 
 /// 「顺序播放 / 随机播放」描边小钮（当前模式用强调色描边）
 class _ModeChip extends StatelessWidget {
-  const _ModeChip(
-      {required this.label, required this.active, required this.onTap});
+  const _ModeChip({
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
 
   final String label;
   final bool active;
@@ -347,7 +372,9 @@ class _ModeChip extends StatelessWidget {
       style: OutlinedButton.styleFrom(
         visualDensity: VisualDensity.compact,
         foregroundColor: active ? scheme.primary : scheme.onSurface,
-        side: BorderSide(color: active ? scheme.primary : scheme.outlineVariant),
+        side: BorderSide(
+          color: active ? scheme.primary : scheme.outlineVariant,
+        ),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         textStyle: const TextStyle(fontSize: 13.5),

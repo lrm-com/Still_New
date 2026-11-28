@@ -13,6 +13,7 @@ import '../core/lyric_clock.dart';
 import '../services/app_log.dart';
 import '../services/settings_service.dart';
 import '../ui/widgets/karaoke_text.dart';
+import '../ui/widgets/tooltip_semantics_boundary.dart';
 import 'lyrics_channel.dart';
 import 'lyrics_ipc.dart';
 import 'lyrics_native.dart';
@@ -23,7 +24,6 @@ const Duration kSPlayerSwitchDuration = Duration(milliseconds: 600);
 
 /// 行索引与逐字高亮使用相同的歌词时间，不提前切换当前行。
 const int kSPlayerLookaheadMs = 0;
-
 
 double _revealSeconds = 3;
 
@@ -47,17 +47,21 @@ Future<void> runDesktopLyricsProcess(List<String> args) async {
   final windowConfigured = Completer<void>();
 
   // 立即启动 Flutter 渲染树（首帧即渲染 `--init=` 中的真实歌词与样式）
-  runApp(DesktopLyricsWindow(
-    channel: channel,
-    initialState: ipcArgs.initPayload,
-    windowConfigured: windowConfigured.future,
-  ));
+  runApp(
+    DesktopLyricsWindow(
+      channel: channel,
+      initialState: ipcArgs.initPayload,
+      windowConfigured: windowConfigured.future,
+    ),
+  );
 
   // 并行完成控制通道握手与原生窗口属性配置
   unawaited(_connectControlChannel(ipcArgs, channel));
-  unawaited(_configureLyricsWindow(args).whenComplete(() {
-    if (!windowConfigured.isCompleted) windowConfigured.complete();
-  }));
+  unawaited(
+    _configureLyricsWindow(args).whenComplete(() {
+      if (!windowConfigured.isCompleted) windowConfigured.complete();
+    }),
+  );
 }
 
 Future<void> _connectControlChannel(
@@ -73,13 +77,17 @@ Future<void> _connectControlChannel(
       onStage: (s) => AppLog.write('[lyrics] ipc: $s'),
     );
     channel.attach(client);
-    unawaited(client.closed.then((code) async {
-      AppLog.write('[lyrics] 通道结束 code=$code '
-          '(${LyricsExitCode.describe(code)})，退出');
-      await channel.dispose();
-      await AppLog.dispose();
-      exit(code);
-    }));
+    unawaited(
+      client.closed.then((code) async {
+        AppLog.write(
+          '[lyrics] 通道结束 code=$code '
+          '(${LyricsExitCode.describe(code)})，退出',
+        );
+        await channel.dispose();
+        await AppLog.dispose();
+        exit(code);
+      }),
+    );
   } on LyricsIpcException catch (e) {
     AppLog.write('[lyrics] 控制通道建立失败：${e.message}');
     await AppLog.dispose();
@@ -108,7 +116,7 @@ Future<void> _configureLyricsWindow(List<String> args) async {
     try {
       await windowManager.setHasShadow(false);
     } catch (_) {}
-    await windowManager.setMinimumSize(const Size(360, 88));
+    await windowManager.setMinimumSize(const Size(360, 56));
     await windowManager.setBounds(rect);
     await windowManager.setSkipTaskbar(true);
     await LyricsNative.setKeepAbove(true);
@@ -184,6 +192,7 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
   bool _visible = true;
   bool _hovering = false;
   bool _cursorInside = false;
+  bool? _windowsIgnoreMouse;
   bool _revealing = true;
   bool _windowListenerAttached = false;
   bool _windowConfigured = false;
@@ -434,10 +443,9 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
   void _applyStyleMap(Map<String, dynamic> m) {
     _locked = m['locked'] == true;
     _opaque = m['opaque'] == true;
-    _panelOpacity =
-        ((m['panelOpacity'] as num?)?.toDouble() ?? _panelOpacity)
-            .clamp(0.0, 1.0)
-            .toDouble();
+    _panelOpacity = ((m['panelOpacity'] as num?)?.toDouble() ?? _panelOpacity)
+        .clamp(0.0, 1.0)
+        .toDouble();
     _backdropBlur = ((m['backdropBlur'] as num?)?.toDouble() ?? _backdropBlur)
         .clamp(0.0, 24.0)
         .toDouble();
@@ -476,8 +484,10 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
     var rawPos = (m['posMs'] as num?)?.toInt() ?? 0;
     final sentAt = (m['sentAt'] as num?)?.toInt();
     if (_playing && sentAt != null) {
-      final transit =
-          (DateTime.now().millisecondsSinceEpoch - sentAt).clamp(0, 120);
+      final transit = (DateTime.now().millisecondsSinceEpoch - sentAt).clamp(
+        0,
+        120,
+      );
       rawPos += (transit * _rate).round();
     }
     _reanchorClock(rawPos, forceSnap: forceSnap || oldOffset != _offsetMs);
@@ -528,8 +538,12 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
   }
 
   void _reanchorClock(int rawPosMs, {bool forceSnap = false}) {
-    _timeline.sync(positionMs: rawPosMs + _offsetMs,
-        playing: _playing, rate: _rate, force: forceSnap);
+    _timeline.sync(
+      positionMs: rawPosMs + _offsetMs,
+      playing: _playing,
+      rate: _rate,
+      force: forceSnap,
+    );
     _clock.value = Duration(milliseconds: _timeline.positionMs);
   }
 
@@ -543,7 +557,10 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
     }
     if (shouldTick && _frameTimer == null) {
       _frameIntervalMs = interval;
-      _frameTimer = Timer.periodic(Duration(milliseconds: interval), (_) => _onTick());
+      _frameTimer = Timer.periodic(
+        Duration(milliseconds: interval),
+        (_) => _onTick(),
+      );
     }
   }
 
@@ -616,18 +633,41 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
       final cursor = await screenRetriever.getCursorScreenPoint();
       final bounds = await windowManager.getBounds();
       final inside = bounds.contains(cursor);
-      if (inside == _cursorInside) return;
-      _cursorInside = inside;
-      if (inside) {
-        _poke();
-      } else {
-        _hideChrome();
+      if (inside != _cursorInside) {
+        _cursorInside = inside;
+        if (inside) {
+          _poke();
+        } else {
+          _hideChrome();
+        }
+      }
+      if (Platform.isWindows) {
+        await _applyLock(cursor: cursor, bounds: bounds);
       }
     } catch (_) {}
   }
 
-  Future<void> _applyLock() async {
+  Future<void> _applyLock({Offset? cursor, Rect? bounds}) async {
     if (!_canDriveWindow || !_windowConfigured) return;
+
+    if (Platform.isWindows) {
+      var ignoreMouse = _locked;
+      if (_locked && _hovering) {
+        try {
+          cursor ??= await screenRetriever.getCursorScreenPoint();
+          bounds ??= await windowManager.getBounds();
+          final topBar = _topBarScreenRect(bounds);
+          ignoreMouse = topBar == null || !topBar.contains(cursor);
+        } catch (_) {
+          ignoreMouse = true;
+        }
+      }
+      if (_windowsIgnoreMouse != ignoreMouse) {
+        _windowsIgnoreMouse = ignoreMouse;
+        await LyricsNative.setClickThrough(ignoreMouse);
+      }
+      return;
+    }
 
     if (!_locked) {
       if (_lastRegion == 'normal') return;
@@ -650,7 +690,7 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
     final key = holes.isEmpty
         ? 'through'
         : 'hole:${holes.first.left.round()},${holes.first.top.round()},'
-            '${holes.first.width.round()},${holes.first.height.round()}';
+              '${holes.first.width.round()},${holes.first.height.round()}';
     if (key == _lastRegion) return;
     _lastRegion = key;
     await LyricsNative.setInputRegion(holes);
@@ -662,7 +702,8 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
     final box = ctx.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return null;
     final origin = box.localToGlobal(Offset.zero);
-    final dpr = MediaQuery.maybeOf(ctx)?.devicePixelRatio ??
+    final dpr =
+        MediaQuery.maybeOf(ctx)?.devicePixelRatio ??
         View.of(ctx).devicePixelRatio;
     final r = Rect.fromLTWH(
       origin.dx - 6,
@@ -671,26 +712,25 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
       box.size.height + 12,
     );
     return Rect.fromLTWH(
-        r.left * dpr, r.top * dpr, r.width * dpr, r.height * dpr);
+      r.left * dpr,
+      r.top * dpr,
+      r.width * dpr,
+      r.height * dpr,
+    );
   }
 
-  DateTime _lastGrow = DateTime.fromMillisecondsSinceEpoch(0);
-
-  void _ensureHeight(double desired) {
-    if (!_canDriveWindow || !_visible) return;
-    if (DateTime.now().difference(_lastGrow) < const Duration(seconds: 1)) {
-      return;
-    }
-    _lastGrow = DateTime.now();
-    () async {
-      try {
-        final size = await windowManager.getSize();
-        final want = desired.clamp(96.0, 420.0).toDouble();
-        if (want <= size.height + 1) return;
-        await windowManager.setSize(Size(size.width, want));
-        await _reportGeometry();
-      } catch (_) {}
-    }();
+  Rect? _topBarScreenRect(Rect bounds) {
+    final ctx = _topBarKey.currentContext;
+    if (ctx == null) return null;
+    final box = ctx.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return null;
+    final origin = box.localToGlobal(Offset.zero);
+    return Rect.fromLTWH(
+      bounds.left + origin.dx - 6,
+      bounds.top + origin.dy - 6,
+      box.size.width + 12,
+      box.size.height + 12,
+    );
   }
 
   Future<void> _reportGeometry() async {
@@ -713,15 +753,6 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
     // 打开后的 3s 自动展示只显示顶栏，不再整块变暗。
     final showPanel = (_hovering && !_locked) || _opaque;
     final showTopBar = _chromeVisible;
-
-    final secondSize = _fontSize * _secondLineScale;
-    // 固定槽位：第 2 行 top = 1.9×字号；窗口只需容纳两行 + 顶栏。
-    final wantedLyricsH = _doubleLine
-        ? _fontSize * 1.9 + secondSize * 1.35 + 12
-        : _fontSize * 1.45 + 14;
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _ensureHeight(84 + wantedLyricsH),
-    );
 
     return MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -752,8 +783,8 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
                           color: _opaque
                               ? _kPanelBase
                               : (showPanel
-                                  ? _kPanelBase.withOpacity(_panelOpacity)
-                                  : Colors.transparent),
+                                    ? _kPanelBase.withOpacity(_panelOpacity)
+                                    : Colors.transparent),
                           borderRadius: BorderRadius.circular(_kPanelRadius),
                           // Keep the same inset in both states so the lyric
                           // stage cannot jump when the border fades in.
@@ -776,27 +807,32 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
                                   ? null
                                   : (_) => _reportGeometry(),
                               child: Padding(
-                                padding: const EdgeInsets.fromLTRB(14, 60, 14, 12),
+                                padding: const EdgeInsets.fromLTRB(
+                                  14,
+                                  60,
+                                  14,
+                                  12,
+                                ),
                                 child: RepaintBoundary(
                                   child: DesktopLyricsStage(
-                                  title: _title,
-                                  artist: _artist,
-                                  pureMusic: _pureMusic,
-                                  synced: _synced,
-                                  lines: _lines,
-                                  clock: _clock,
-                                  doubleLine: _doubleLine,
-                                  showTranslation: _showTranslation,
-                                  wordByWord: _wordByWord,
-                                  switchAnimation: _switchAnimation,
-                                  align: _align,
-                                  fontSize: _fontSize,
-                                  secondLineScale: _secondLineScale,
-                                  fontWeight: _fontWeight,
-                                  playedColor: Color(_playedColor),
-                                  pendingColor: Color(_pendingColor),
-                                  strokeColor: Color(_strokeColor),
-                                  strokeWidth: _strokeWidth,
+                                    title: _title,
+                                    artist: _artist,
+                                    pureMusic: _pureMusic,
+                                    synced: _synced,
+                                    lines: _lines,
+                                    clock: _clock,
+                                    doubleLine: _doubleLine,
+                                    showTranslation: _showTranslation,
+                                    wordByWord: _wordByWord,
+                                    switchAnimation: _switchAnimation,
+                                    align: _align,
+                                    fontSize: _fontSize,
+                                    secondLineScale: _secondLineScale,
+                                    fontWeight: _fontWeight,
+                                    playedColor: Color(_playedColor),
+                                    pendingColor: Color(_pendingColor),
+                                    strokeColor: Color(_strokeColor),
+                                    strokeWidth: _strokeWidth,
                                   ),
                                 ),
                               ),
@@ -815,22 +851,24 @@ class _DesktopLyricsWindowState extends State<DesktopLyricsWindow>
                                   child: KeyedSubtree(
                                     key: _topBarKey,
                                     child: _DesktopLyricTopBar(
-                                        title: _title,
-                                        artist: _artist,
-                                        album: _album,
-                                        cover: _cover,
-                                        playing: _playing,
-                                        locked: _locked,
-                                        showTranslation: _showTranslation,
-                                        hasTranslation: _lines.any((line) => line.hasTranslation),
-                                        canDrag: !_locked && _canDriveWindow,
-                                        onCommand: _send,
-                                        onDragEnd: _reportGeometry,
+                                      title: _title,
+                                      artist: _artist,
+                                      album: _album,
+                                      cover: _cover,
+                                      playing: _playing,
+                                      locked: _locked,
+                                      showTranslation: _showTranslation,
+                                      hasTranslation: _lines.any(
+                                        (line) => line.hasTranslation,
                                       ),
+                                      canDrag: !_locked && _canDriveWindow,
+                                      onCommand: _send,
+                                      onDragEnd: _reportGeometry,
                                     ),
                                   ),
                                 ),
                               ),
+                            ),
 
                             // 3. 右下角窗口缩放握把
                             if (showPanel && !_locked && _canDriveWindow)
@@ -918,55 +956,57 @@ class _DesktopLyricTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, constraints) {
-      final w = constraints.maxWidth;
-      final sideWidth = (w - 140).clamp(100.0, w * 0.42);
-      return GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onPanStart: canDrag ? (_) => windowManager.startDragging() : null,
-        onPanEnd: canDrag ? (_) => onDragEnd() : null,
-        child: SizedBox(
-          height: 40,
-          child: Stack(
-            children: [
-              Positioned(
-                left: 0,
-                top: 0,
-                bottom: 0,
-                width: sideWidth,
-                child: _Meta(
-                  title: title,
-                  artist: artist,
-                  album: album,
-                  cover: cover,
-                  onTap: () => onCommand('main'),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth;
+        final sideWidth = (w - 140).clamp(100.0, w * 0.42);
+        return GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onPanStart: canDrag ? (_) => windowManager.startDragging() : null,
+          onPanEnd: canDrag ? (_) => onDragEnd() : null,
+          child: SizedBox(
+            height: 40,
+            child: Stack(
+              children: [
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: sideWidth,
+                  child: _Meta(
+                    title: title,
+                    artist: artist,
+                    album: album,
+                    cover: cover,
+                    onTap: () => onCommand('main'),
+                  ),
                 ),
-              ),
-              Positioned.fill(
-                child: Align(
-                  alignment: Alignment.center,
-                  child: _PlaybackControls(
-                    playing: playing,
+                Positioned.fill(
+                  child: Align(
+                    alignment: Alignment.center,
+                    child: _PlaybackControls(
+                      playing: playing,
+                      onCommand: onCommand,
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
+                  child: _WindowControls(
+                    locked: locked,
+                    showTranslation: showTranslation,
+                    hasTranslation: hasTranslation,
                     onCommand: onCommand,
                   ),
                 ),
-              ),
-              Positioned(
-                right: 0,
-                top: 0,
-                bottom: 0,
-                child: _WindowControls(
-                  locked: locked,
-                  showTranslation: showTranslation,
-                  hasTranslation: hasTranslation,
-                  onCommand: onCommand,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-      );
-    });
+        );
+      },
+    );
   }
 }
 
@@ -1048,10 +1088,10 @@ class _Meta extends StatelessWidget {
   }
 
   Widget _coverPlaceholder() => Icon(
-        Icons.music_note_rounded,
-        size: 22,
-        color: Colors.white.withOpacity(0.66),
-      );
+    Icons.music_note_rounded,
+    size: 22,
+    color: Colors.white.withOpacity(0.66),
+  );
 }
 
 class _PlaybackControls extends StatelessWidget {
@@ -1061,39 +1101,43 @@ class _PlaybackControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _TopBarButton(
-            icon: Icons.skip_previous_rounded,
-            tooltip: '上一曲',
-            size: 30,
-            iconSize: 16,
-            onTap: () => onCommand('previous'),
-          ),
-          const SizedBox(width: 8),
-          _TopBarButton(
-            icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-            tooltip: playing ? '暂停' : '播放',
-            size: 36,
-            iconSize: 18,
-            background: Colors.white.withOpacity(0.16),
-            onTap: () => onCommand('play-pause'),
-          ),
-          const SizedBox(width: 8),
-          _TopBarButton(
-            icon: Icons.skip_next_rounded,
-            tooltip: '下一曲',
-            size: 30,
-            iconSize: 16,
-            onTap: () => onCommand('next'),
-          ),
-        ],
-      );
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      _TopBarButton(
+        icon: Icons.skip_previous_rounded,
+        tooltip: '上一曲',
+        size: 30,
+        iconSize: 16,
+        onTap: () => onCommand('previous'),
+      ),
+      const SizedBox(width: 8),
+      _TopBarButton(
+        icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+        tooltip: playing ? '暂停' : '播放',
+        size: 36,
+        iconSize: 18,
+        background: Colors.white.withOpacity(0.16),
+        onTap: () => onCommand('play-pause'),
+      ),
+      const SizedBox(width: 8),
+      _TopBarButton(
+        icon: Icons.skip_next_rounded,
+        tooltip: '下一曲',
+        size: 30,
+        iconSize: 16,
+        onTap: () => onCommand('next'),
+      ),
+    ],
+  );
 }
 
 class _WindowControls extends StatelessWidget {
-  const _WindowControls({required this.locked, required this.showTranslation,
-    required this.hasTranslation, required this.onCommand});
+  const _WindowControls({
+    required this.locked,
+    required this.showTranslation,
+    required this.hasTranslation,
+    required this.onCommand,
+  });
   final bool showTranslation;
   final bool hasTranslation;
   final bool locked;
@@ -1101,43 +1145,47 @@ class _WindowControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _TopBarButton(
-            icon: locked ? Icons.lock_rounded : Icons.lock_open_rounded,
-            tooltip: locked ? '解锁桌面歌词（取消鼠标穿透）' : '锁定桌面歌词（鼠标穿透）',
-            size: 28,
-            iconSize: 16,
-            active: locked,
-            onTap: () => onCommand('lock-toggle'),
-          ),
-          const SizedBox(width: 6),
-          _TopBarButton(
-            icon: Icons.translate_rounded,
-            tooltip: !hasTranslation ? '当前歌曲无翻译' : showTranslation ? '隐藏翻译' : '显示翻译',
-            size: 28,
-            iconSize: 16,
-            active: hasTranslation && showTranslation,
-            onTap: hasTranslation ? () => onCommand('translation-toggle') : null,
-          ),
-          const SizedBox(width: 6),
-          _TopBarButton(
-            icon: Icons.settings_outlined,
-            tooltip: '桌面歌词设置',
-            size: 28,
-            iconSize: 16,
-            onTap: () => onCommand('desktop-settings'),
-          ),
-          const SizedBox(width: 6),
-          _TopBarButton(
-            icon: Icons.close_rounded,
-            tooltip: '关闭桌面歌词',
-            size: 28,
-            iconSize: 16,
-            onTap: () => onCommand('close'),
-          ),
-        ],
-      );
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      _TopBarButton(
+        icon: locked ? Icons.lock_rounded : Icons.lock_open_rounded,
+        tooltip: locked ? '解锁桌面歌词（取消鼠标穿透）' : '锁定桌面歌词（鼠标穿透）',
+        size: 28,
+        iconSize: 16,
+        active: locked,
+        onTap: () => onCommand('lock-toggle'),
+      ),
+      const SizedBox(width: 6),
+      _TopBarButton(
+        icon: Icons.translate_rounded,
+        tooltip: !hasTranslation
+            ? '当前歌曲无翻译'
+            : showTranslation
+            ? '隐藏翻译'
+            : '显示翻译',
+        size: 28,
+        iconSize: 16,
+        active: hasTranslation && showTranslation,
+        onTap: hasTranslation ? () => onCommand('translation-toggle') : null,
+      ),
+      const SizedBox(width: 6),
+      _TopBarButton(
+        icon: Icons.settings_outlined,
+        tooltip: '桌面歌词设置',
+        size: 28,
+        iconSize: 16,
+        onTap: () => onCommand('desktop-settings'),
+      ),
+      const SizedBox(width: 6),
+      _TopBarButton(
+        icon: Icons.close_rounded,
+        tooltip: '关闭桌面歌词',
+        size: 28,
+        iconSize: 16,
+        onTap: () => onCommand('close'),
+      ),
+    ],
+  );
 }
 
 class _TopBarButton extends StatefulWidget {
@@ -1168,35 +1216,43 @@ class _TopBarButtonState extends State<_TopBarButton> {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: widget.tooltip,
-      waitDuration: const Duration(milliseconds: 350),
-      child: MouseRegion(
-        cursor: widget.onTap == null ? SystemMouseCursors.basic : SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
-          onTap: widget.onTap,
-          child: Container(
-            width: widget.size,
-            height: widget.size,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: widget.background ??
-                  (_hover
-                      ? Colors.white.withOpacity(0.16)
-                      : Colors.white.withOpacity(0.08)),
-              border: Border.all(
-                color: _hover
-                    ? Colors.white.withOpacity(0.42)
-                    : Colors.white.withOpacity(0.16),
+    return TooltipSemanticsBoundary(
+      child: Tooltip(
+        message: widget.tooltip,
+        waitDuration: const Duration(milliseconds: 350),
+        child: MouseRegion(
+          cursor: widget.onTap == null
+              ? SystemMouseCursors.basic
+              : SystemMouseCursors.click,
+          onEnter: (_) => setState(() => _hover = true),
+          onExit: (_) => setState(() => _hover = false),
+          child: GestureDetector(
+            onTap: widget.onTap,
+            child: Container(
+              width: widget.size,
+              height: widget.size,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color:
+                    widget.background ??
+                    (_hover
+                        ? Colors.white.withOpacity(0.16)
+                        : Colors.white.withOpacity(0.08)),
+                border: Border.all(
+                  color: _hover
+                      ? Colors.white.withOpacity(0.42)
+                      : Colors.white.withOpacity(0.16),
+                ),
               ),
-            ),
-            child: Icon(
-              widget.icon,
-              size: widget.iconSize,
-              color: widget.onTap == null ? Colors.white38
-                  : widget.active ? const Color(0xFF7DD3FC) : Colors.white,
+              child: Icon(
+                widget.icon,
+                size: widget.iconSize,
+                color: widget.onTap == null
+                    ? Colors.white38
+                    : widget.active
+                    ? const Color(0xFF7DD3FC)
+                    : Colors.white,
+              ),
             ),
           ),
         ),
@@ -1303,8 +1359,9 @@ class DesktopLyricsStage extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final maxH =
-            constraints.maxHeight.isFinite ? constraints.maxHeight : 130.0;
+        final maxH = constraints.maxHeight.isFinite
+            ? constraints.maxHeight
+            : 130.0;
         final subScale = secondLineScale.clamp(0.4, 1.0);
         final desiredH = doubleLine
             ? fontSize * 1.9 + fontSize * subScale * 1.35 + 8.0
@@ -1475,7 +1532,7 @@ class DesktopLyricsStage extends StatelessWidget {
           slot: 1,
           align: curAlign,
           scale: subScale,
-          opacity: 0.86,
+          opacity: 1.0,
           child: _StaticStrokedLine(
             text: cur.translation!,
             fontSize: effFontSize,
@@ -1520,7 +1577,7 @@ class DesktopLyricsStage extends StatelessWidget {
           slot: 1,
           align: nextAlign,
           scale: subScale,
-          opacity: 0.84,
+          opacity: 1.0,
           child: _KaraokeOrPreviewLine(
             line: next,
             active: false,
@@ -1686,7 +1743,9 @@ class _SPlayerTransitionStageState extends State<_SPlayerTransitionStage> {
       }
       _entries
         ..clear()
-        ..addEntries(targets.map((t) => MapEntry(
+        ..addEntries(
+          targets.map(
+            (t) => MapEntry(
               t.id,
               _TrackedEntry(
                 id: t.id,
@@ -1697,7 +1756,9 @@ class _SPlayerTransitionStageState extends State<_SPlayerTransitionStage> {
                 opacity: t.opacity,
                 child: t.child,
               ),
-            )));
+            ),
+          ),
+        );
       return;
     }
 
@@ -1777,12 +1838,14 @@ class _SPlayerTransitionStageState extends State<_SPlayerTransitionStage> {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final maxH =
-            constraints.maxHeight.isFinite ? constraints.maxHeight : 130.0;
+        final maxH = constraints.maxHeight.isFinite
+            ? constraints.maxHeight
+            : 130.0;
         _reconcile(maxH);
 
-        final dur =
-            widget.switchAnimation ? kSPlayerSwitchDuration : Duration.zero;
+        final dur = widget.switchAnimation
+            ? kSPlayerSwitchDuration
+            : Duration.zero;
 
         return ClipRect(
           child: Stack(
@@ -1875,12 +1938,13 @@ class _KaraokeOrPreviewLineState extends State<_KaraokeOrPreviewLine> {
 
     // SPlayer：可用终点 = 行尾 - 2s；进度过 30% 后线性滚动到行尾。
     final startMs = widget.line.time.inMilliseconds.toDouble();
-    final endMs = (widget.line.endTime?.inMilliseconds ??
-            (widget.line.time.inMilliseconds + 4500))
-        .toDouble();
+    final endMs =
+        (widget.line.endTime?.inMilliseconds ??
+                (widget.line.time.inMilliseconds + 4500))
+            .toDouble();
     final end = math.max(startMs + 0.001, endMs - 2000.0);
-    final progress =
-        ((position.inMilliseconds - startMs) / (end - startMs)).clamp(0.0, 1.0);
+    final progress = ((position.inMilliseconds - startMs) / (end - startMs))
+        .clamp(0.0, 1.0);
     if (progress <= 0.30) {
       if (_hScroll.offset != 0.0) _hScroll.jumpTo(0.0);
       return;
@@ -1978,7 +2042,7 @@ class _StaticStrokedLine extends StatelessWidget {
             softWrap: false,
             style: style.copyWith(
               color: color,
-              shadows: [Shadow(color: strokeColor, blurRadius: 4)],
+              shadows: [Shadow(color: strokeColor, blurRadius: 1)],
             ),
           )
         : Stack(
@@ -2000,10 +2064,7 @@ class _StaticStrokedLine extends StatelessWidget {
                 text,
                 maxLines: 1,
                 softWrap: false,
-                style: style.copyWith(
-                  color: color,
-                  shadows: [Shadow(color: strokeColor, blurRadius: 4)],
-                ),
+                style: style.copyWith(color: color),
               ),
             ],
           );

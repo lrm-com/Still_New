@@ -54,68 +54,79 @@ class _ArtistsPageState extends State<ArtistsPage> {
         Expanded(
           child: artists.isEmpty
               ? const EmptyHint(icon: Icons.people_alt_outlined, text: '没有艺术家')
-              : LayoutBuilder(builder: (context, constraints) {
-                  if (constraints.maxWidth < 1) {
-                    return const SizedBox.shrink();
-                  }
-                  final pad = constraints.maxWidth < 600 ? 12.0 : 28.0;
-                  return GridView.builder(
-                    padding: EdgeInsets.fromLTRB(pad, 8, pad, 28),
-                    // 原项目：横向卡片（左 64 方形封面 + 右名称与统计），不是圆形头像
-                    gridDelegate:
-                        const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 420,
-                      mainAxisExtent: 96,
-                      crossAxisSpacing: 16,
-                      mainAxisSpacing: 16,
-                    ),
-                    itemCount: artists.length,
-                    itemBuilder: (ctx, i) {
-                      final a = artists[i];
-                      final scheme = Theme.of(context).colorScheme;
-                      return Material(
-                        color: scheme.surfaceContainerHigh.withOpacity(0.7),
-                        borderRadius: BorderRadius.circular(14),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: () => AppNav.openArtist(a.name),
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Row(
-                              children: [
-                                CoverArt(path: a.coverPath, size: 64, radius: 12),
-                                const SizedBox(width: 16),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Text(
-                                        a.name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                          fontSize: 19,
-                                          fontWeight: FontWeight.w700),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      '${a.songs.length} 首歌曲 · ${a.albums.length} 张专辑',
-                                      style: TextStyle(
-                                          fontSize: 12.5,
-                                          color: scheme.onSurfaceVariant),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
+              : LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (constraints.maxWidth < 1) {
+                      return const SizedBox.shrink();
+                    }
+                    final pad = constraints.maxWidth < 600 ? 12.0 : 28.0;
+                    return GridView.builder(
+                      padding: EdgeInsets.fromLTRB(pad, 8, pad, 28),
+                      // 原项目：横向卡片（左 64 方形封面 + 右名称与统计），不是圆形头像
+                      gridDelegate:
+                          const SliverGridDelegateWithMaxCrossAxisExtent(
+                            maxCrossAxisExtent: 420,
+                            mainAxisExtent: 96,
+                            crossAxisSpacing: 16,
+                            mainAxisSpacing: 16,
                           ),
-                        ),
-                      ),
+                      itemCount: artists.length,
+                      itemBuilder: (ctx, i) {
+                        final a = artists[i];
+                        final scheme = Theme.of(context).colorScheme;
+                        return Material(
+                          color: scheme.surfaceContainerHigh.withOpacity(0.7),
+                          borderRadius: BorderRadius.circular(14),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () => AppNav.openArtist(a.name),
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Row(
+                                children: [
+                                  CoverArt(
+                                    path: a.coverPath,
+                                    size: 64,
+                                    radius: 12,
+                                    heroTag: artistCoverHeroTag(a.name),
+                                  ),
+                                  const SizedBox(width: 16),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Text(
+                                          a.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 19,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          '${a.songs.length} 首歌曲 · ${a.albums.length} 张专辑',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            color: scheme.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
                     );
                   },
-                );
-              }),
+                ),
         ),
       ],
     );

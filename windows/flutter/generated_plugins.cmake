@@ -7,12 +7,11 @@ list(APPEND FLUTTER_PLUGIN_LIST
   desktop_multi_window
   mpv_audio_kit
   screen_retriever
-  tray_manager
   window_manager
-  windows_taskbar
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST
+  jni
 )
 
 set(PLUGIN_BUNDLED_LIBRARIES)

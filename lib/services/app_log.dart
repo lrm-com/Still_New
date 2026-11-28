@@ -9,20 +9,18 @@ import 'package:path_provider/path_provider.dart';
 /// release 下 `debugPrint` / `stdout` **没有任何落点** —— 桌面歌词子进程若在显示窗口
 /// 之前就退出，用户只会看到「点按钮没反应」，我们这边一点线索都没有。
 ///
-/// **同步写盘**：以前用 `file.openWrite()` 的带缓冲 `IOSink`，进程 `exit()` 不会
-/// flush，结果崩溃前最关键的几行日志全丢了 —— 2026-10-18 那次 Windows 排障就被
-/// 这一点坑过（日志只剩两行启动信息，像是「什么都没发生」）。现在每条都
-/// `writeStringSync` + `flushSync`，宁可慢一点也不能丢。
+/// 每条记录串行异步写入并 flush，避免磁盘同步刷写阻塞 UI 线程。
+/// 正常退出由应用生命周期等待队列排空；强制结束仍可能丢失最后一条记录。
 ///
-/// 日志位置：
-/// * Windows：`%APPDATA%\Still\logs\still.log`（子进程写 `still-lyrics.log`）
-/// * Linux：`~/.local/share/<app>/logs/…`
+/// 日志位于应用支持目录下的 `logs/` 子目录。
 class AppLog {
   AppLog._();
 
   static RandomAccessFile? _file;
   static String? _path;
-  static bool _initializing = false;
+  static Future<void>? _initialization;
+  static Future<void> _writes = Future<void>.value();
+  static String? initError;
 
   /// 初始化之前产生的日志先攒着，拿到文件后补写
   static final List<String> _pending = <String>[];
@@ -30,32 +28,78 @@ class AppLog {
   /// 当前日志文件路径（设置页「打开日志」用）
   static String? get path => _path;
 
-  static Future<void> init({String name = 'still'}) async {
-    if (_file != null || _initializing) return;
-    _initializing = true;
+  static Future<void> init({String name = 'still'}) {
+    if (_file != null) return Future<void>.value();
+    final active = _initialization;
+    if (active != null) return active;
+    final initialization = _initialize(name);
+    _initialization = initialization;
+    return initialization.whenComplete(() {
+      if (identical(_initialization, initialization)) _initialization = null;
+    });
+  }
+
+  static Future<void> _initialize(String name) async {
     try {
-      final base = await getApplicationSupportDirectory();
-      final dir = Directory('${base.path}${Platform.pathSeparator}logs');
-      if (!dir.existsSync()) dir.createSync(recursive: true);
-      final file = File('${dir.path}${Platform.pathSeparator}$name.log');
-      // 超过 1MB 就轮转一次，避免无限增长
-      if (file.existsSync() && file.lengthSync() > 1024 * 1024) {
-        try {
-          file.renameSync('${file.path}.1');
-        } catch (_) {}
+      final candidates = <Directory>[];
+      final failures = <String>[];
+      try {
+        candidates.add(await getApplicationSupportDirectory());
+      } catch (error) {
+        failures.add('读取应用支持目录失败：$error');
       }
-      _path = file.path;
-      _file = file.openSync(mode: FileMode.append);
+
+      if (Platform.isWindows) {
+        final appData = Platform.environment['APPDATA'];
+        if (appData != null && appData.isNotEmpty) {
+          candidates.add(
+            Directory('$appData${Platform.pathSeparator}com.still.player'),
+          );
+        }
+      }
+
+      Object? lastError;
+      for (final base in candidates) {
+        try {
+          final dir = Directory('${base.path}${Platform.pathSeparator}logs');
+          dir.createSync(recursive: true);
+          final file = File('${dir.path}${Platform.pathSeparator}$name.log');
+          if (file.existsSync() && file.lengthSync() > 1024 * 1024) {
+            try {
+              file.renameSync('${file.path}.1');
+            } catch (_) {}
+          }
+          final openedFile = file.openSync(mode: FileMode.append);
+          _path = file.path;
+          _file = openedFile;
+          initError = null;
+          if (failures.isNotEmpty) {
+            write('[AppLog] 使用备用日志目录；前序失败：${failures.join(' | ')}');
+          }
+          break;
+        } catch (error) {
+          lastError = error;
+          failures.add('${base.path}：$error');
+        }
+      }
+      if (_file == null) {
+        _path = null;
+        initError = '无法创建 Still 日志文件：${lastError ?? initError ?? '没有可用的应用目录'}';
+        debugPrint('[AppLog] $initError');
+        return;
+      }
+
       for (final line in _pending) {
         _writeRaw(line);
       }
       _pending.clear();
-      write('==== $name 启动 ${DateTime.now()} '
-          '(${Platform.operatingSystem} ${Platform.operatingSystemVersion}) ====');
-    } catch (e) {
-      debugPrint('[AppLog] 初始化失败：$e');
-    } finally {
-      _initializing = false;
+      write(
+        '==== $name 启动 ${DateTime.now()} '
+        '(${Platform.operatingSystem} ${Platform.operatingSystemVersion}) ====',
+      );
+    } catch (error) {
+      initError = '日志初始化失败：$error';
+      debugPrint('[AppLog] $initError');
     }
   }
 
@@ -70,21 +114,22 @@ class AppLog {
   }
 
   static void _writeRaw(String line) {
-    try {
-      final f = _file;
-      if (f == null) return;
-      f.writeStringSync('$line\n');
-      // 关键：立刻落盘。子进程随时可能被 kill，缓冲里的内容就是查不到的真相。
-      f.flushSync();
-    } catch (_) {}
+    final file = _file;
+    if (file == null) return;
+    _writes = _writes.then((_) async {
+      try {
+        await file.writeString('$line\n');
+        await file.flush();
+      } catch (_) {}
+    });
   }
 
-  /// 保留给调用方的兼容接口；同步写盘后这里已无事可做。
-  static Future<void> flush() async {}
+  static Future<void> flush() => _writes;
 
   static Future<void> dispose() async {
+    await flush();
     try {
-      _file?.closeSync();
+      await _file?.close();
     } catch (_) {}
     _file = null;
   }

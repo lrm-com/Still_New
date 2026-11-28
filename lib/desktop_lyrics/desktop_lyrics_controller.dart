@@ -59,6 +59,8 @@ class DesktopLyricsController {
 
   /// 用户期望桌面歌词处于可见打开状态
   bool _desiredOpen = false;
+  bool _shuttingDown = false;
+  Future<void>? _shutdown;
 
   /// 最近一次失败原因
   String? lastError;
@@ -118,7 +120,7 @@ class DesktopLyricsController {
     PlayerService player,
     SettingsService settings,
   ) async {
-    if (isOpen) return;
+    if (_shuttingDown || isOpen) return;
     _attachListeners(player, settings);
     _desiredOpen = true;
     lastError = null;
@@ -459,6 +461,13 @@ class DesktopLyricsController {
   /// * `terminate == true`：彻底结束子进程（用于主程序退出、切换窗口模式、恢复默认设置）。
   Future<void> close({bool terminate = false}) =>
       _enqueue(() => _closeInternal(terminate: terminate));
+
+  Future<void> shutdown() {
+    _shuttingDown = true;
+    _desiredOpen = false;
+    _syncTimer?.cancel();
+    return _shutdown ??= close(terminate: true);
+  }
 
   Future<void> _closeInternal({required bool terminate}) async {
     _desiredOpen = false;

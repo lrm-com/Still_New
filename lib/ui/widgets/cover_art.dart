@@ -1,7 +1,11 @@
-import 'dart:io';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import '../../core/cover_decode.dart';
+
+String trackCoverHeroTag(String path) => 'cover:track:$path';
+String albumCoverHeroTag(String key) => 'cover:album:$key';
+String artistCoverHeroTag(String name) => 'cover:artist:${name.toLowerCase()}';
 
 /// 封面图。统一圆角 / 占位图 / 文件缓存读取。
 class CoverArt extends StatelessWidget {
@@ -22,19 +26,80 @@ class CoverArt extends StatelessWidget {
   final BoxFit fit;
   final double elevation;
 
+  static final Animatable<double> _flightFadeIn =
+      Animatable<double>.fromCallback(
+        (value) => (value * 5).clamp(0.0, 1.0).toDouble(),
+      );
+  static final Animatable<double> _flightFadeOut =
+      Animatable<double>.fromCallback(
+        (value) => 1 - (value * 12 - 11).clamp(0.0, 1.0).toDouble(),
+      );
+
+  static Widget _flightShuttleBuilder(
+    BuildContext flightContext,
+    Animation<double> animation,
+    HeroFlightDirection direction,
+    BuildContext fromHeroContext,
+    BuildContext toHeroContext,
+  ) {
+    final fromHero = fromHeroContext.widget as Hero;
+    final toHero = toHeroContext.widget as Hero;
+    final (first, second) = switch (direction) {
+      HeroFlightDirection.push => (fromHero, toHero),
+      HeroFlightDirection.pop => (toHero, fromHero),
+    };
+    final fromMedia = MediaQuery.maybeOf(fromHeroContext);
+    final toMedia = MediaQuery.maybeOf(toHeroContext);
+    if (fromMedia == null || toMedia == null) return toHero.child;
+
+    final stack = Stack(
+      alignment: Alignment.center,
+      fit: StackFit.passthrough,
+      children: [
+        FadeTransition(
+          opacity: animation.drive(_flightFadeIn),
+          child: second.child,
+        ),
+        FadeTransition(
+          opacity: animation.drive(_flightFadeOut),
+          child: first.child,
+        ),
+      ],
+    );
+
+    return AnimatedBuilder(
+      animation: animation,
+      builder: (_, __) => MediaQuery(
+        data: toMedia.copyWith(
+          padding: EdgeInsetsTween(
+            begin: direction == HeroFlightDirection.push
+                ? fromMedia.padding
+                : toMedia.padding,
+            end: direction == HeroFlightDirection.push
+                ? toMedia.padding
+                : fromMedia.padding,
+          ).evaluate(animation),
+        ),
+        child: stack,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     Widget image;
     final p = path;
-    if (p != null && File(p).existsSync()) {
-      image = Image.file(
-        File(p),
+    if (p != null && p.isNotEmpty) {
+      image = Image(
+        image: coverImageProvider(
+          p,
+          coverDecodePixels(size, MediaQuery.devicePixelRatioOf(context)),
+        ),
         width: size,
         height: size,
         fit: fit,
         filterQuality: FilterQuality.medium,
-        cacheWidth: (size * MediaQuery.of(context).devicePixelRatio).round().clamp(32, 1600),
         errorBuilder: (_, __, ___) => _placeholder(scheme),
       );
     } else {
@@ -65,7 +130,7 @@ class CoverArt extends StatelessWidget {
     if (heroTag != null) {
       box = Hero(
         tag: heroTag!,
-        flightShuttleBuilder: (_, __, ___, ____, toCtx) => toCtx.widget,
+        flightShuttleBuilder: _flightShuttleBuilder,
         child: box,
       );
     }
@@ -73,16 +138,16 @@ class CoverArt extends StatelessWidget {
   }
 
   Widget _placeholder(ColorScheme scheme) => Container(
-        width: size,
-        height: size,
-        color: scheme.surfaceContainerHighest,
-        alignment: Alignment.center,
-        child: Icon(
-          Icons.music_note_rounded,
-          size: size * 0.45,
-          color: scheme.onSurfaceVariant.withOpacity(0.6),
-        ),
-      );
+    width: size,
+    height: size,
+    color: scheme.surfaceContainerHighest,
+    alignment: Alignment.center,
+    child: Icon(
+      Icons.music_note_rounded,
+      size: size * 0.45,
+      color: scheme.onSurfaceVariant.withOpacity(0.6),
+    ),
+  );
 }
 
 /// 模糊封面背景（歌词页 / 专辑页顶部用）
@@ -106,12 +171,16 @@ class BlurredCoverBackground extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         Container(color: scheme.surface),
-        if (p != null && File(p).existsSync())
+        if (p != null && p.isNotEmpty)
           Opacity(
             opacity: opacity,
             child: ImageFiltered(
               imageFilter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-              child: Image.file(File(p), fit: BoxFit.cover),
+              child: Image(
+                image: coverImageProvider(p, 256),
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const SizedBox.expand(),
+              ),
             ),
           ),
         DecoratedBox(

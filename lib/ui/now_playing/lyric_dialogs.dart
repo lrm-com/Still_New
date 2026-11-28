@@ -7,13 +7,14 @@ import '../../models/models.dart';
 import '../../services/settings_service.dart';
 import '../widgets/slider_marks.dart';
 import '../widgets/still_slider.dart';
+import '../widgets/tooltip_semantics_boundary.dart';
 
 /// 「复制歌词」对话框 —— 逐行勾选 + 复制内容选项（对齐原项目 lyricsCopyOpen）。
 Future<void> showLyricCopyDialog(BuildContext context) => showDialog(
-      context: context,
-      barrierColor: Colors.black.withOpacity(0.35),
-      builder: (_) => const _CopyLyricsDialog(),
-    );
+  context: context,
+  barrierColor: Colors.black.withOpacity(0.35),
+  builder: (_) => const _CopyLyricsDialog(),
+);
 
 class _CopyLyricsDialog extends StatefulWidget {
   const _CopyLyricsDialog();
@@ -42,8 +43,7 @@ class _CopyLyricsDialogState extends State<_CopyLyricsDialog> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final allSelected =
-        _lines.isNotEmpty && _selected.length == _lines.length;
+    final allSelected = _lines.isNotEmpty && _selected.length == _lines.length;
     return Dialog(
       backgroundColor: scheme.surfaceContainerHigh.withOpacity(0.97),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -57,16 +57,19 @@ class _CopyLyricsDialogState extends State<_CopyLyricsDialog> {
             children: [
               Row(
                 children: [
-                  Text('复制歌词',
-                      style: Theme.of(context)
-                          .textTheme
-                          .headlineSmall
-                          ?.copyWith(fontWeight: FontWeight.w900)),
+                  Text(
+                    '复制歌词',
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
                   const Spacer(),
-                  IconButton(
-                    tooltip: '关闭',
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: () => Navigator.of(context).pop(),
+                  TooltipSemanticsBoundary(
+                    child: IconButton(
+                      tooltip: '关闭',
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
                   ),
                 ],
               ),
@@ -74,12 +77,15 @@ class _CopyLyricsDialogState extends State<_CopyLyricsDialog> {
               Flexible(
                 child: _lines.isEmpty
                     ? const Padding(
-                        padding: EdgeInsets.all(40), child: Text('没有歌词'))
+                        padding: EdgeInsets.all(40),
+                        child: Text('没有歌词'),
+                      )
                     : Scrollbar(
                         child: ListView.separated(
                           shrinkWrap: true,
                           itemCount: _lines.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 6),
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 6),
                           itemBuilder: (_, i) {
                             final line = _lines[i];
                             final on = _selected.contains(i);
@@ -95,7 +101,11 @@ class _CopyLyricsDialogState extends State<_CopyLyricsDialog> {
                                 }),
                                 child: Padding(
                                   padding: const EdgeInsets.fromLTRB(
-                                      10, 10, 12, 10),
+                                    10,
+                                    10,
+                                    12,
+                                    10,
+                                  ),
                                   child: Row(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
@@ -112,13 +122,14 @@ class _CopyLyricsDialogState extends State<_CopyLyricsDialog> {
                                       ),
                                       const SizedBox(width: 2),
                                       Padding(
-                                        padding:
-                                            const EdgeInsets.only(top: 10),
-                                        child: Text('原文',
-                                            style: TextStyle(
-                                                fontSize: 12,
-                                                color:
-                                                    scheme.onSurfaceVariant)),
+                                        padding: const EdgeInsets.only(top: 10),
+                                        child: Text(
+                                          '原文',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: scheme.onSurfaceVariant,
+                                          ),
+                                        ),
                                       ),
                                       const SizedBox(width: 12),
                                       Expanded(
@@ -131,19 +142,22 @@ class _CopyLyricsDialogState extends State<_CopyLyricsDialog> {
                                                   ? '（空行）'
                                                   : line.text,
                                               style: const TextStyle(
-                                                  fontWeight: FontWeight.w700,
-                                                  height: 1.35),
+                                                fontWeight: FontWeight.w700,
+                                                height: 1.35,
+                                              ),
                                             ),
                                             if (line.hasTranslation)
                                               Padding(
                                                 padding: const EdgeInsets.only(
-                                                    top: 2),
+                                                  top: 2,
+                                                ),
                                                 child: Text(
                                                   line.translation!,
                                                   style: TextStyle(
-                                                      fontSize: 12.5,
-                                                      color: scheme
-                                                          .onSurfaceVariant),
+                                                    fontSize: 12.5,
+                                                    color:
+                                                        scheme.onSurfaceVariant,
+                                                  ),
                                                 ),
                                               ),
                                           ],
@@ -161,25 +175,41 @@ class _CopyLyricsDialogState extends State<_CopyLyricsDialog> {
               const SizedBox(height: 12),
               const Divider(height: 1),
               const SizedBox(height: 12),
-              Text('要复制的内容',
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodyMedium
-                      ?.copyWith(fontWeight: FontWeight.w700)),
+              Text(
+                '要复制的内容',
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
               const SizedBox(height: 6),
               Wrap(
                 spacing: 14,
                 children: [
-                  _check('翻译', _withTranslation,
-                      (v) => setState(() => _withTranslation = v)),
-                  _check('音译', _withRomaji,
-                      (v) => setState(() => _withRomaji = v)),
-                  _check('空行', _withBlankLines,
-                      (v) => setState(() => _withBlankLines = v)),
-                  _check('歌名', _withTitle,
-                      (v) => setState(() => _withTitle = v)),
-                  _check('歌手', _withArtist,
-                      (v) => setState(() => _withArtist = v)),
+                  _check(
+                    '翻译',
+                    _withTranslation,
+                    (v) => setState(() => _withTranslation = v),
+                  ),
+                  _check(
+                    '音译',
+                    _withRomaji,
+                    (v) => setState(() => _withRomaji = v),
+                  ),
+                  _check(
+                    '空行',
+                    _withBlankLines,
+                    (v) => setState(() => _withBlankLines = v),
+                  ),
+                  _check(
+                    '歌名',
+                    _withTitle,
+                    (v) => setState(() => _withTitle = v),
+                  ),
+                  _check(
+                    '歌手',
+                    _withArtist,
+                    (v) => setState(() => _withArtist = v),
+                  ),
                 ],
               ),
               const SizedBox(height: 14),
@@ -193,8 +223,7 @@ class _CopyLyricsDialogState extends State<_CopyLyricsDialog> {
                       } else {
                         _selected
                           ..clear()
-                          ..addAll(
-                              List.generate(_lines.length, (i) => i));
+                          ..addAll(List.generate(_lines.length, (i) => i));
                       }
                     }),
                     child: Text(allSelected ? '全不选' : '全选'),
@@ -204,7 +233,7 @@ class _CopyLyricsDialogState extends State<_CopyLyricsDialog> {
                     onPressed: () => setState(() {
                       final inverted = {
                         for (var i = 0; i < _lines.length; i++)
-                          if (!_selected.contains(i)) i
+                          if (!_selected.contains(i)) i,
                       };
                       _selected
                         ..clear()
@@ -227,15 +256,12 @@ class _CopyLyricsDialogState extends State<_CopyLyricsDialog> {
   }
 
   Widget _check(String label, bool value, ValueChanged<bool> onChanged) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Checkbox(value: value, onChanged: (v) => onChanged(v ?? false)),
-          GestureDetector(
-            onTap: () => onChanged(!value),
-            child: Text(label),
-          ),
-        ],
-      );
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Checkbox(value: value, onChanged: (v) => onChanged(v ?? false)),
+      GestureDetector(onTap: () => onChanged(!value), child: Text(label)),
+    ],
+  );
 
   void _copy() {
     final player = context.read<PlayerService>();
@@ -253,24 +279,26 @@ class _CopyLyricsDialogState extends State<_CopyLyricsDialog> {
         continue;
       }
       buffer.add(line.text);
-      if (_withTranslation && line.hasTranslation) buffer.add(line.translation!);
+      if (_withTranslation && line.hasTranslation) {
+        buffer.add(line.translation!);
+      }
       // 音译：本地歌词没有单独的罗马音轨道时，与翻译共用同一行来源
       if (_withRomaji && line.romaji != null) buffer.add(line.romaji!);
     }
     Clipboard.setData(ClipboardData(text: buffer.join('\n')));
     Navigator.of(context).pop();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('已复制 ${_selected.length} 行歌词')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('已复制 ${_selected.length} 行歌词')));
   }
 }
 
 /// 「歌词偏移」对话框 —— 大号数值 + -5s~+5s 滑杆 + 刻度标签。
 Future<void> showLyricOffsetDialog(BuildContext context) => showDialog(
-      context: context,
-      barrierColor: Colors.black.withOpacity(0.25),
-      builder: (_) => const _OffsetDialog(),
-    );
+  context: context,
+  barrierColor: Colors.black.withOpacity(0.25),
+  builder: (_) => const _OffsetDialog(),
+);
 
 class _OffsetDialog extends StatelessWidget {
   const _OffsetDialog();
@@ -295,16 +323,19 @@ class _OffsetDialog extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Text('歌词偏移',
-                      style: Theme.of(context)
-                          .textTheme
-                          .headlineSmall
-                          ?.copyWith(fontWeight: FontWeight.w900)),
+                  Text(
+                    '歌词偏移',
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
                   const Spacer(),
-                  IconButton(
-                    tooltip: '关闭',
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: () => Navigator.of(context).pop(),
+                  TooltipSemanticsBoundary(
+                    child: IconButton(
+                      tooltip: '关闭',
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
                   ),
                 ],
               ),
@@ -313,7 +344,9 @@ class _OffsetDialog extends StatelessWidget {
                 child: Text(
                   '${seconds >= 0 ? '+' : ''}${seconds.toStringAsFixed(1)}s',
                   style: const TextStyle(
-                      fontSize: 34, fontWeight: FontWeight.w900),
+                    fontSize: 34,
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
               ),
               const SizedBox(height: 10),
@@ -337,9 +370,10 @@ class _OffsetDialog extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 6),
-              Text('正数 = 歌词提前显示',
-                  style: TextStyle(
-                      fontSize: 12, color: scheme.onSurfaceVariant)),
+              Text(
+                '正数 = 歌词提前显示',
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+              ),
             ],
           ),
         ),

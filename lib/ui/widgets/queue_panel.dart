@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -7,6 +6,7 @@ import '../../models/models.dart';
 import '../../services/playlist_service.dart';
 import 'cover_art.dart';
 import 'popover.dart';
+import 'tooltip_semantics_boundary.dart';
 import 'selection_bar.dart';
 import 'song_tile.dart' show formatDuration;
 
@@ -15,25 +15,26 @@ import 'song_tile.dart' show formatDuration;
 ///
 /// 相比原项目多了一项：**多选**，复用歌曲列表那条 [SelectionActionBar]。
 Future<void> showQueuePanel(BuildContext context) => showGeneralDialog(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: '播放列表',
-      barrierColor: Colors.transparent,
-      transitionDuration: const Duration(milliseconds: 200),
-      pageBuilder: (_, __, ___) => const _QueuePanel(),
-      transitionBuilder: (_, anim, __, child) {
-        final curved =
-            CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
-        return FadeTransition(
-          opacity: curved,
-          child: SlideTransition(
-            position: Tween(begin: const Offset(0, 0.04), end: Offset.zero)
-                .animate(curved),
-            child: child,
-          ),
-        );
-      },
+  context: context,
+  barrierDismissible: true,
+  barrierLabel: '播放列表',
+  barrierColor: Colors.transparent,
+  transitionDuration: const Duration(milliseconds: 200),
+  pageBuilder: (_, __, ___) => const _QueuePanel(),
+  transitionBuilder: (_, anim, __, child) {
+    final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+    return FadeTransition(
+      opacity: curved,
+      child: SlideTransition(
+        position: Tween(
+          begin: const Offset(0, 0.04),
+          end: Offset.zero,
+        ).animate(curved),
+        child: child,
+      ),
     );
+  },
+);
 
 class _QueuePanel extends StatefulWidget {
   const _QueuePanel();
@@ -85,8 +86,9 @@ class _QueuePanelState extends State<_QueuePanel> {
       _lastCurrentIndex = player.queueIndex;
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToCurrent());
     }
-    final selectedSongs =
-        queue.where((s) => _selected.contains(s.path)).toList();
+    final selectedSongs = queue
+        .where((s) => _selected.contains(s.path))
+        .toList();
 
     return Align(
       alignment: Alignment.bottomRight,
@@ -110,13 +112,19 @@ class _QueuePanelState extends State<_QueuePanel> {
                   padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
                   child: Row(
                     children: [
-                      Text('播放列表',
-                          style: theme.textTheme.titleLarge
-                              ?.copyWith(fontWeight: FontWeight.w800)),
+                      Text(
+                        '播放列表',
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
                       const Spacer(),
-                      Text('${queue.length} 首',
-                          style: theme.textTheme.labelSmall
-                              ?.copyWith(color: scheme.onSurfaceVariant)),
+                      Text(
+                        '${queue.length} 首',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
                       const SizedBox(width: 8),
                       CircleIconButton(
                         tooltip: _selectionMode ? '退出多选' : '多选',
@@ -155,9 +163,10 @@ class _QueuePanelState extends State<_QueuePanel> {
                   child: queue.isEmpty
                       ? Padding(
                           padding: const EdgeInsets.symmetric(vertical: 56),
-                          child: Text('播放列表是空的',
-                              style:
-                                  TextStyle(color: scheme.onSurfaceVariant)),
+                          child: Text(
+                            '播放列表是空的',
+                            style: TextStyle(color: scheme.onSurfaceVariant),
+                          ),
                         )
                       : ReorderableListView.builder(
                           shrinkWrap: true,
@@ -177,8 +186,9 @@ class _QueuePanelState extends State<_QueuePanel> {
                                       .withOpacity(.96),
                                   borderRadius: BorderRadius.circular(12),
                                   border: Border.all(
-                                      color: scheme.primary.withOpacity(.75),
-                                      width: 1.2),
+                                    color: scheme.primary.withOpacity(.75),
+                                    width: 1.2,
+                                  ),
                                   boxShadow: [
                                     BoxShadow(
                                       color: Colors.black.withOpacity(.22),
@@ -193,7 +203,8 @@ class _QueuePanelState extends State<_QueuePanel> {
                                     Container(
                                       height: 2,
                                       margin: const EdgeInsets.symmetric(
-                                          horizontal: 10),
+                                        horizontal: 10,
+                                      ),
                                       color: scheme.primary,
                                     ),
                                     Flexible(child: child),
@@ -203,7 +214,8 @@ class _QueuePanelState extends State<_QueuePanel> {
                             );
                           },
                           onReorderStart: (i) => setState(() => _dropIndex = i),
-                          onReorderEnd: (_) => setState(() => _dropIndex = null),
+                          onReorderEnd: (_) =>
+                              setState(() => _dropIndex = null),
                           onReorder: (from, to) {
                             player.reorderQueue(from, to);
                             setState(() => _dropIndex = null);
@@ -272,8 +284,9 @@ class _QueuePanelState extends State<_QueuePanel> {
                               _addToPlaylist(context, selectedSongs),
                           onForget: () {
                             for (final s in selectedSongs) {
-                              final idx =
-                                  player.queue.indexWhere((e) => e.path == s.path);
+                              final idx = player.queue.indexWhere(
+                                (e) => e.path == s.path,
+                              );
                               if (idx >= 0) player.removeFromQueue(idx);
                             }
                             setState(_selected.clear);
@@ -305,10 +318,7 @@ class _QueuePanelState extends State<_QueuePanel> {
               child: Text('${p.name}（${p.songPaths.length}）'),
             ),
           if (service.playlists.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(18),
-              child: Text('还没有歌单'),
-            ),
+            const Padding(padding: EdgeInsets.all(18), child: Text('还没有歌单')),
         ],
       ),
     );
@@ -347,80 +357,91 @@ class _QueueRow extends StatelessWidget {
     return ReorderableDragStartListener(
       index: index,
       child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
-      child: Material(
-        color: selected
-            ? scheme.secondaryContainer
-            : current
-                ? scheme.surfaceContainerHighest
-                : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+        child: Material(
+          color: selected
+              ? scheme.secondaryContainer
+              : current
+              ? scheme.surfaceContainerHighest
+              : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
-          onTap: onTap,
-          onLongPress: onLongPress,
-          child: Opacity(
-            opacity: dragging ? 0.55 : 1,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 26,
-                    child: selectionMode
-                        ? Icon(
-                            selected
-                                ? Icons.check_circle_rounded
-                                : Icons.circle_outlined,
-                            size: 18,
-                            color: selected ? scheme.primary : scheme.outline,
-                          )
-                        : Text(
-                            '${index + 1}',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontFeatures: const [FontFeature.tabularFigures()],
-                              fontWeight: FontWeight.w600,
-                              color: scheme.onSurfaceVariant,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: onTap,
+            onLongPress: onLongPress,
+            child: Opacity(
+              opacity: dragging ? 0.55 : 1,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 26,
+                      child: selectionMode
+                          ? Icon(
+                              selected
+                                  ? Icons.check_circle_rounded
+                                  : Icons.circle_outlined,
+                              size: 18,
+                              color: selected ? scheme.primary : scheme.outline,
+                            )
+                          : Text(
+                              '${index + 1}',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                                fontWeight: FontWeight.w600,
+                                color: scheme.onSurfaceVariant,
+                              ),
                             ),
-                          ),
-                  ),
-                  const SizedBox(width: 6),
-                  CoverArt(path: song.coverPath, size: 44, radius: 8),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(song.title,
+                    ),
+                    const SizedBox(width: 6),
+                    CoverArt(path: song.coverPath, size: 44, radius: 8),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            song.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontWeight: FontWeight.w700,
                               fontSize: 13.5,
                               color: current ? scheme.primary : null,
-                            )),
-                        Text(song.artist,
+                            ),
+                          ),
+                          Text(
+                            song.artist,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                                fontSize: 11.5,
-                                color: scheme.onSurfaceVariant)),
-                      ],
+                              fontSize: 11.5,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(formatDuration(song.duration),
+                    const SizedBox(width: 8),
+                    Text(
+                      formatDuration(song.duration),
                       style: TextStyle(
-                          fontSize: 11.5, color: scheme.onSurfaceVariant)),
-                  _RemoveButton(onTap: onRemove),
-                ],
+                        fontSize: 11.5,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    _RemoveButton(onTap: onRemove),
+                  ],
+                ),
               ),
             ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -441,23 +462,27 @@ class _RemoveButtonState extends State<_RemoveButton> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Tooltip(
-      message: '从播放列表移除',
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: Material(
-          color: _hover ? scheme.error.withOpacity(0.15) : Colors.transparent,
-          shape: const CircleBorder(),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: widget.onTap,
-            child: SizedBox(
-              width: 28,
-              height: 28,
-              child: Icon(Icons.close_rounded,
+    return TooltipSemanticsBoundary(
+      child: Tooltip(
+        message: '从播放列表移除',
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hover = true),
+          onExit: (_) => setState(() => _hover = false),
+          child: Material(
+            color: _hover ? scheme.error.withOpacity(0.15) : Colors.transparent,
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: widget.onTap,
+              child: SizedBox(
+                width: 28,
+                height: 28,
+                child: Icon(
+                  Icons.close_rounded,
                   size: 15,
-                  color: _hover ? scheme.error : scheme.onSurfaceVariant),
+                  color: _hover ? scheme.error : scheme.onSurfaceVariant,
+                ),
+              ),
             ),
           ),
         ),

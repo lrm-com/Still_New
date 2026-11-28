@@ -214,18 +214,21 @@ void main() {
     test('computeWordSweepProgress 含 300ms 提前量与首词边界保护', () {
       // 行内第 2 个词 [10500..11000]，SPlayer 提前 300ms → 10200ms 起步
       final beforePreRoll = computeWordSweepProgress(
+        preRoll: true,
         wordStartMs: 10500,
         wordEndMs: 11000,
         lineStartMs: 10000,
         currentMs: 10100,
       );
       final midPreRoll = computeWordSweepProgress(
+        preRoll: true,
         wordStartMs: 10500,
         wordEndMs: 11000,
         lineStartMs: 10000,
         currentMs: 10300,
       );
       final done = computeWordSweepProgress(
+        preRoll: true,
         wordStartMs: 10500,
         wordEndMs: 11000,
         lineStartMs: 10000,
@@ -237,6 +240,7 @@ void main() {
 
       // 首词不会跨出 lineStartMs 提前启动
       final firstBeforeLine = computeWordSweepProgress(
+        preRoll: true,
         wordStartMs: 10000,
         wordEndMs: 10400,
         lineStartMs: 10000,

@@ -1,12 +1,15 @@
 #include "flutter_window.h"
 
+#include <shellapi.h>
+
 #include <optional>
-#include <flutter/standard_method_codec.h>
+#include <string>
 
 #include <screen_retriever/screen_retriever_plugin.h>
 #include <window_manager/window_manager_plugin.h>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "windows_integration.h"
 
 namespace {
 
@@ -46,10 +49,42 @@ bool FlutterWindow::OnCreate() {
     RegisterDesktopLyricsPlugins(flutter_controller_->engine());
   } else {
     RegisterPlugins(flutter_controller_->engine());
-    tray_recovery_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
-        flutter_controller_->engine()->messenger(), "still/tray_recovery",
-        &flutter::StandardMethodCodec::GetInstance());
+    taskbar_button_created_message_ =
+        RegisterWindowMessage(L"TaskbarButtonCreated");
+    shell_diagnostics_ =
+        std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+            flutter_controller_->engine()->messenger(),
+            "still/windows_shell_diagnostics",
+            &flutter::StandardMethodCodec::GetInstance());
+    shell_diagnostics_->SetMethodCallHandler(
+        [this](const auto& call, auto result) {
+          if (call.method_name() != "inspect") {
+            result->NotImplemented();
+            return;
+          }
+          NOTIFYICONIDENTIFIER identifier{};
+          identifier.cbSize = sizeof(identifier);
+          identifier.hWnd = GetHandle();
+          identifier.uID = 1;
+          identifier.guidItem = GUID_NULL;
+          RECT icon_rect{};
+          const HRESULT tray_result =
+              Shell_NotifyIconGetRect(&identifier, &icon_rect);
+          flutter::EncodableMap state;
+          state[flutter::EncodableValue("visible")] =
+              flutter::EncodableValue(IsWindowVisible(GetHandle()) != FALSE);
+          state[flutter::EncodableValue("trayRegistered")] =
+              flutter::EncodableValue(SUCCEEDED(tray_result));
+          state[flutter::EncodableValue("trayHresult")] =
+              flutter::EncodableValue(static_cast<int32_t>(tray_result));
+          state[flutter::EncodableValue("taskbarButtonCreated")] =
+              flutter::EncodableValue(taskbar_button_created_);
+          result->Success(flutter::EncodableValue(std::move(state)));
+        });
     media_controls_ = std::make_unique<MediaControls>(
+        flutter_controller_->engine()->messenger(), GetHandle());
+    // 创建 Windows 集成层，统一管理托盘图标和任务栏功能
+    windows_integration_ = std::make_unique<WindowsIntegration>(
         flutter_controller_->engine()->messenger(), GetHandle());
   }
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
@@ -66,7 +101,8 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
-  tray_recovery_.reset();
+  windows_integration_.reset();
+  shell_diagnostics_.reset();
   media_controls_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -79,9 +115,13 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
-  static const UINT taskbar_created = RegisterWindowMessage(L"TaskbarCreated");
-  if (message == taskbar_created && tray_recovery_) {
-    tray_recovery_->InvokeMethod("explorer-restarted", nullptr);
+  if (message == taskbar_button_created_message_) {
+    taskbar_button_created_ = true;
+  }
+  // 让 WindowsIntegration 处理托盘和任务栏相关的消息
+  if (windows_integration_ &&
+      windows_integration_->HandleWindowMessage(message, wparam, lparam)) {
+    return 0;
   }
   if (message == MediaControls::kMessage && media_controls_) {
     media_controls_->Dispatch();

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'tooltip_semantics_boundary.dart';
+
 /// 多选批量操作条（歌曲列表 / 队列面板共用）。
 /// 从 grouped_song_list.dart 抽出来，保证两处的批量操作长得一样、行为一致。
 class SelectionActionBar extends StatelessWidget {
@@ -44,50 +46,64 @@ class SelectionActionBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          IconButton(
-            tooltip: '退出多选',
-            icon: const Icon(Icons.close_rounded),
-            onPressed: onClose,
+          TooltipSemanticsBoundary(
+            child: IconButton(
+              tooltip: '退出多选',
+              icon: const Icon(Icons.close_rounded),
+              onPressed: onClose,
+            ),
           ),
           const SizedBox(width: 4),
-          Text('已选 $count / $total',
-              style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  color: scheme.onSecondaryContainer,
-                  fontWeight: FontWeight.w700)),
+          Text(
+            '已选 $count / $total',
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+              color: scheme.onSecondaryContainer,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
           const Spacer(),
           TextButton.icon(
             onPressed: onSelectAll,
             icon: const Icon(Icons.select_all_rounded, size: 18),
             label: Text(count == total ? '取消全选' : '全选'),
           ),
-          IconButton(
-            tooltip: '播放所选',
-            icon: const Icon(Icons.play_arrow_rounded),
-            onPressed: count == 0 ? null : onPlay,
+          TooltipSemanticsBoundary(
+            child: IconButton(
+              tooltip: '播放所选',
+              icon: const Icon(Icons.play_arrow_rounded),
+              onPressed: count == 0 ? null : onPlay,
+            ),
           ),
-          IconButton(
-            tooltip: '下一首播放',
-            icon: const Icon(Icons.playlist_play_rounded),
-            onPressed: count == 0 ? null : onPlayNext,
+          TooltipSemanticsBoundary(
+            child: IconButton(
+              tooltip: '下一首播放',
+              icon: const Icon(Icons.playlist_play_rounded),
+              onPressed: count == 0 ? null : onPlayNext,
+            ),
           ),
-          IconButton(
-            tooltip: '加入歌单',
-            icon: const Icon(Icons.playlist_add_rounded),
-            onPressed: count == 0 ? null : onAddToPlaylist,
+          TooltipSemanticsBoundary(
+            child: IconButton(
+              tooltip: '加入歌单',
+              icon: const Icon(Icons.playlist_add_rounded),
+              onPressed: count == 0 ? null : onAddToPlaylist,
+            ),
           ),
-          IconButton(
-            tooltip: '歌曲信息（仅单选）',
-            icon: const Icon(Icons.info_outline_rounded),
-            onPressed: onInfo,
+          TooltipSemanticsBoundary(
+            child: IconButton(
+              tooltip: '歌曲信息（仅单选）',
+              icon: const Icon(Icons.info_outline_rounded),
+              onPressed: onInfo,
+            ),
           ),
-          IconButton(
-            tooltip: removeTooltip,
-            icon: Icon(removeIcon),
-            onPressed: count == 0 ? null : onForget,
+          TooltipSemanticsBoundary(
+            child: IconButton(
+              tooltip: removeTooltip,
+              icon: Icon(removeIcon),
+              onPressed: count == 0 ? null : onForget,
+            ),
           ),
         ],
       ),
     );
   }
 }
-

@@ -46,8 +46,8 @@ class LyricsNative {
         });
         return;
       }
-      // 非 Linux：没有洞 = 整窗穿透；有洞 = 整窗可交互（Windows 侧由
-      // 自定义 runner 补齐真正的区域穿透，见 docs/issues-round10.md W1）
+      // Windows lock mode toggles whole-window passthrough based on the cursor
+      // position so only the hovered toolbar becomes interactive.
       await windowManager.setIgnoreMouseEvents(
         holes != null && holes.isEmpty,
         forward: true,

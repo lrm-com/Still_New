@@ -5,6 +5,28 @@ import 'package:still/ui/widgets/karaoke_text.dart';
 import 'package:still/ui/widgets/paragraph_karaoke_text.dart';
 
 void main() {
+  testWidgets('clock reclips the text without rebuilding paragraph widgets', (tester) async {
+    final clock = ValueNotifier(Duration.zero);
+    const word = LyricWord(time: Duration.zero,
+        endTime: Duration(seconds: 2), text: 'Hello');
+    await tester.pumpWidget(MaterialApp(home: Center(child: ParagraphKaraokeText(
+      text: 'Hello', words: const [word], clock: clock, lineStart: Duration.zero,
+      style: const TextStyle(fontSize: 28), textAlign: TextAlign.left,
+      playedColor: Colors.white, pendingColor: Colors.grey))));
+    final paragraphs = tester.widgetList<Text>(find.text('Hello')).toList();
+    final clip = tester.widget<ClipPath>(find.byType(ClipPath));
+    clock.value = const Duration(seconds: 1); await tester.pump();
+    expect(identical(clip, tester.widget<ClipPath>(find.byType(ClipPath))), isTrue);
+    final after = tester.widgetList<Text>(find.text('Hello')).toList();
+    expect(identical(paragraphs[0], after[0]), isTrue);
+    expect(identical(paragraphs[1], after[1]), isTrue);
+    final half = clip.clipper!.getClip(tester.getSize(find.byType(ClipPath))).getBounds().width;
+    clock.value = const Duration(seconds: 2); await tester.pump();
+    final full = clip.clipper!.getClip(tester.getSize(find.byType(ClipPath))).getBounds().width;
+    expect(half, closeTo(full / 2, .1));
+    await tester.pumpWidget(const SizedBox()); clock.dispose();
+  });
+
   testWidgets('whole paragraph keeps exactly the same size and wrapping', (tester) async {
     const text = 'Little did I know Romeo you were throwing pebbles';
     const style = TextStyle(fontSize: 26, fontWeight: FontWeight.w700,

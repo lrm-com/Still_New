@@ -1,7 +1,7 @@
 name: still
 description: "Still — 一个 Material Design 风格的本地音乐播放器 (Windows / Linux / macOS)"
 publish_to: "none"
-version: 1.1.0-dev.3+105
+version: 1.1.0-dev.80+80
 
 environment:
   sdk: ">=3.10.0 <4.0.0"
@@ -26,8 +26,7 @@ dependencies:
   file_picker: ^8.1.2
   screen_retriever: ^0.1.9
   desktop_drop: ^0.4.4          # 拖拽文件夹 / 文件导入
-  tray_manager: ^0.5.0          # 系统托盘（Windows / Linux / macOS）
-  windows_taskbar: ^1.1.2       # Windows 任务栏缩略图按钮 + 进度
+  # 注意：托盘和任务栏功能现在使用原生 WindowsIntegration 实现
 
   # ---- 杂项 ----
   path: ^1.9.0

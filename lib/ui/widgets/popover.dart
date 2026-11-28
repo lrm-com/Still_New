@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'tooltip_semantics_boundary.dart';
+
 /// 锚定浮层：从某个按钮上方弹出的卡片（对齐原项目 `absolute bottom-12 right-0` 那套）。
 ///
 /// 原项目的倍速 / 音量 / 歌词源都是「贴着按钮弹出的小面板」，不是居中对话框。
@@ -21,13 +23,17 @@ Future<T?> showPopover<T>({
       : box.localToGlobal(Offset.zero, ancestor: overlay);
   final boxSize = box?.size ?? const Size(40, 40);
 
-  final right = (screen.width - (target.dx + boxSize.width))
-      .clamp(8.0, screen.width - width - 8 < 8 ? 8.0 : screen.width - width - 8);
+  final right = (screen.width - (target.dx + boxSize.width)).clamp(
+    8.0,
+    screen.width - width - 8 < 8 ? 8.0 : screen.width - width - 8,
+  );
   final bottom = toLeft
       ? (screen.height - target.dy - boxSize.height).clamp(8.0, screen.height)
       : (screen.height - target.dy + gap).clamp(8.0, screen.height);
-  final rightForLeft =
-      (screen.width - target.dx + gap).clamp(8.0, screen.width - 8);
+  final rightForLeft = (screen.width - target.dx + gap).clamp(
+    8.0,
+    screen.width - 8,
+  );
 
   return showGeneralDialog<T>(
     context: context,
@@ -40,7 +46,10 @@ Future<T?> showPopover<T>({
         Positioned(
           right: toLeft ? rightForLeft : right,
           bottom: bottom,
-          child: PopoverCard(width: width, child: Builder(builder: builder)),
+          child: PopoverCard(
+            width: width,
+            child: Builder(builder: builder),
+          ),
         ),
       ],
     ),
@@ -114,25 +123,29 @@ class CircleIconButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final disabled = onPressed == null;
-    return Tooltip(
-      message: tooltip ?? '',
-      child: Opacity(
-        opacity: disabled ? 0.35 : 1,
-        child: Material(
-          color: Colors.transparent,
-          shape: CircleBorder(
-            side: BorderSide(color: scheme.outlineVariant),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onPressed,
-            hoverColor: (danger ? scheme.error : scheme.primary).withOpacity(0.12),
-            child: SizedBox(
-              width: size,
-              height: size,
-              child: Icon(icon,
+    return TooltipSemanticsBoundary(
+      child: Tooltip(
+        message: tooltip ?? '',
+        child: Opacity(
+          opacity: disabled ? 0.35 : 1,
+          child: Material(
+            color: Colors.transparent,
+            shape: CircleBorder(side: BorderSide(color: scheme.outlineVariant)),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onPressed,
+              hoverColor: (danger ? scheme.error : scheme.primary).withOpacity(
+                0.12,
+              ),
+              child: SizedBox(
+                width: size,
+                height: size,
+                child: Icon(
+                  icon,
                   size: iconSize,
-                  color: danger ? scheme.error : scheme.onSurfaceVariant),
+                  color: danger ? scheme.error : scheme.onSurfaceVariant,
+                ),
+              ),
             ),
           ),
         ),

@@ -3,11 +3,14 @@
 
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
 
 #include <memory>
 
 #include "win32_window.h"
 #include "media_controls.h"
+#include "windows_integration.h"
 
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
@@ -25,14 +28,18 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      shell_diagnostics_;
   std::unique_ptr<MediaControls> media_controls_;
-  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> tray_recovery_;
+  std::unique_ptr<WindowsIntegration> windows_integration_;
 
   // The project to run.
   flutter::DartProject project_;
 
   // True when running as the lightweight `--desktop-lyrics` child process.
   bool is_desktop_lyrics_;
+  UINT taskbar_button_created_message_ = 0;
+  bool taskbar_button_created_ = false;
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;

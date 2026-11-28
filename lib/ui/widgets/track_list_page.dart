@@ -12,6 +12,7 @@ import 'alpha_index.dart';
 import 'grouped_song_list.dart';
 import 'search_field.dart';
 import 'sort_button.dart';
+import 'tooltip_semantics_boundary.dart';
 
 /// 统一的「歌曲列表页」（对齐原项目的 `renderTrackListPage`）。
 ///
@@ -54,6 +55,8 @@ class TrackListPage extends StatefulWidget {
     this.beforeList,
     this.showHeader = true,
     this.onRemoveFromPlaylist,
+    this.heroAlbumFromSong = true,
+    this.heroArtistFromSong = true,
   });
 
   final String title;
@@ -96,6 +99,8 @@ class TrackListPage extends StatefulWidget {
 
   /// 歌单详情页传入后，歌曲行右键会出现「从当前歌单移除」
   final void Function(Song song)? onRemoveFromPlaylist;
+  final bool heroAlbumFromSong;
+  final bool heroArtistFromSong;
 
   @override
   State<TrackListPage> createState() => _TrackListPageState();
@@ -111,8 +116,15 @@ class _TrackListPageState extends State<TrackListPage> {
     var songs = widget.songs;
     if (_query.trim().isNotEmpty) {
       songs = songs
-          .where((s) => matchesPinyinSearch(
-              [s.title, s.artistsRaw, s.album, s.dirPath, s.path], _query))
+          .where(
+            (s) => matchesPinyinSearch([
+              s.title,
+              s.artistsRaw,
+              s.album,
+              s.dirPath,
+              s.path,
+            ], _query),
+          )
           .toList();
     }
 
@@ -120,8 +132,7 @@ class _TrackListPageState extends State<TrackListPage> {
     final currentPath = context.watch<PlayerService>().current?.path;
     final field = widget.sortOverride ?? widget.sortSpec?.field;
 
-    final grouping =
-        widget.sectionLabelBuilder != null || field != null;
+    final grouping = widget.sectionLabelBuilder != null || field != null;
 
     // 键盘快捷键：Alt+1..8 切排序字段，Ctrl+↑/↓ 切升降序（对齐原项目菜单里的提示）
     final spec = widget.sortSpec;
@@ -131,13 +142,19 @@ class _TrackListPageState extends State<TrackListPage> {
       for (var i = 0; i < widget.sortFields.length && i < 9; i++) {
         final key = _digitKeys[i];
         final f = widget.sortFields[i];
-        bindings[SingleActivator(key, alt: true)] =
-            () => onSort(spec.copyWith(field: f));
+        bindings[SingleActivator(key, alt: true)] = () =>
+            onSort(spec.copyWith(field: f));
       }
-      bindings[const SingleActivator(LogicalKeyboardKey.arrowUp,
-          control: true)] = () => onSort(spec.copyWith(order: SortOrder.asc));
-      bindings[const SingleActivator(LogicalKeyboardKey.arrowDown,
-          control: true)] = () => onSort(spec.copyWith(order: SortOrder.desc));
+      bindings[const SingleActivator(
+        LogicalKeyboardKey.arrowUp,
+        control: true,
+      )] = () =>
+          onSort(spec.copyWith(order: SortOrder.asc));
+      bindings[const SingleActivator(
+        LogicalKeyboardKey.arrowDown,
+        control: true,
+      )] = () =>
+          onSort(spec.copyWith(order: SortOrder.desc));
     }
 
     return CallbackShortcuts(
@@ -145,113 +162,134 @@ class _TrackListPageState extends State<TrackListPage> {
       child: Focus(
         autofocus: true,
         child: Column(
-      children: [
-        if (widget.leadingHeader != null) widget.leadingHeader!,
-        if (widget.showHeader)
-          PageHeader(
-          title: widget.title,
-          count: songs.length,
+          children: [
+            if (widget.leadingHeader != null) widget.leadingHeader!,
+            if (widget.showHeader)
+              PageHeader(
+                title: widget.title,
+                count: songs.length,
 
-          subtitle: widget.subtitle,
-          playTargets: widget.showPlayButtons ? songs : null,
-          actions: [
-            SearchField(
-              hintText: widget.searchHint,
-              onChanged: (v) => setState(() => _query = v),
-            ),
-            const SizedBox(width: 4),
-            IconButton(
-              tooltip: '多选',
-              icon: Icon(selecting
-                  ? Icons.check_circle_rounded
-                  : Icons.check_circle_outline_rounded),
-              color: selecting ? Theme.of(context).colorScheme.primary : null,
-              onPressed: () =>
-                  setState(() => _listKey.currentState?.toggleSelectionMode()),
-            ),
-            if (widget.showAlphaRail)
-              IconButton(
-              tooltip: '字母索引',
-              icon: const Icon(Icons.sort_by_alpha_rounded),
-              onPressed: () => showAlphaPicker(
-                context,
-                letters: _listKey.currentState?.letters ?? const [],
-                onSelect: (l) => _listKey.currentState?.jumpToLetter(l),
-              ),
-            ),
-            if (widget.showSortButton &&
-                widget.sortSpec != null &&
-                widget.onSortChanged != null)
-              SortButton(
-                spec: widget.sortSpec!,
-                fields: widget.sortFields,
-                onChanged: widget.onSortChanged!,
-              ),
-            ...widget.actions,
-          ],
-        ),
-        if (widget.beforeList != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(32, 4, 32, 10),
-            child: widget.beforeList!,
-          ),
-        if (songs.isNotEmpty) _ColumnHeader(showYear: !widget.showTrackNumber),
-        Expanded(
-          child: songs.isEmpty
-              ? EmptyHint(
-                  icon: widget.emptyIcon,
-                  text: _query.isEmpty ? widget.emptyText : '没有匹配的歌曲',
-                  action: _query.isEmpty ? widget.emptyAction : null,
-                )
-              : Stack(
-                  children: [
-                    GroupedSongList(
-                      key: _listKey,
-                      songs: songs,
-                      sortField: field ?? SortField.title,
-                      enableGrouping: grouping,
-                      sectionLabelBuilder: widget.sectionLabelBuilder,
-                      showAlphaRail: widget.showAlphaRail &&
-                          widget.sectionLabelBuilder == null,
-                      showTrackNumber: widget.showTrackNumber,
-                      onRemoveFromPlaylist: widget.onRemoveFromPlaylist,
+                subtitle: widget.subtitle,
+                playTargets: widget.showPlayButtons ? songs : null,
+                actions: [
+                  SearchField(
+                    hintText: widget.searchHint,
+                    onChanged: (v) => setState(() => _query = v),
+                  ),
+                  const SizedBox(width: 4),
+                  TooltipSemanticsBoundary(
+                    child: IconButton(
+                      tooltip: '多选',
+                      icon: Icon(
+                        selecting
+                            ? Icons.check_circle_rounded
+                            : Icons.check_circle_outline_rounded,
+                      ),
+                      color: selecting
+                          ? Theme.of(context).colorScheme.primary
+                          : null,
+                      onPressed: () => setState(
+                        () => _listKey.currentState?.toggleSelectionMode(),
+                      ),
                     ),
-                    // 「定位当前歌曲」：当前播放的歌在本页列表里时才出现（原项目同款）
-                    if (currentPath != null &&
-                        songs.any((s) => s.path == currentPath))
-                      Positioned(
-                        right: 28,
-                        bottom: 20,
-                        child: Tooltip(
-                          message: '定位当前歌曲',
-                          child: Material(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .surfaceContainerHigh
-                                .withOpacity(0.95),
-                            elevation: 6,
-                            shape: CircleBorder(
-                                side: BorderSide(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .outlineVariant)),
-                            clipBehavior: Clip.antiAlias,
-                            child: InkWell(
-                              onTap: () =>
-                                  _listKey.currentState?.scrollToSong(currentPath),
-                              child: const SizedBox(
-                                width: 44,
-                                height: 44,
-                                child: Icon(Icons.my_location_rounded, size: 20),
+                  ),
+                  if (widget.showAlphaRail)
+                    TooltipSemanticsBoundary(
+                      child: IconButton(
+                        tooltip: '字母索引',
+                        icon: const Icon(Icons.sort_by_alpha_rounded),
+                        onPressed: () => showAlphaPicker(
+                          context,
+                          letters: _listKey.currentState?.letters ?? const [],
+                          onSelect: (l) =>
+                              _listKey.currentState?.jumpToLetter(l),
+                        ),
+                      ),
+                    ),
+                  if (widget.showSortButton &&
+                      widget.sortSpec != null &&
+                      widget.onSortChanged != null)
+                    SortButton(
+                      spec: widget.sortSpec!,
+                      fields: widget.sortFields,
+                      onChanged: widget.onSortChanged!,
+                    ),
+                  ...widget.actions,
+                ],
+              ),
+            if (widget.beforeList != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(32, 4, 32, 10),
+                child: widget.beforeList!,
+              ),
+            if (songs.isNotEmpty)
+              _ColumnHeader(showYear: !widget.showTrackNumber),
+            Expanded(
+              child: songs.isEmpty
+                  ? EmptyHint(
+                      icon: widget.emptyIcon,
+                      text: _query.isEmpty ? widget.emptyText : '没有匹配的歌曲',
+                      action: _query.isEmpty ? widget.emptyAction : null,
+                    )
+                  : Stack(
+                      children: [
+                        GroupedSongList(
+                          key: _listKey,
+                          songs: songs,
+                          sortField: field ?? SortField.title,
+                          enableGrouping: grouping,
+                          sectionLabelBuilder: widget.sectionLabelBuilder,
+                          showAlphaRail:
+                              widget.showAlphaRail &&
+                              widget.sectionLabelBuilder == null,
+                          showTrackNumber: widget.showTrackNumber,
+                          onRemoveFromPlaylist: widget.onRemoveFromPlaylist,
+                          heroAlbumFromSong: widget.heroAlbumFromSong,
+                          heroArtistFromSong: widget.heroArtistFromSong,
+                        ),
+                        // 「定位当前歌曲」：当前播放的歌在本页列表里时才出现（原项目同款）
+                        if (currentPath != null &&
+                            songs.any((s) => s.path == currentPath))
+                          Positioned(
+                            right: 28,
+                            bottom: 20,
+                            child: TooltipSemanticsBoundary(
+                              child: Tooltip(
+                                message: '定位当前歌曲',
+                                child: Material(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .surfaceContainerHigh
+                                      .withOpacity(0.95),
+                                  elevation: 6,
+                                  shape: CircleBorder(
+                                    side: BorderSide(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.outlineVariant,
+                                    ),
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: InkWell(
+                                    onTap: () => _listKey.currentState
+                                        ?.scrollToSong(currentPath),
+                                    child: const SizedBox(
+                                      width: 44,
+                                      height: 44,
+                                      child: Icon(
+                                        Icons.my_location_rounded,
+                                        size: 20,
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                  ],
-                ),
-        ),
-      ],
+                      ],
+                    ),
+            ),
+          ],
         ),
       ),
     );
@@ -279,8 +317,8 @@ class _ColumnHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-        );
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(32, 2, 20, 4),
       child: Row(

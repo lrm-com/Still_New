@@ -29,6 +29,27 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
   bool _loading = true;
   bool _refreshing = false;
   String? _probeError;
+  Object? _activeCoverHeroTag;
+
+  Future<void> _openAlbumWithCover(String albumKey) async {
+    final tag = albumCoverHeroTag(albumKey);
+    setState(() => _activeCoverHeroTag = tag);
+    try {
+      await AppNav.openAlbumWithCoverHero(albumKey, tag);
+    } finally {
+      if (mounted) setState(() => _activeCoverHeroTag = null);
+    }
+  }
+
+  Future<void> _openArtistWithCover(String name) async {
+    final tag = artistCoverHeroTag(name);
+    setState(() => _activeCoverHeroTag = tag);
+    try {
+      await AppNav.openArtistWithCoverHero(name, tag);
+    } finally {
+      if (mounted) setState(() => _activeCoverHeroTag = null);
+    }
+  }
 
   @override
   void initState() {
@@ -68,16 +89,16 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
       await library.refreshSongFromFile(widget.song.path);
       await _loadLyrics();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('已从文件重新读取元数据')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('已从文件重新读取元数据')));
       }
     } catch (e) {
       if (mounted) {
         setState(() => _probeError = '重新读取失败：$e');
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('重新读取失败：$e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('重新读取失败：$e')));
       }
     } finally {
       if (mounted) setState(() => _refreshing = false);
@@ -105,17 +126,22 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
     final scheme = theme.colorScheme;
     final settings = context.watch<SettingsService>();
     final player = context.watch<PlayerService>();
-    final engineInfo =
-        player.current?.path == s.path ? player.engineAudioInfo : null;
+    final engineInfo = player.current?.path == s.path
+        ? player.engineAudioInfo
+        : null;
     final effCodec = s.codec.isNotEmpty ? s.codec : (engineInfo?.codec ?? '');
-    final effSampleRate =
-        s.sampleRate > 0 ? s.sampleRate : (engineInfo?.sampleRate ?? 0);
-    final effChannels =
-        s.channels > 0 ? s.channels : (engineInfo?.channels ?? 0);
-    final effBits =
-        s.bitsPerSample > 0 ? s.bitsPerSample : (engineInfo?.bitsPerSample ?? 0);
+    final effSampleRate = s.sampleRate > 0
+        ? s.sampleRate
+        : (engineInfo?.sampleRate ?? 0);
+    final effChannels = s.channels > 0
+        ? s.channels
+        : (engineInfo?.channels ?? 0);
+    final effBits = s.bitsPerSample > 0
+        ? s.bitsPerSample
+        : (engineInfo?.bitsPerSample ?? 0);
     final selectedId = settings.lyricSourceOf(s.path);
-    final selected = _sources.where((e) => e.id == selectedId).firstOrNull ??
+    final selected =
+        _sources.where((e) => e.id == selectedId).firstOrNull ??
         (_sources.isEmpty ? null : _sources.first);
     final windowWidth = MediaQuery.sizeOf(context).width;
     final narrowHeader = windowWidth < 760;
@@ -151,13 +177,18 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                         ),
                       )
                     : const Icon(Icons.refresh_rounded, size: 17),
-                label: narrowHeader ? const SizedBox.shrink() : const Text('从文件重新读取'),
+                label: narrowHeader
+                    ? const SizedBox.shrink()
+                    : const Text('从文件重新读取'),
                 onPressed: _refreshing ? null : _refreshFromFile,
                 style: OutlinedButton.styleFrom(
                   foregroundColor: scheme.primary,
                   backgroundColor: scheme.surfaceContainer.withOpacity(0.65),
                   side: BorderSide(color: scheme.outlineVariant),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
@@ -168,8 +199,9 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final contentWidth =
-                  (constraints.maxWidth - 56).clamp(0.0, double.infinity).toDouble();
+              final contentWidth = (constraints.maxWidth - 56)
+                  .clamp(0.0, double.infinity)
+                  .toDouble();
               const gap = 16.0;
               final halfWidth = (contentWidth - gap) / 2;
               final extension = s.extension.isEmpty
@@ -182,21 +214,32 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                   if (_probeError != null)
                     Container(
                       margin: const EdgeInsets.only(bottom: 16),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
                       decoration: BoxDecoration(
                         color: scheme.errorContainer.withOpacity(0.45),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: scheme.error.withOpacity(0.35)),
+                        border: Border.all(
+                          color: scheme.error.withOpacity(0.35),
+                        ),
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.warning_amber_rounded,
-                              size: 18, color: scheme.error),
+                          Icon(
+                            Icons.warning_amber_rounded,
+                            size: 18,
+                            color: scheme.error,
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               _probeError!,
-                              style: TextStyle(fontSize: 13, color: scheme.onErrorContainer),
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: scheme.onErrorContainer,
+                              ),
                             ),
                           ),
                         ],
@@ -217,6 +260,8 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                           size: 96,
                           radius: 12,
                           elevation: 6,
+                          heroTag:
+                              _activeCoverHeroTag ?? trackCoverHeroTag(s.path),
                         ),
                         const SizedBox(width: 20),
                         Expanded(
@@ -239,16 +284,19 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                                 fontSize: 16,
                                 color: scheme.onSurfaceVariant,
                                 hoverColor: scheme.primary,
+                                onTapArtist: _openArtistWithCover,
                               ),
                               const SizedBox(height: 4),
                               _HoverLinkText(
-                                text: s.album.isEmpty ? 'Unknown Album' : s.album,
+                                text: s.album.isEmpty
+                                    ? 'Unknown Album'
+                                    : s.album,
                                 style: TextStyle(
                                   fontSize: 14,
                                   color: scheme.onSurfaceVariant,
                                 ),
                                 hoverColor: scheme.primary,
-                                onTap: () => AppNav.openAlbum(s.albumKey),
+                                onTap: () => _openAlbumWithCover(s.albumKey),
                               ),
                             ],
                           ),
@@ -299,10 +347,14 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                                 fontSize: 16,
                                 color: scheme.onSurface,
                                 hoverColor: scheme.primary,
+                                onTapArtist: _openArtistWithCover,
                               ),
                             ),
                             _Item.text('专辑', s.album),
-                            _Item.text('年份', (s.year ?? 0) <= 0 ? '-' : '${s.year}'),
+                            _Item.text(
+                              '年份',
+                              (s.year ?? 0) <= 0 ? '-' : '${s.year}',
+                            ),
                             _Item.text(
                               '音轨号',
                               s.trackNumber <= 0 ? '-' : '${s.trackNumber}',
@@ -322,7 +374,9 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                               '容器',
                               s.container.isNotEmpty
                                   ? s.container
-                                  : (s.extension.isNotEmpty ? s.extension : '-'),
+                                  : (s.extension.isNotEmpty
+                                        ? s.extension
+                                        : '-'),
                             ),
                             _Item.text('编码', effCodec.isEmpty ? '-' : effCodec),
                             _Item.text('码率', _formatBitrate(s.bitrate)),
@@ -336,7 +390,9 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                             _Item.text('声道', _formatChannels(effChannels)),
                             _Item.text(
                               '无损',
-                              s.lossless == null ? '-' : (s.lossless! ? '是' : '否'),
+                              s.lossless == null
+                                  ? '-'
+                                  : (s.lossless! ? '是' : '否'),
                             ),
                             _Item.text(
                               '标签类型',
@@ -358,7 +414,9 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                             _Item.text('修改时间', _formatDateTime(s.dateModified)),
                             _Item.text(
                               '创建时间',
-                              s.createdAt == null ? '-' : _formatDateTime(s.createdAt!),
+                              s.createdAt == null
+                                  ? '-'
+                                  : _formatDateTime(s.createdAt!),
                             ),
                             _Item.raw(
                               Align(
@@ -367,14 +425,22 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                                   padding: const EdgeInsets.only(top: 6),
                                   child: OutlinedButton(
                                     onPressed: () {
-                                      Clipboard.setData(ClipboardData(text: s.path));
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(content: Text('已复制文件地址')),
+                                      Clipboard.setData(
+                                        ClipboardData(text: s.path),
+                                      );
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        const SnackBar(
+                                          content: Text('已复制文件地址'),
+                                        ),
                                       );
                                     },
                                     style: OutlinedButton.styleFrom(
                                       foregroundColor: scheme.onSurface,
-                                      side: BorderSide(color: scheme.outlineVariant),
+                                      side: BorderSide(
+                                        color: scheme.outlineVariant,
+                                      ),
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 14,
                                         vertical: 10,
@@ -401,14 +467,21 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                           items: [
                             _Item.text(
                               '歌词源数量',
-                              _loading || _sources.isEmpty ? '-' : '${_sources.length}',
+                              _loading || _sources.isEmpty
+                                  ? '-'
+                                  : '${_sources.length}',
                             ),
-                            _Item.text('当前歌词源', selected == null ? '-' : _sourceLabel(selected)),
+                            _Item.text(
+                              '当前歌词源',
+                              selected == null ? '-' : _sourceLabel(selected),
+                            ),
                             _Item.text(
                               '类型',
                               selected == null
                                   ? '-'
-                                  : (selected.kind == 'embedded' ? '内嵌歌词' : '本地歌词'),
+                                  : (selected.kind == 'embedded'
+                                        ? '内嵌歌词'
+                                        : '本地歌词'),
                             ),
                             _Item.text(
                               '行数',
@@ -418,7 +491,9 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
                             ),
                             _Item.text(
                               '含翻译',
-                              selected != null && selected.hasTranslation ? '是' : '否',
+                              selected != null && selected.hasTranslation
+                                  ? '是'
+                                  : '否',
                             ),
                             _Item.text(
                               '含逐字',
@@ -480,11 +555,11 @@ class _TrackInfoPageState extends State<TrackInfoPage> {
   }
 
   static String _formatChannels(int c) => switch (c) {
-        <= 0 => '-',
-        1 => '单声道',
-        2 => '立体声',
-        _ => '$c 声道',
-      };
+    <= 0 => '-',
+    1 => '单声道',
+    2 => '立体声',
+    _ => '$c 声道',
+  };
 
   static String _formatBytes(int bytes) {
     if (bytes <= 0) return '-';
@@ -507,18 +582,23 @@ class _ArtistLinks extends StatelessWidget {
     required this.fontSize,
     required this.color,
     required this.hoverColor,
+    required this.onTapArtist,
   });
 
   final List<String> artists;
   final double fontSize;
   final Color color;
   final Color hoverColor;
+  final ValueChanged<String> onTapArtist;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     if (artists.isEmpty) {
-      return Text('-', style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.w600));
+      return Text(
+        '-',
+        style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.w600),
+      );
     }
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -534,7 +614,7 @@ class _ArtistLinks extends StatelessWidget {
               color: color,
             ),
             hoverColor: hoverColor,
-            onTap: () => AppNav.openArtist(artists[i]),
+            onTap: () => onTapArtist(artists[i]),
           ),
           if (i < artists.length - 1)
             Text(
@@ -607,8 +687,7 @@ class _Item {
     String value, {
     bool mono = false,
     bool wide = false,
-  }) =>
-      _Item._(label: label, value: value, mono: mono, wide: wide);
+  }) => _Item._(label: label, value: value, mono: mono, wide: wide);
 
   factory _Item.widget(String label, Widget child, {bool wide = false}) =>
       _Item._(label: label, customValue: child, wide: wide);
@@ -672,7 +751,8 @@ class _Section extends StatelessWidget {
       final w = item.wide ? innerWidth : cellWidth;
       return SizedBox(
         width: w,
-        child: item.rawCell ??
+        child:
+            item.rawCell ??
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.start,

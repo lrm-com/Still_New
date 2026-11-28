@@ -39,8 +39,10 @@ class SpectrumView extends StatefulWidget {
   State<SpectrumView> createState() => _SpectrumViewState();
 }
 
-class _SpectrumViewState extends State<SpectrumView> with WidgetsBindingObserver {
+class _SpectrumViewState extends State<SpectrumView>
+    with WidgetsBindingObserver {
   Timer? _timer;
+  void Function()? _releaseSpectrum;
   bool _tickerEnabled = true;
   bool _appVisible = true;
   late Float64List _values = Float64List(widget.bars);
@@ -51,8 +53,10 @@ class _SpectrumViewState extends State<SpectrumView> with WidgetsBindingObserver
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     final state = WidgetsBinding.instance.lifecycleState;
-    _appVisible = state != AppLifecycleState.hidden &&
-        state != AppLifecycleState.paused && state != AppLifecycleState.detached;
+    _appVisible =
+        state != AppLifecycleState.hidden &&
+        state != AppLifecycleState.paused &&
+        state != AppLifecycleState.detached;
   }
 
   @override
@@ -64,25 +68,43 @@ class _SpectrumViewState extends State<SpectrumView> with WidgetsBindingObserver
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _appVisible = state != AppLifecycleState.hidden &&
-        state != AppLifecycleState.paused && state != AppLifecycleState.detached;
+    _appVisible =
+        state != AppLifecycleState.hidden &&
+        state != AppLifecycleState.paused &&
+        state != AppLifecycleState.detached;
     _syncTimer();
   }
 
   void _syncTimer() {
-    final shouldSample = _tickerEnabled && _appVisible &&
-        widget.engine.supportsSpectrum && widget.playing;
+    final shouldSample =
+        _tickerEnabled &&
+        _appVisible &&
+        widget.engine.supportsSpectrum &&
+        widget.playing;
     if (shouldSample) {
-      _timer ??= Timer.periodic(const Duration(milliseconds: 33), (_) => _onTick());
+      final engine = widget.engine;
+      if (_releaseSpectrum == null && engine is SpectrumDemand) {
+        _releaseSpectrum = (engine as SpectrumDemand).acquireSpectrum();
+      }
+      _timer ??= Timer.periodic(
+        const Duration(milliseconds: 33),
+        (_) => _onTick(),
+      );
     } else {
       _timer?.cancel();
       _timer = null;
+      _releaseSpectrum?.call();
+      _releaseSpectrum = null;
     }
   }
 
   @override
   void didUpdateWidget(covariant SpectrumView old) {
     super.didUpdateWidget(old);
+    if (old.engine != widget.engine) {
+      _releaseSpectrum?.call();
+      _releaseSpectrum = null;
+    }
     if (old.bars != widget.bars || !widget.playing) {
       _values = Float64List(widget.bars);
       _peaks = Float64List(widget.bars);
@@ -118,6 +140,7 @@ class _SpectrumViewState extends State<SpectrumView> with WidgetsBindingObserver
   @override
   void dispose() {
     _timer?.cancel();
+    _releaseSpectrum?.call();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -191,7 +214,10 @@ class _SpectrumPainter extends CustomPainter {
         ..shader = LinearGradient(
           begin: Alignment.bottomCenter,
           end: Alignment.topCenter,
-          colors: [color.withValues(alpha: 0.95), color.withValues(alpha: 0.35)],
+          colors: [
+            color.withValues(alpha: 0.95),
+            color.withValues(alpha: 0.35),
+          ],
         ).createShader(rect.outerRect);
       canvas.drawRRect(rect, paint);
       if (mirror) {
@@ -199,10 +225,7 @@ class _SpectrumPainter extends CustomPainter {
           Rect.fromLTWH(x, baseline, w, h * 0.72),
           Radius.circular(w / 2),
         );
-        canvas.drawRRect(
-          down,
-          Paint()..color = color.withValues(alpha: 0.18),
-        );
+        canvas.drawRRect(down, Paint()..color = color.withValues(alpha: 0.18));
       }
       final pk = peaks;
       if (pk != null && !mirror) {
@@ -231,8 +254,7 @@ class _SpectrumPainter extends CustomPainter {
         fill.lineTo(x, y);
       } else {
         final px = (i - 1) * dx;
-        final py =
-            size.height - math.max(1.5, values[i - 1] * size.height);
+        final py = size.height - math.max(1.5, values[i - 1] * size.height);
         final cx = (px + x) / 2;
         path.cubicTo(cx, py, cx, y, x, y);
         fill.cubicTo(cx, py, cx, y, x, y);
@@ -247,7 +269,10 @@ class _SpectrumPainter extends CustomPainter {
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [color.withValues(alpha: 0.35), color.withValues(alpha: 0.02)],
+          colors: [
+            color.withValues(alpha: 0.35),
+            color.withValues(alpha: 0.02),
+          ],
         ).createShader(Offset.zero & size),
     );
     canvas.drawPath(

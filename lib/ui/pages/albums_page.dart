@@ -29,8 +29,13 @@ class _AlbumsPageState extends State<AlbumsPage> {
     var albums = sortAlbums(library.albums, settings.albumSort);
     if (_query.trim().isNotEmpty) {
       albums = albums
-          .where((a) => matchesPinyinSearch(
-              [a.name, a.allArtists.join(' '), a.year], _query))
+          .where(
+            (a) => matchesPinyinSearch([
+              a.name,
+              a.allArtists.join(' '),
+              a.year,
+            ], _query),
+          )
           .toList();
     }
 
@@ -124,16 +129,20 @@ class _AlbumCardState extends State<AlbumCard> {
                     size: c.maxWidth,
                     radius: 12,
                     elevation: _hover ? 4 : 1,
+                    heroTag: albumCoverHeroTag(a.key),
                   ),
                 ),
               ),
             ),
             const SizedBox(height: 10),
-            Text(a.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleSmall
-                    ?.copyWith(fontWeight: FontWeight.w700)),
+            Text(
+              a.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
             const SizedBox(height: 2),
             Text(
               // 原项目卡片副标题：`年份 · N 首`
@@ -142,8 +151,9 @@ class _AlbumCardState extends State<AlbumCard> {
                   : '${a.songs.length} 首',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
           ],
         ),

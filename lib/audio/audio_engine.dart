@@ -22,12 +22,16 @@ String buildMpvAudioFilterChain({
     final f = kEqBands[i];
     final w = (f * 0.7 < 30 ? 30.0 : f * 0.7).toStringAsFixed(0);
     for (final c in const ['c0', 'c1']) {
-      filters.add('$c f=${f.toStringAsFixed(0)} w=$w g=${g.toStringAsFixed(2)} t=0');
+      filters.add(
+        '$c f=${f.toStringAsFixed(0)} w=$w g=${g.toStringAsFixed(2)} t=0',
+      );
     }
   }
   final chain = <String>[];
   if (filters.isNotEmpty) chain.add('lavfi=[anequalizer=${filters.join('|')}]');
-  if (preamp.abs() > 0.05) chain.add('lavfi=[volume=${preamp.toStringAsFixed(2)}dB]');
+  if (preamp.abs() > 0.05) {
+    chain.add('lavfi=[volume=${preamp.toStringAsFixed(2)}dB]');
+  }
   return chain.join(',');
 }
 
@@ -45,6 +49,12 @@ const kEqPresets = <String, List<double>>{
 
 /// 频谱数据（0..1 的能量值）
 typedef Spectrum = Float64List;
+
+/// Optional capability: visible consumers lease FFT acquisition. This keeps
+/// engines without FFT demand control compatible with the playback contract.
+abstract interface class SpectrumDemand {
+  void Function() acquireSpectrum();
+}
 
 /// 播放引擎当前解码流的技术参数。
 /// 用于音轨信息页在文件探测失败时兜底（尤其是当前正在播放的歌）。
